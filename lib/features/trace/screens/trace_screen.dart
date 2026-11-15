@@ -295,7 +295,10 @@ class _TraceScreenState extends ConsumerState<TraceScreen> {
           ),
         ],
       ),
-      body: Column(
+      // Clear of the system's navigation bar or taskbar (edge to edge).
+      body: SafeArea(
+        top: false,
+        child: Column(
         children: [
           // ── Main canvas ───────────────────────────────────────────────
           Expanded(
@@ -348,6 +351,7 @@ class _TraceScreenState extends ConsumerState<TraceScreen> {
           ),
         ],
       ),
+      )
     );
   }
 

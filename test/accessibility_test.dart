@@ -68,7 +68,7 @@ final _screens = <String, Widget Function()>{
 };
 
 Future<void> _pump(WidgetTester tester, Widget screen,
-    {double scale = 1}) async {
+    {double scale = 1, EdgeInsets bars = EdgeInsets.zero}) async {
   tester.view.physicalSize = const Size(1170, 2532);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
@@ -90,6 +90,9 @@ Future<void> _pump(WidgetTester tester, Widget screen,
         data: MediaQueryData(
           size: const Size(390, 844),
           textScaler: TextScaler.linear(scale),
+          // The system's bars, which Android draws over the app.
+          padding: bars,
+          viewPadding: bars,
         ),
         child: MaterialApp.router(theme: AppTheme.theme, routerConfig: router),
       ),
@@ -501,6 +504,55 @@ void main() {
       await tester.tap(find.text('Edit'));
       await tester.pump();
       expect(find.text('Done').hitTestable(), findsOneWidget);
+      await _finish(tester);
+    });
+  });
+
+  // Android 15 and later draw the app under the system's navigation bar
+  // (on a Galaxy tablet, a taskbar about 48 dp tall): a Quote button under
+  // it couldn't be tapped.
+  group('clear of a 48 dp taskbar', () {
+    const bars = EdgeInsets.only(bottom: 48);
+    const bottom = 844.0 - 48;
+
+    void above(WidgetTester tester, String text) {
+      final f = find.text(text);
+      expect(f, findsOneWidget, reason: text);
+      expect(tester.getRect(f).bottom, lessThanOrEqualTo(bottom), reason: text);
+    }
+
+    testWidgets('3D view: the estimate bar and Edit', (tester) async {
+      await _pump(tester, _screens['3D view']!(), bars: bars);
+      await tester.tap(find.text('Show price'));
+      await tester.pump(const Duration(seconds: 1));
+      above(tester, 'Quote');
+      above(tester, 'Edit');
+      await _finish(tester);
+    });
+
+    testWidgets('trace: the corners step', (tester) async {
+      await _pump(tester, _screens['trace']!(), bars: bars);
+      above(tester, 'Next');
+      final panel = find.ancestor(
+          of: find.text('Next'), matching: find.byType(SingleChildScrollView));
+      expect(tester.getRect(panel.first).bottom, lessThanOrEqualTo(bottom));
+      await _finish(tester);
+    });
+
+    testWidgets('A4 sheet: its panel', (tester) async {
+      await _pump(tester, _screens['A4 sheet']!(), bars: bars);
+      final panel = find.ancestor(
+          of: find.text('Use this sheet'),
+          matching: find.byType(SingleChildScrollView));
+      expect(tester.getRect(panel.first).bottom, lessThanOrEqualTo(bottom));
+      await _finish(tester);
+    });
+
+    testWidgets('wall size: Next, scrolled to', (tester) async {
+      await _pump(tester, _screens['wall setup']!(), bars: bars);
+      await tester.ensureVisible(find.text('Next: windows & doors'));
+      await tester.pump();
+      above(tester, 'Next: windows & doors');
       await _finish(tester);
     });
   });

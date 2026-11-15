@@ -201,7 +201,10 @@ class _WallSetupScreenState extends ConsumerState<WallSetupScreen> {
         title: const Text('Wall size'),
         leading: const BackButton(),
       ),
-      body: SingleChildScrollView(
+      // Clear of the system's navigation bar or taskbar (edge to edge).
+      body: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: Form(
           key: _formKey,
@@ -298,6 +301,7 @@ class _WallSetupScreenState extends ConsumerState<WallSetupScreen> {
           ),
         ),
       ),
+      )
     );
   }
 }

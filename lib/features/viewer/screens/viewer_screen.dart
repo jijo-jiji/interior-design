@@ -2175,6 +2175,10 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
   @override
   Widget build(BuildContext context) {
     final summary = _cpqSummary;
+    // The system's navigation bar or taskbar: Android draws the app under
+    // it (edge to edge), so the 3D view runs on beneath it and the controls
+    // stand clear of it.
+    final bars = MediaQuery.paddingOf(context);
 
     return Scaffold(
       backgroundColor: AppTheme.bg,
@@ -2227,8 +2231,8 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
 
           if (_controlsHidden)
             Positioned(
-              right: 14,
-              bottom: 14,
+              right: 14 + bars.right,
+              bottom: 14 + bars.bottom,
               child: PointerShield(
                 child: FloatingActionButton.extended(
                   onPressed: () => setState(() => _controlsHidden = false),
@@ -2246,9 +2250,9 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
             // controls above it: its upper part scrolls instead.
             Positioned(
               top: 12,
-              left: 14,
-              right: 14,
-              bottom: 14,
+              left: 14 + bars.left,
+              right: 14 + bars.right,
+              bottom: 14 + bars.bottom,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [

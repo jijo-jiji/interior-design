@@ -116,7 +116,10 @@ class _SheetScreenState extends ConsumerState<SheetScreen> {
         title: const Text('Mark the A4 sheet'),
         leading: const BackButton(),
       ),
-      body: Column(
+      // Clear of the system's navigation bar or taskbar (edge to edge).
+      body: SafeArea(
+        top: false,
+        child: Column(
         children: [
           Expanded(
             child: LayoutBuilder(
@@ -136,6 +139,7 @@ class _SheetScreenState extends ConsumerState<SheetScreen> {
           ),
         ],
       ),
+      )
     );
   }
 
