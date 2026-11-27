@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 import onnxruntime as ort
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageOps
 
 sys.path.insert(0, str(Path(__file__).parent))
 import synth  # noqa: E402
@@ -75,13 +75,17 @@ def main():
     out_dir.mkdir(parents=True, exist_ok=True)
     pipe = Pipeline(corners_path)
     for path in photos:
-        photo = Image.open(path).convert("RGB")
+        # Upright, as the app and mark.py see it (a phone photo's EXIF rotation).
+        photo = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
         w, h = photo.size
         corners, expected, x, hidden = pipe(photo)
         truth_path = Path(path).with_suffix(".json")
         truth = None
         if truth_path.exists():
             t = json.loads(truth_path.read_text(encoding="utf-8"))
+            if t.get("skip") or "wall_corners_px" not in t:
+                print(f"{Path(path).stem:14s} skipped: {t.get('skip', 'no corners marked')}")
+                continue
             tw, th = t.get("photo_px", [w, h])
             truth = np.array(t["wall_corners_px"], float) / [tw, th]
         line = f"{Path(path).stem:14s} expects to be off by {expected.max() * 100:4.1f}%"

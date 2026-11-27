@@ -196,8 +196,63 @@ in `runs/photos/` with their sources. Each cell gives the expected error
 - **Accuracy on accepted kitchens:** corners are a few per cent off, so the
   lean check often still asks for a nudge.
 
+## Marking real photos (`mark.py`)
+
+A page for marking the wall's corners on real photos, done once in the
+office, never in front of a customer. It runs on this computer only.
+
+```bash
+python tool/wall_corner_training/mark.py PATH/TO/PHOTOS
+```
+
+- **What it shows:** each photo with the current model's guess already
+  placed, and how far off the model expects to be. Most photos are "looks
+  right, Enter"; drag a dot where it's off. A loupe at 4× follows the
+  pointer, and the arrow keys nudge by 1 px.
+- **Where the corners go:** as the app's salesperson marks them: in a
+  kitchen the bottom corners where the floor visibly meets the cabinets.
+- **What it saves:** `PHOTO.json` beside each photo, with `wall_corners_px`
+  (top-left, top-right, bottom-right, bottom-left), `photo_px`, and the
+  model's guess at the time, so the model's errors can be studied later.
+  Photos with no usable wall are skipped with a reason (`skip`);
+  `evaluate.py` and training leave those out.
+- **Photos:** JPG, PNG or WebP, upright (a phone's EXIF rotation is applied,
+  as in the app). From this project's `runs/photos`, from quotes whose
+  clients agreed to keep the wall photo (`backend/wall_photos/`), or from
+  public photos whose licence allows it.
+- **How many:** about 250 marked kitchens are the target for the next step,
+  a corner-refinement model: 200 to train on, 50 kept aside to test.
+
+## Collecting public photos, and testing the app's finder on them
+
+| Tool | What it does |
+|---|---|
+| `collect_commons.py OUT_DIR [--categories] [--rooms]` | Downloads Wikimedia Commons photos whose licence allows commercial use with credit (CC0, public domain, CC BY, CC BY-SA), at 1280 px, with `sources.json` for the credits. Kitchens by text search, or by Commons' kitchen categories (`--categories`, far more on-topic); `--rooms` searches for empty rooms instead. Commons throttles to about one photo a minute. |
+| `prune.py PHOTO_DIR [--rooms] [--apply]` | Sorts photos with the app's label model: kitchens need cabinets and wall; rooms (`--rooms`) need mostly wall and some floor. Both reject people in shot. `--apply` moves rejects to `rejected/` with `why.txt`; nothing is deleted. |
+| `thin.py PHOTO_DIR [--per 6]` | Caps how many photos of one kitchen series are kept (one Commons uploader had 31 of the same flat). |
+| `finder_check.py OUT_DIR PHOTO...` | Runs the app's own depth-patch finder (`corner_finder.dart`, through `test/finder_on_photos_test.dart`) on real photos and scores it against `mark.py`'s marks where there are any. |
+
+**What they found (2026-11-27):**
+
+- **The kitchen photos are mostly the wrong viewpoint.** Commons has about 180 usable kitchen photos (in `runs/photos/commons`), but most are angled two-point views of a corner. Salespeople photograph one wall straight on, usually an empty one with windows. Judging the viewpoint from the model's outline doesn't work; the outline is too rough.
+- **The app's finder on known photos:** both hand-marked empty rooms placed within 11 px (under 1% of the width); all 9 kitchens declined, as intended.
+- **The app's finder on 33 empty-room photos from Commons** (`runs/photos/rooms`, judged by eye, no marks):
+  - **Placed:** on 6. The trained model, tried next, trusted itself on 1 more.
+  - **Mostly wrong where placed:** a thin strip along a fireplace wall instead of the whole wall; only the part of a wall right of a door (twice); a doorway in a ruin.
+  - **Declined:** every straight-on wall with little side wall showing (photos 3, 4, 12, 15 and 31). The finder only accepts a wall with ceiling above, floor below and a side wall on each side.
+  - **Caveat:** about half these photos aren't rooms a salesperson would shoot (factory halls, close-ups).
+
+  The two empty rooms that worked were shot from further back, with both side walls in view.
+
 ## Next
 
+- **Straight-on empty walls, the salesperson's usual shot,** are the gap.
+  Two cheap things to try before any training:
+  - **Tell the camera screen to step back** until a little of the ceiling,
+    floor and both side walls show. The finder was accurate whenever they
+    did.
+  - **Turn down a finder answer whose outline is too thin** to be a wall,
+    like the fireplace strip.
 - **Real kitchen photos to test on:** the 9 used above are from Wikimedia
   Commons. More of them, with corners marked by hand, would make the 3% rule
   safer to trust; `evaluate.py` scores any photo that has a `.json` beside it

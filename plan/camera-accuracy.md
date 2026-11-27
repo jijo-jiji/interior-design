@@ -438,3 +438,25 @@ meets the side walls, ceiling and floor.
   - **When nothing is said:** at most widths nothing changes. A typed
     measurement turns the check off. See
     `lib/features/layout/width_check.dart`.
+
+**Marking page, public photos, and the finder on empty rooms (2026-11-27):**
+
+- **Built:**
+  - `mark.py`: a local page for marking corners, with the model's guess
+    placed first.
+  - Tools to collect Commons photos with permissive licences, and to sort
+    and thin them.
+  - `finder_check.py`: runs the app's own depth finder on real photos.
+- **No real job photos are available.** The user judged the current model
+  good enough, so no more training was done.
+- **What the finder check showed:**
+  - On 33 empty-room photos from Commons, the app placed corners on 7.
+    Most of those were wrong or partial.
+  - Every straight-on wall with little side wall showing was left for hand
+    placing.
+  - The finder needs a side wall on each side, and the two rooms where it
+    was accurate were shot from further back.
+- **Cheap next steps, not done:**
+  - Ask salespeople, on the camera screen, to step back until both side
+    walls show.
+  - Turn down outlines too thin to be a wall.
