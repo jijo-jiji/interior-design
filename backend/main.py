@@ -720,7 +720,7 @@ def download_mobile_apk():
 
 @app.get("/")
 def root_redirect():
-    return RedirectResponse(url="/studio")
+    return RedirectResponse(url="/visualize/")  # 3D Studio stays at /studio/
 
 
 # ─── Dev runner ──────────────────────────────────────────────────────────────
