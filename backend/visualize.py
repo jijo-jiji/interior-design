@@ -1,0 +1,646 @@
+"""AI room visualizer: put proposed cabinets into a client's room photo.
+
+The client's photo goes to an image-edit model with a prompt built from the
+chosen cabinet options. Two providers:
+
+* ``openai``  - OpenAI Images "edits" endpoint (paid per image).
+* ``comfyui`` - a ComfyUI server on this machine (free, uses your GPU).
+
+Without an OpenAI key the ``openai`` provider runs in demo mode and returns the
+uploaded photo, so the page can be tested end to end for free.
+
+Environment:
+    OPENAI_API_KEY        enables real OpenAI generation
+    OPENAI_IMAGE_MODEL    defaults to "gpt-image-1"
+    COMFYUI_URL           defaults to "http://127.0.0.1:8188"
+    COMFYUI_WORKFLOW      API-format workflow JSON; defaults to
+                          backend/comfy_workflows/flux_kontext_gguf.json
+    COMFYUI_TIMEOUT       seconds to wait for a local render, default 900
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import io
+import json
+import os
+import random
+import time
+import uuid
+from typing import Any
+
+import httpx
+from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile
+from PIL import Image, ImageFilter, ImageOps, UnidentifiedImageError
+
+router = APIRouter(prefix="/api/visualize", tags=["visualize"])
+
+OPENAI_EDITS_URL = "https://api.openai.com/v1/images/edits"
+MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+ALLOWED_TYPES = {"image/jpeg", "image/png", "image/webp"}
+
+COMFYUI_URL = os.environ.get("COMFYUI_URL", "http://127.0.0.1:8188").rstrip("/")
+_WF_DIR = os.path.join(os.path.dirname(__file__), "comfy_workflows")
+# Local models the page can pick. COMFYUI_WORKFLOW overrides the FLUX one.
+COMFYUI_WORKFLOWS: dict[str, str] = {
+    "flux_kontext": os.environ.get("COMFYUI_WORKFLOW", os.path.join(_WF_DIR, "flux_kontext_gguf.json")),
+    "qwen_edit": os.path.join(_WF_DIR, "qwen_image_edit_2511_gguf.json"),
+}
+COMFYUI_TIMEOUT = float(os.environ.get("COMFYUI_TIMEOUT", "900"))
+
+# Local speed presets: fewer steps and a smaller working image = faster.
+# Time per step grows faster than linearly with image size, so megapixels
+# matters as much as step count on small GPUs.
+COMFYUI_PRESETS: dict[str, dict[str, Any]] = {
+    "low": {"{{STEPS}}": 12, "{{MEGAPIXELS}}": 0.5},    # fast draft
+    "medium": {"{{STEPS}}": 16, "{{MEGAPIXELS}}": 0.75},
+    "high": {"{{STEPS}}": 20, "{{MEGAPIXELS}}": 1.0},   # best for closing
+}
+
+# Door descriptions are explicit about shape so the model replaces the old
+# doors instead of repainting them.
+STYLES: dict[str, str] = {
+    "shaker": "shaker doors (flat recessed centre panel inside a square frame)",
+    "flat_modern": "completely flat, smooth slab doors (no frame, no raised panel, no arches, no mouldings)",
+    "fluted": "vertically fluted (ribbed) doors",
+    "glass_display": "glass-front upper doors and plain flat lower doors",
+}
+
+FINISHES: dict[str, str] = {
+    "white_matte": "bright pure white matte",
+    "sage_green": "muted sage green satin",
+    "navy": "deep navy blue satin",
+    "light_oak": "natural light oak wood grain",
+    "walnut": "rich dark walnut wood grain",
+    "charcoal": "matte charcoal grey",
+}
+
+COUNTERTOPS: dict[str, str] = {
+    "white_quartz": "white quartz countertop with subtle grey veining",
+    "black_granite": "polished black granite countertop",
+    "oak_butcher": "solid oak butcher-block countertop",
+    "concrete": "honed grey concrete-look countertop",
+}
+
+HARDWARE: dict[str, str] = {
+    "brushed_brass": "brushed brass bar handles",
+    "matte_black": "matte black bar handles",
+    "stainless": "brushed stainless steel handles",
+    "none": "no visible handles (push-to-open)",
+}
+
+
+MODES = {"renovate", "empty"}
+
+# How a cabinet mask is used. "v1" is the version the user liked (2026-11-26,
+# hand-painted mask on photo 1). "v1_every" won the fixed-seed bench against it
+# on 2026-11-28 (8 of 9 good renders vs 7 of 9) and is the default. Others are
+# experiments: compare them with visualize_bench.py before changing the default.
+RECIPES: dict[str, dict] = {
+    # Blur the painted area (keeping its colour), pad tall photos, paste the
+    # result back over the painted area only. Short prompt.
+    "v1": {"hide": "blur", "paste": True, "pad": True, "wording": "v1"},
+    # v1 plus one prompt line asking for every cabinet to change (photo 1 kept
+    # a wood peninsula on 2 of 3 seeds with v1).
+    "v1_every": {"hide": "blur", "paste": True, "pad": True, "wording": "v1_every"},
+    # Plain colourless fill, the AI's whole picture returned as is, longer prompt.
+    "fill_raw": {"hide": "fill", "paste": False, "pad": False, "wording": "v2"},
+}
+DEFAULT_RECIPE = "v1_every"
+
+KEEP_ROOM = (
+    "Keep everything else exactly the same: walls, windows, ceiling, lights, floor, "
+    "appliances, room layout, camera angle and lighting. Photorealistic."
+)
+
+
+def build_prompt(style: str, finish: str, countertop: str, hardware: str, notes: str,
+                 mode: str = "renovate", wording: str = "v1") -> str:
+    """Short, direct edit instructions; instruction-edit models follow these best."""
+    try:
+        door, colour, top, handles = (
+            STYLES[style], FINISHES[finish], COUNTERTOPS[countertop], HARDWARE[hardware])
+    except KeyError as exc:
+        raise HTTPException(status_code=400, detail=f"Unknown option: {exc.args[0]}") from exc
+    if mode not in MODES:
+        raise HTTPException(status_code=400, detail="Mode must be renovate or empty.")
+
+    if mode == "renovate" and wording in ("v1", "v1_every"):
+        every = ("Change every cabinet in the photo, upper and lower, on every wall: none may keep its old "
+                 "colour or doors. ") if wording == "v1_every" else ""
+        prompt = (
+            f"Replace every existing kitchen cabinet door and drawer front with new {door}, "
+            f"painted {colour}. None of the old door shape, panels or colour may remain. "
+            f"Replace the existing countertop with a {top}. Use {handles}. "
+            + every + "Do not add an island or any new cabinets. " + KEEP_ROOM
+        )
+    elif mode == "renovate":
+        prompt = (
+            f"Replace every existing kitchen cabinet door, drawer front and visible cabinet side panel with new {door}, "
+            f"painted {colour}. None of the old door shape, panels or colour may remain. "
+            f"Replace the existing countertop with a {top}. Use {handles}. "
+            "Change every cabinet in the photo, upper and lower, on every wall: none may keep its old "
+            "colour or doors. Do not add an island or any new cabinets. " + KEEP_ROOM
+        )
+    else:
+        prompt = (
+            f"Add a fitted kitchen along the back wall: base and wall cabinets with {colour} {door}, "
+            f"a {top} and {handles}. " + KEEP_ROOM
+        )
+    if notes.strip():
+        prompt += f" Also: {notes.strip()[:300]}"
+    return prompt
+
+
+# ─── OpenAI ──────────────────────────────────────────────────────────────────
+
+async def _openai_edit(data: bytes, filename: str, content_type: str, prompt: str, quality: str) -> dict:
+    api_key = os.environ.get("OPENAI_API_KEY")
+    if not api_key:
+        return {
+            "mode": "demo",
+            "image": f"data:{content_type};base64,{base64.b64encode(data).decode()}",
+            "message": "Demo mode: set OPENAI_API_KEY on the server to generate real images.",
+        }
+
+    model = os.environ.get("OPENAI_IMAGE_MODEL", "gpt-image-1")
+    try:
+        async with httpx.AsyncClient(timeout=180) as client:
+            resp = await client.post(
+                OPENAI_EDITS_URL,
+                headers={"Authorization": f"Bearer {api_key}"},
+                data={"model": model, "prompt": prompt, "quality": quality, "size": "auto", "n": "1"},
+                files={"image": (filename, data, content_type)},
+            )
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail=f"Image service unreachable: {exc}") from exc
+
+    if resp.status_code != 200:
+        try:
+            detail = resp.json().get("error", {}).get("message", resp.text)
+        except ValueError:
+            detail = resp.text
+        raise HTTPException(status_code=502, detail=f"Image service error: {detail}")
+
+    b64 = resp.json()["data"][0]["b64_json"]
+    return {"mode": "live", "model": model, "image": f"data:image/png;base64,{b64}"}
+
+
+# ─── Local ComfyUI ───────────────────────────────────────────────────────────
+
+def _fill_placeholders(node: Any, values: dict[str, Any]) -> Any:
+    """Swap "{{IMAGE}}", "{{PROMPT}}", "{{SEED}}" string values in the workflow."""
+    if isinstance(node, dict):
+        return {k: _fill_placeholders(v, values) for k, v in node.items()}
+    if isinstance(node, list):
+        return [_fill_placeholders(v, values) for v in node]
+    if isinstance(node, str) and node in values:
+        return values[node]
+    return node
+
+
+def _pad_tall_photo(data: bytes) -> tuple[bytes, tuple[float, float, float, float] | None]:
+    """FLUX Kontext tends to reinvent the whole room for tall (portrait) photos.
+
+    Pad a portrait photo out to a square with blurred edge fill so the model
+    sees a landscape-ish frame, and return the original area as fractions of
+    the padded image so the result can be cropped back.
+    """
+    img = Image.open(io.BytesIO(data))
+    img = ImageOps.exif_transpose(img).convert("RGB")
+    w, h = img.size
+    if h <= w:
+        return data, None
+    canvas = img.resize((h, h)).filter(ImageFilter.GaussianBlur(40))
+    left = (h - w) // 2
+    canvas.paste(img, (left, 0))
+    out = io.BytesIO()
+    canvas.save(out, format="PNG")
+    return out.getvalue(), (left / h, 0.0, (left + w) / h, 1.0)
+
+
+def _crop_back(data: bytes, box: tuple[float, float, float, float]) -> bytes:
+    img = Image.open(io.BytesIO(data))
+    w, h = img.size
+    crop = img.crop((round(box[0] * w), round(box[1] * h), round(box[2] * w), round(box[3] * h)))
+    out = io.BytesIO()
+    crop.save(out, format="PNG")
+    return out.getvalue()
+
+
+def _prep_mask(data: bytes, mask_bytes: bytes, hide: str = "blur") -> tuple[bytes, Image.Image, Image.Image]:
+    """Hide the painted (cabinet) area from the model so it can't copy the old
+    door shapes. Returns that photo as PNG, the upright original, and a
+    soft-edged mask for pasting the result back.
+
+    hide="blur": blur the painted area, keeping its colour (recipe v1).
+    hide="fill": a plain colourless tone that keeps only light and shadow.
+    """
+    img = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
+    w, h = img.size
+    mask = Image.open(io.BytesIO(mask_bytes))
+    if mask.mode in ("RGBA", "LA"):
+        mask = mask.getchannel("A")  # painted strokes are opaque, the rest transparent
+    mask = mask.convert("L").resize((w, h)).point(lambda v: 255 if v > 64 else 0)
+    if not mask.getbbox():
+        raise HTTPException(status_code=400, detail="The cabinet mask is empty. Paint over the cabinets first.")
+    grow = max(3, (max(w, h) // 160) | 1)  # odd kernel size, ~0.6% of the photo
+    mask = mask.filter(ImageFilter.MaxFilter(grow))
+    if hide == "fill":
+        import numpy as np
+        from scipy import ndimage
+        k = 4  # work small: the fill is smooth anyway
+        sw, sh = max(1, w // k), max(1, h // k)
+        lum = np.asarray(ImageOps.grayscale(img).resize((sw, sh), Image.BOX), dtype=np.float32)
+        inside = np.asarray(mask.resize((sw, sh), Image.BOX), dtype=np.float32) / 255
+        sigma = max(sw, sh) / 14
+        num = ndimage.gaussian_filter(lum * inside, sigma)
+        den = ndimage.gaussian_filter(inside, sigma)
+        tone = np.where(den > 1e-3, num / np.maximum(den, 1e-3), lum)  # average light inside the cabinets only
+        fill = Image.fromarray(np.clip(tone, 0, 255).astype(np.uint8)).resize((w, h), Image.BILINEAR).convert("RGB")
+        prepped = Image.composite(fill, img, mask.filter(ImageFilter.GaussianBlur(max(1, grow // 3))))
+    else:
+        prepped = Image.composite(img.filter(ImageFilter.GaussianBlur(max(w, h) / 40)), img, mask)
+    out = io.BytesIO()
+    prepped.save(out, format="PNG")
+    return out.getvalue(), img, mask.filter(ImageFilter.GaussianBlur(grow / 2))
+
+
+def _finish_masked(result: bytes, original: Image.Image, soft_mask: Image.Image, paste: bool) -> bytes:
+    """The AI's picture at the photo's size, pasted back over the painted area
+    only (paste=True, so the rest of the photo stays exact) or as it is."""
+    new = Image.open(io.BytesIO(result)).convert("RGB").resize(original.size, Image.LANCZOS)
+    if paste:
+        new = Image.composite(new, original, soft_mask)
+    out = io.BytesIO()
+    new.save(out, format="PNG")
+    return out.getvalue()
+
+
+def _load_workflow(path: str) -> tuple[dict, dict]:
+    """Return the API graph and its optional per-quality step overrides."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            workflow = json.load(fh)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=500, detail=f"ComfyUI workflow file not found: {path}") from exc
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=500, detail=f"ComfyUI workflow is not valid JSON: {exc}") from exc
+    workflow.pop("_readme", None)
+    steps_override = workflow.pop("_steps_override", {})
+    return workflow, steps_override
+
+
+def _comfy_error(resp: httpx.Response) -> str:
+    """Turn a ComfyUI /prompt validation error into one readable line."""
+    try:
+        body = resp.json()
+    except ValueError:
+        return resp.text[:500]
+    msgs = []
+    if isinstance(body.get("error"), dict):
+        msgs.append(body["error"].get("message", ""))
+    for node_id, info in (body.get("node_errors") or {}).items():
+        for err in info.get("errors", []):
+            msgs.append(f"node {node_id} ({info.get('class_type')}): {err.get('message')} {err.get('details', '')}".strip())
+    return " | ".join(m for m in msgs if m) or str(body)[:500]
+
+
+async def comfyui_available() -> bool:
+    try:
+        async with httpx.AsyncClient(timeout=1.5) as client:
+            return (await client.get(f"{COMFYUI_URL}/system_stats")).status_code == 200
+    except httpx.HTTPError:
+        return False
+
+
+async def _comfyui_edit(data: bytes, filename: str, content_type: str, prompt: str, quality: str,
+                        local_model: str = "flux_kontext", mask: bytes | None = None,
+                        recipe: str = DEFAULT_RECIPE, seed: int | None = None) -> dict:
+    steps = RECIPES[recipe]
+    workflow_path = COMFYUI_WORKFLOWS[local_model]
+    workflow, steps_override = _load_workflow(workflow_path)
+    preset = dict(COMFYUI_PRESETS[quality])
+    if quality in steps_override:
+        preset["{{STEPS}}"] = steps_override[quality]
+    started = time.monotonic()
+    masked = None
+    try:
+        if mask:
+            data, original, soft = _prep_mask(data, mask, steps["hide"])
+            filename, content_type = os.path.splitext(filename)[0] + ".png", "image/png"
+            masked = (original, soft)
+        pad = local_model == "flux_kontext" or steps["pad"]
+        data, crop_box = _pad_tall_photo(data) if pad else (data, None)
+    except (UnidentifiedImageError, OSError) as exc:
+        raise HTTPException(status_code=400, detail="Could not read the photo.") from exc
+    if crop_box:
+        filename, content_type = os.path.splitext(filename)[0] + ".png", "image/png"
+    try:
+        async with httpx.AsyncClient(timeout=60) as client:
+            up = await client.post(
+                f"{COMFYUI_URL}/upload/image",
+                files={"image": (f"visualize_{uuid.uuid4().hex[:8]}_{filename}", data, content_type)},
+                data={"overwrite": "true"},
+            )
+            if up.status_code != 200:
+                raise HTTPException(status_code=502, detail=f"ComfyUI upload failed: {up.text[:300]}")
+            image_name = up.json()["name"]
+            if up.json().get("subfolder"):
+                image_name = f"{up.json()['subfolder']}/{image_name}"
+
+            graph = _fill_placeholders(workflow, {
+                "{{IMAGE}}": image_name,
+                "{{PROMPT}}": prompt,
+                "{{SEED}}": random.randint(0, 2**31 - 1) if seed is None else seed,
+                **preset,
+            })
+            queued = await client.post(f"{COMFYUI_URL}/prompt", json={"prompt": graph, "client_id": uuid.uuid4().hex})
+            if queued.status_code != 200:
+                raise HTTPException(status_code=502, detail=f"ComfyUI rejected the workflow: {_comfy_error(queued)}")
+            prompt_id = queued.json()["prompt_id"]
+
+            while True:
+                if time.monotonic() - started > COMFYUI_TIMEOUT:
+                    raise HTTPException(status_code=504, detail=f"ComfyUI took longer than {int(COMFYUI_TIMEOUT)}s.")
+                await asyncio.sleep(2)
+                hist = (await client.get(f"{COMFYUI_URL}/history/{prompt_id}")).json()
+                entry = hist.get(prompt_id)
+                if not entry:
+                    continue
+                status = entry.get("status", {})
+                if status.get("status_str") == "error":
+                    detail = next(
+                        (m[1].get("exception_message") for m in status.get("messages", []) if m[0] == "execution_error"),
+                        "unknown error",
+                    )
+                    raise HTTPException(status_code=502, detail=f"ComfyUI failed: {detail}")
+                if status.get("completed") or entry.get("outputs"):
+                    break
+
+            images = [img for out in entry.get("outputs", {}).values() for img in out.get("images", [])
+                      if img.get("type") == "output"]
+            if not images:
+                raise HTTPException(status_code=502, detail="ComfyUI finished but saved no image. Does the workflow end in a SaveImage node?")
+            img = images[0]
+            view = await client.get(f"{COMFYUI_URL}/view", params={
+                "filename": img["filename"], "subfolder": img.get("subfolder", ""), "type": img["type"],
+            })
+            view.raise_for_status()
+    except httpx.ConnectError as exc:
+        raise HTTPException(status_code=502, detail=f"ComfyUI is not running at {COMFYUI_URL}. Start ComfyUI first.") from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail=f"ComfyUI request failed: {exc}") from exc
+
+    result = view.content
+    mime = view.headers.get("content-type", "image/png").split(";")[0]
+    if crop_box:
+        result, mime = _crop_back(result, crop_box), "image/png"
+    if masked is not None:
+        result, mime = _finish_masked(result, *masked, steps["paste"]), "image/png"
+    return {
+        "mode": "live",
+        "model": f"ComfyUI · {os.path.basename(workflow_path)} · "
+                 f"{preset['{{STEPS}}']} steps @ {preset['{{MEGAPIXELS}}']} MP"
+                 + (f" · cabinet mask ({recipe})" if masked is not None else ""),
+        "seconds": round(time.monotonic() - started),
+        "image": f"data:{mime};base64,{base64.b64encode(result).decode()}",
+    }
+
+
+# ─── Automatic cabinet mask ──────────────────────────────────────────────────
+# MLCommons' DeepLabV3+ (ADE20K, Apache 2.0), the same 9 MB model the phone app
+# uses for windows and doors (tool/fetch_wall_segmenter.py makes it). Not kept in git.
+SEGMENT_MODEL = os.environ.get(
+    "VISUALIZE_SEGMENT_MODEL", os.path.join(os.path.dirname(__file__), "models", "wall_segment.onnx"))
+ADE_CABINET = 11
+_segment_session = None
+
+# Meta's SAM 2.1 small (Apache 2.0), as onnx-community's ONNX export. It turns
+# the rough cabinet areas into outlines that follow the real cabinet edges.
+SAM_DIR = os.environ.get("VISUALIZE_SAM_DIR", os.path.join(os.path.dirname(__file__), "models", "sam2"))
+_SAM_MEAN = (0.485, 0.456, 0.406)
+_SAM_STD = (0.229, 0.224, 0.225)
+_sam_sessions = None
+
+
+def _sam():
+    global _sam_sessions
+    enc = os.path.join(SAM_DIR, "vision_encoder.onnx")
+    dec = os.path.join(SAM_DIR, "prompt_encoder_mask_decoder.onnx")
+    if _sam_sessions is None and os.path.exists(enc) and os.path.exists(dec):
+        import onnxruntime as ort
+        cpu = ["CPUExecutionProvider"]  # the graphics card is left to ComfyUI
+        _sam_sessions = (ort.InferenceSession(enc, providers=cpu), ort.InferenceSession(dec, providers=cpu))
+    return _sam_sessions
+
+
+def _sam_refine(img: Image.Image, rough):
+    """Prompt SAM with points spread over the rough cabinet area, keep what it
+    outlines near that area, and fill what it missed from the rough area's
+    middle. Returns a full-size boolean mask, or None without the model."""
+    import numpy as np
+    from scipy import ndimage
+    sessions = _sam()
+    if sessions is None or not rough.any():
+        return None
+    enc, dec = sessions
+    w, h = img.size
+    x = np.asarray(img.resize((1024, 1024), Image.BILINEAR), dtype=np.float32) / 255
+    x = (x - np.array(_SAM_MEAN, np.float32)) / np.array(_SAM_STD, np.float32)
+    emb = enc.run(None, {"pixel_values": x.transpose(2, 0, 1)[None]})
+    feeds = {f"image_embeddings.{i}": emb[i] for i in range(3)}
+
+    k = 8
+    small = rough[::k, ::k]
+    inside = ndimage.binary_erosion(small, np.ones((5, 5)))
+    step = max(2, max(small.shape) // 24)
+    union = np.zeros((256, 256), bool)
+    for yy in range(step // 2, small.shape[0], step):
+        for xx in range(step // 2, small.shape[1], step):
+            if not inside[yy, xx]:
+                continue
+            out = dec.run(None, {
+                "input_points": np.array([[[[xx * k * 1024 / w, yy * k * 1024 / h]]]], np.float32),
+                "input_labels": np.array([[[1]]], np.int64),
+                "input_boxes": np.zeros((1, 0, 4), np.float32),
+                **feeds,
+            })
+            iou, masks = out[0][0, 0], out[1][0, 0] > 0
+            # Of SAM's three guesses (a door, the cabinet, the whole run), take the
+            # biggest one it is nearly as sure of as its best.
+            good = [i for i in range(len(iou)) if iou[i] >= 0.8 * iou.max()]
+            union |= masks[max(good, key=lambda i: masks[i].sum())]
+
+    def full(a):
+        return np.asarray(Image.fromarray(a.astype(np.uint8) * 255).resize((w, h), Image.BILINEAR)) > 127
+
+    near = full(ndimage.binary_dilation(small, np.ones((7, 7))))
+    # Fill from the rough area's middle only where SAM found nothing close by:
+    # where it did, its edges are the better guess.
+    sam_small = np.asarray(Image.fromarray(union.astype(np.uint8) * 255).resize(small.shape[::-1], Image.BILINEAR)) > 127
+    gaps = ndimage.binary_erosion(small, np.ones((9, 9))) & ~ndimage.binary_dilation(sam_small, np.ones((9, 9)))
+    mask = (full(union) & near) | full(gaps)
+    mask = ndimage.binary_fill_holes(ndimage.binary_opening(mask, np.ones((9, 9))))
+    return mask
+
+
+def _segmenter():
+    global _segment_session
+    if _segment_session is None and os.path.exists(SEGMENT_MODEL):
+        import onnxruntime as ort
+        _segment_session = ort.InferenceSession(SEGMENT_MODEL, providers=["CPUExecutionProvider"])
+    return _segment_session
+
+
+def _cut_appliances(img: Image.Image, mask: Image.Image) -> Image.Image:
+    """The label model calls ovens, dishwashers and microwaves "cabinet" too, so
+    the AI would redraw them. In a coloured (wood or painted) kitchen they stand
+    out as big grey or black blocks: take those out of the mask so they stay as
+    they are. In a white or grey kitchen they can't be told apart this way, so
+    the mask is left alone and the user erases them.
+    """
+    import numpy as np
+    from scipy import ndimage
+    w, h = img.size
+    k = 8
+    sw, sh = max(1, w // k), max(1, h // k)
+    hsv = np.asarray(img.resize((sw, sh), Image.BOX).convert("HSV")).astype(int)
+    cab = np.asarray(mask.resize((sw, sh), Image.NEAREST)) > 127
+    if not cab.any():
+        return mask
+    grey = cab & (hsv[..., 1] < 100)
+    if grey.sum() > 0.5 * cab.sum():
+        # White or grey kitchen: appliances are the stainless or black blocks,
+        # much darker than the cabinets around them.
+        grey = cab & (hsv[..., 2] < np.median(hsv[..., 2][cab]) - 70)
+    grey = ndimage.binary_closing(ndimage.binary_opening(grey, np.ones((3, 3))), np.ones((5, 5)))
+    labels, _ = ndimage.label(grey)
+    cut = np.zeros_like(cab)
+    for i, box in enumerate(ndimage.find_objects(labels), 1):
+        ys, xs = box
+        bh, bw = ys.stop - ys.start, xs.stop - xs.start
+        # Skip specks, wide flat bands (a pale worktop or a shadow) and scattered
+        # bits. Fill can be low: an appliance seen at an angle is a slanted shape.
+        if bh * bw < 0.004 * sw * sh or bh < 0.45 * bw or (labels[box] == i).mean() < 0.25:
+            continue
+        part = ndimage.binary_fill_holes(labels == i)
+        if ys.start > sh / 2:  # base level: keep the worktop strip on top in the mask
+            part[: ys.start + max(1, round(0.03 * sh))] = False
+        cut |= part
+    if not cut.any():
+        return mask
+    cut = ndimage.binary_dilation(cut, np.ones((3, 3)))
+    cut_full = np.asarray(Image.fromarray(cut.astype(np.uint8) * 255).resize((w, h), Image.NEAREST)) > 127
+    out = np.asarray(mask).copy()
+    out[cut_full] = 0
+    return Image.fromarray(out)
+
+
+def _find_cabinets(img: Image.Image):
+    """Boolean cabinet mask the size of img: the label model's rough areas,
+    sharpened by SAM when it is installed."""
+    import numpy as np
+    session = _segmenter()
+    w, h = img.size
+    x = np.asarray(img.resize((512, 512), Image.BILINEAR), dtype=np.float32) / 127.5 - 1
+    scores = session.run(None, {session.get_inputs()[0].name: x.transpose(2, 0, 1)[None]})[0][0]
+    cells = (scores.argmax(0) == ADE_CABINET).astype(np.uint8) * 255
+    rough = np.asarray(Image.fromarray(cells).resize((w, h), Image.BILINEAR)) > 110
+    sharp = _sam_refine(img, rough)
+    return rough if sharp is None else sharp
+
+
+def auto_cabinet_mask(data: bytes) -> bytes | None:
+    """White where the model sees cabinets (and the worktop on them), as a PNG
+    the size of the upright photo. None when the model file is missing."""
+    import numpy as np
+    session = _segmenter()
+    if session is None:
+        return None
+    img = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
+    mask = _cut_appliances(img, Image.fromarray(_find_cabinets(img).astype(np.uint8) * 255))
+    out = io.BytesIO()
+    mask.save(out, format="PNG")
+    return out.getvalue()
+
+
+# ─── Routes ──────────────────────────────────────────────────────────────────
+
+@router.get("/options")
+async def options():
+    """Option lists for the page's pickers, plus which providers are ready."""
+    return {
+        "styles": list(STYLES),
+        "finishes": list(FINISHES),
+        "countertops": list(COUNTERTOPS),
+        "hardware": list(HARDWARE),
+        "live": bool(os.environ.get("OPENAI_API_KEY")),
+        "providers": {
+            "openai": {"ready": bool(os.environ.get("OPENAI_API_KEY"))},
+            "comfyui": {"ready": await comfyui_available(), "url": COMFYUI_URL},
+        },
+        "auto_mask": os.path.exists(SEGMENT_MODEL),
+    }
+
+
+@router.post("")
+async def visualize(
+    photo: UploadFile = File(...),
+    style: str = Form("shaker"),
+    finish: str = Form("white_matte"),
+    countertop: str = Form("white_quartz"),
+    hardware: str = Form("brushed_brass"),
+    notes: str = Form(""),
+    quality: str = Form("medium"),
+    provider: str = Form("openai"),
+    mode: str = Form("renovate"),
+    local_model: str = Form("flux_kontext"),
+    mask: UploadFile | None = File(None),
+    recipe: str = Form(DEFAULT_RECIPE),
+    seed: int | None = Form(None),
+):
+    if local_model not in COMFYUI_WORKFLOWS:
+        raise HTTPException(status_code=400, detail="local_model must be flux_kontext or qwen_edit.")
+    if photo.content_type not in ALLOWED_TYPES:
+        raise HTTPException(status_code=400, detail="Upload a JPG, PNG or WEBP photo.")
+    data = await photo.read()
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=400, detail="Photo is larger than 20 MB.")
+    if quality not in {"low", "medium", "high"}:
+        raise HTTPException(status_code=400, detail="Quality must be low, medium or high.")
+    if provider not in {"openai", "comfyui"}:
+        raise HTTPException(status_code=400, detail="Provider must be openai or comfyui.")
+    if recipe not in RECIPES:
+        raise HTTPException(status_code=400, detail=f"recipe must be one of {', '.join(RECIPES)}.")
+
+    mask_bytes = await mask.read() if mask is not None else b""
+    if len(mask_bytes) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=400, detail="Mask is larger than 20 MB.")
+
+    prompt = build_prompt(style, finish, countertop, hardware, notes, mode, RECIPES[recipe]["wording"])
+    filename = os.path.basename(photo.filename or "room.png")
+    if provider == "comfyui":
+        result = await _comfyui_edit(data, filename, photo.content_type, prompt, quality, local_model,
+                                     mask_bytes or None, recipe, seed)
+    else:
+        result = await _openai_edit(data, filename, photo.content_type, prompt, quality)
+    return {"prompt": prompt, "provider": provider, "recipe": recipe, "seed": seed, **result}
+
+
+@router.post("/auto-mask")
+async def auto_mask(photo: UploadFile = File(...)):
+    """Find the cabinets in a photo, as a starting mask the user can touch up."""
+    if photo.content_type not in ALLOWED_TYPES:
+        raise HTTPException(status_code=400, detail="Upload a JPG, PNG or WEBP photo.")
+    data = await photo.read()
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=400, detail="Photo is larger than 20 MB.")
+    try:
+        mask = await asyncio.to_thread(auto_cabinet_mask, data)
+    except (UnidentifiedImageError, OSError) as exc:
+        raise HTTPException(status_code=400, detail="Could not read the photo.") from exc
+    if mask is None:
+        raise HTTPException(status_code=503, detail=f"Cabinet finder model not found at {SEGMENT_MODEL}.")
+    return Response(content=mask, media_type="image/png")

@@ -63,3 +63,11 @@ __pycache__/
 temp_video_recordings/
 *.webm
 
+
+# Visualizer models (see backend/models/README.md for where they come from)
+backend/models/**/*.onnx
+backend/models/**/*.onnx_data
+
+# Visualizer test renders (the photos, masks and SOURCES.md are kept)
+test_photos/bench/
+test_photos/results*/

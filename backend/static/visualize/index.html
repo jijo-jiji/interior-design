@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Room Visualizer — Static Trace</title>
+  <script src="https://cdn.tailwindcss.com/3.4.5"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #FAF7F2; color: #2C2724; }
+    .opt.active { border-color: #2C2724; background: #F7F3ED; box-shadow: 0 2px 8px rgba(44,39,36,.08); }
+    .compare { position: relative; overflow: hidden; border-radius: 1rem; user-select: none; touch-action: none; }
+    .compare img { display: block; width: 100%; }
+    .compare .after { position: absolute; inset: 0; clip-path: inset(0 0 0 var(--pos, 50%)); }
+    .compare .after img { height: 100%; object-fit: cover; }
+    .compare .handle { position: absolute; top: 0; bottom: 0; left: var(--pos, 50%); width: 3px; background: #fff; transform: translateX(-50%); box-shadow: 0 0 6px rgba(0,0,0,.4); cursor: ew-resize; }
+    .compare .handle::after { content: '⇆'; position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); width: 36px; height: 36px; border-radius: 50%; background: #fff; color: #2C2724; display: grid; place-items: center; font-weight: 700; }
+    .tag { position: absolute; top: 12px; padding: 2px 10px; border-radius: 999px; background: rgba(44,39,36,.75); color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .paint { position: relative; border-radius: .75rem; overflow: hidden; touch-action: none; cursor: crosshair; }
+    .paint img { display: block; width: 100%; }
+    .paint canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .5; }
+    .seg button.active { background: #2C2724; color: #FAF7F2; }
+    .spinner { width: 18px; height: 18px; border: 2px solid rgba(255,255,255,.4); border-top-color: #fff; border-radius: 50%; animation: spin .8s linear infinite; }
+  </style>
+</head>
+<body class="min-h-screen antialiased">
+  <header class="h-16 border-b border-[#DDD5CA] bg-white/90 px-4 md:px-8 flex items-center justify-between">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-xl bg-[#2C2724] flex items-center justify-center text-[#FAF7F2] font-extrabold">ST</div>
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="font-extrabold text-sm tracking-tight">STATIC TRACE</span>
+          <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-[#E6BEAE]/30 text-[#7A6A5C] uppercase tracking-wider">AI Visualizer</span>
+        </div>
+        <p class="text-[11px] text-[#7A6A5C]">See new cabinets in your own room</p>
+      </div>
+    </div>
+    <span id="modeBadge" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#EDE6DC] text-[#7A6A5C]">…</span>
+  </header>
+
+  <main class="max-w-6xl mx-auto p-4 md:p-8 grid gap-6 lg:grid-cols-[360px_1fr]">
+    <!-- Controls -->
+    <form id="form" class="bg-white border border-[#DDD5CA] rounded-2xl p-5 space-y-5 h-fit">
+      <div>
+        <h2 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] mb-2">1 · Room photo</h2>
+        <label id="drop" class="block border-2 border-dashed border-[#DDD5CA] rounded-xl p-4 text-center cursor-pointer hover:border-[#2C2724] transition">
+          <input id="photo" type="file" accept="image/jpeg,image/png,image/webp" class="hidden" />
+          <span id="dropText" class="text-sm text-[#7A6A5C]">Tap to upload or drop a photo of the client's kitchen</span>
+        </label>
+        <div id="paintBox" class="hidden mt-3 space-y-2">
+          <p class="text-xs"><b>Paint over the cabinets and countertop</b> <span class="text-[#7A6A5C]">(optional, local engine). Paint the cabinet doors and countertop, not the appliances. Suggest cabinets can paint a first try for you to touch up. The painted parts are hidden from the AI, so it draws brand-new cabinets there instead of copying the old doors.</span></p>
+          <div id="paint" class="paint bg-[#EDE6DC]">
+            <img id="thumb" alt="Room photo, paint over the cabinets" />
+            <canvas id="maskCanvas"></canvas>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <div class="seg flex border border-[#DDD5CA] rounded-lg overflow-hidden">
+              <button type="button" data-tool="paint" class="px-3 py-1 font-bold active">Paint</button>
+              <button type="button" data-tool="erase" class="px-3 py-1 font-bold">Erase</button>
+            </div>
+            <label class="flex items-center gap-1 text-[#7A6A5C]">Brush <input id="brush" type="range" min="1" max="12" value="5" class="w-20" /></label>
+            <button type="button" id="autoMask" class="hidden ml-auto font-bold underline">Suggest cabinets</button>
+            <button type="button" id="clearMask" class="font-bold underline text-[#7A6A5C]">Clear</button>
+          </div>
+          <p id="maskState" class="text-[11px] text-[#7A6A5C]">Nothing painted: the AI will edit the whole photo.</p>
+        </div>
+      </div>
+
+      <div>
+        <h2 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] mb-2">What's in the photo?</h2>
+        <div id="mode" class="grid grid-cols-2 gap-2">
+          <button type="button" data-m="renovate" class="opt text-left text-sm border border-[#DDD5CA] rounded-lg px-3 py-2 hover:border-[#2C2724]">
+            <span class="font-bold block">Old kitchen</span><span class="text-[11px] text-[#7A6A5C]">Replace existing cabinets</span>
+          </button>
+          <button type="button" data-m="empty" class="opt text-left text-sm border border-[#DDD5CA] rounded-lg px-3 py-2 hover:border-[#2C2724]">
+            <span class="font-bold block">Empty room</span><span class="text-[11px] text-[#7A6A5C]">Add a new kitchen</span>
+          </button>
+        </div>
+        <p id="tallNote" class="hidden text-[11px] text-[#7A5A1C] mt-2">Tall photo: landscape photos give the most faithful result.</p>
+      </div>
+
+      <div><h2 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] mb-2">2 · Door style</h2><div id="style" class="grid grid-cols-2 gap-2"></div></div>
+      <div><h2 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] mb-2">3 · Colour / finish</h2><div id="finish" class="grid grid-cols-2 gap-2"></div></div>
+      <div><h2 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] mb-2">4 · Countertop</h2><div id="countertop" class="grid grid-cols-2 gap-2"></div></div>
+      <div><h2 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] mb-2">5 · Handles</h2><div id="hardware" class="grid grid-cols-2 gap-2"></div></div>
+
+      <div>
+        <h2 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] mb-2">Extra notes (optional)</h2>
+        <textarea id="notes" rows="2" maxlength="500" placeholder="e.g. tall pantry on the left, open shelf above the sink" class="w-full text-sm border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]"></textarea>
+      </div>
+
+      <div>
+        <h2 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] mb-2">AI engine</h2>
+        <div id="provider" class="grid grid-cols-2 gap-2">
+          <button type="button" data-p="openai" class="opt text-left text-sm border border-[#DDD5CA] rounded-lg px-3 py-2 hover:border-[#2C2724]">
+            <span class="font-bold block">OpenAI</span><span class="text-[11px] text-[#7A6A5C]">Cloud · paid · fast</span>
+            <span data-status class="block text-[11px] mt-1"></span>
+          </button>
+          <button type="button" data-p="comfyui" class="opt text-left text-sm border border-[#DDD5CA] rounded-lg px-3 py-2 hover:border-[#2C2724]">
+            <span class="font-bold block">Local ComfyUI</span><span class="text-[11px] text-[#7A6A5C]">Your GPU · free · slow</span>
+            <span data-status class="block text-[11px] mt-1"></span>
+          </button>
+        </div>
+      </div>
+
+      <div id="localModelRow" class="hidden flex items-center gap-2">
+        <label for="localModel" class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C]">Local model</label>
+        <select id="localModel" class="text-sm border border-[#DDD5CA] rounded-lg px-2 py-1">
+          <option value="qwen_edit">Qwen Image Edit (commercial OK)</option>
+          <option value="flux_kontext">FLUX Kontext (non-commercial)</option>
+        </select>
+      </div>
+
+      <div id="qualityRow" class="flex items-center gap-2">
+        <label for="quality" class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C]">Quality</label>
+        <select id="quality" class="text-sm border border-[#DDD5CA] rounded-lg px-2 py-1">
+          <option value="low">Low (fast, cheapest)</option>
+          <option value="medium" selected>Medium</option>
+          <option value="high">High (best for closing)</option>
+        </select>
+      </div>
+
+      <button id="go" type="submit" disabled class="w-full flex items-center justify-center gap-2 bg-[#2C2724] text-[#FAF7F2] font-bold rounded-xl py-3 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-black transition">
+        <span id="goText">Generate visual</span>
+      </button>
+      <p id="error" class="hidden text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg p-2"></p>
+    </form>
+
+    <!-- Result -->
+    <section class="space-y-4">
+      <div id="empty" class="bg-white border border-[#DDD5CA] rounded-2xl min-h-[360px] grid place-items-center text-center p-8">
+        <div>
+          <p class="font-bold text-lg">Before → After</p>
+          <p class="text-sm text-[#7A6A5C] mt-1">Upload a room photo, pick the options, and generate.<br/>Drag the slider to compare the room before and after.</p>
+        </div>
+      </div>
+
+      <div id="result" class="hidden space-y-3">
+        <div id="compare" class="compare bg-[#EDE6DC]">
+          <img id="beforeImg" alt="Room before" />
+          <span class="tag left-3">Before</span>
+          <div class="after"><img id="afterImg" alt="Room with new cabinets" /><span class="tag right-3">After</span></div>
+          <div class="handle"></div>
+        </div>
+        <p id="demoNote" class="hidden text-sm bg-[#FFF6E5] border border-[#F0D9A8] text-[#7A5A1C] rounded-lg p-2"></p>
+        <div class="flex flex-wrap gap-2">
+          <a id="download" download="cabinet-visual.png" class="text-sm font-bold bg-white border border-[#DDD5CA] rounded-lg px-4 py-2 hover:border-[#2C2724]">Download image</a>
+          <button id="again" class="text-sm font-bold bg-white border border-[#DDD5CA] rounded-lg px-4 py-2 hover:border-[#2C2724]">Try another variation</button>
+        </div>
+        <details class="text-xs text-[#7A6A5C]"><summary class="cursor-pointer font-bold">Prompt sent to the AI</summary><p id="prompt" class="mt-2 leading-relaxed"></p></details>
+        <p class="text-xs text-[#7A6A5C]">AI visual is for illustration. Final sizes and door layout follow the approved 3D design and quote.</p>
+      </div>
+    </section>
+  </main>
+
+<script>
+const LABELS = {
+  shaker: 'Shaker', flat_modern: 'Flat modern', fluted: 'Fluted timber', glass_display: 'Glass display',
+  white_matte: 'Pure white', sage_green: 'Sage green', navy: 'Navy blue', light_oak: 'Light oak', walnut: 'Walnut', charcoal: 'Charcoal',
+  white_quartz: 'White quartz', black_granite: 'Black granite', oak_butcher: 'Oak block', concrete: 'Concrete',
+  brushed_brass: 'Brushed brass', matte_black: 'Matte black', stainless: 'Stainless', none: 'Handleless',
+};
+const SWATCH = { white_matte:'#FAFAF8', sage_green:'#9CAF95', navy:'#22314F', light_oak:'#D5B78A', walnut:'#5B3A26', charcoal:'#3A3A3A',
+  white_quartz:'#ECECEA', black_granite:'#1E1E1E', oak_butcher:'#C79A5F', concrete:'#9C9A95', brushed_brass:'#B8954A', matte_black:'#222', stainless:'#B9BCC0' };
+const choice = {};
+const $ = id => document.getElementById(id);
+let file = null;
+
+function renderGroup(key, values) {
+  const box = $(key);
+  values.forEach((v, i) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'opt flex items-center gap-2 text-left text-sm border border-[#DDD5CA] rounded-lg px-3 py-2 hover:border-[#2C2724]';
+    b.innerHTML = (SWATCH[v] ? `<span class="w-4 h-4 rounded-full border border-black/10 shrink-0" style="background:${SWATCH[v]}"></span>` : '') + `<span>${LABELS[v] || v}</span>`;
+    b.onclick = () => { [...box.children].forEach(c => c.classList.remove('active')); b.classList.add('active'); choice[key] = v; };
+    box.appendChild(b);
+    if (i === 0) b.click();
+  });
+}
+
+let providers = {};
+function setBadge() {
+  const badge = $('modeBadge');
+  const live = choice.provider === 'comfyui' ? providers.comfyui?.ready : providers.openai?.ready;
+  badge.textContent = choice.provider === 'comfyui' ? (live ? 'Local GPU ready' : 'ComfyUI offline') : (live ? 'Live AI' : 'Demo mode');
+  badge.className = 'text-[11px] font-bold px-2.5 py-1 rounded-full ' + (live ? 'bg-green-100 text-green-800' : 'bg-[#EDE6DC] text-[#7A6A5C]');
+}
+function selectProvider(p) {
+  [...$('provider').children].forEach(b => b.classList.toggle('active', b.dataset.p === p));
+  choice.provider = p;
+  const local = {
+    flux_kontext: ['Fast draft (~1 min)', 'Balanced (~1.5–2 min)', 'Best (~3 min)'],
+    qwen_edit: ['Fast draft (~2.5 min)', 'Balanced (~2.5–3 min)', 'Best (~3 min)'],
+  };
+  const labels = p === 'comfyui'
+    ? local[$('localModel').value]
+    : ['Low (fast, cheapest)', 'Medium', 'High (best for closing)'];
+  [...$('quality').options].forEach((o, i) => o.textContent = labels[i]);
+  $('localModelRow').classList.toggle('hidden', p !== 'comfyui');
+  try { localStorage.setItem('viz-provider', p); } catch {}
+  if (typeof updateMaskState === 'function') updateMaskState();
+  setBadge();
+}
+[...$('provider').children].forEach(b => b.onclick = () => selectProvider(b.dataset.p));
+$('localModel').onchange = () => selectProvider(choice.provider);
+function selectMode(m) {
+  [...$('mode').children].forEach(b => b.classList.toggle('active', b.dataset.m === m));
+  choice.mode = m;
+}
+[...$('mode').children].forEach(b => b.onclick = () => selectMode(b.dataset.m));
+selectMode('renovate');
+
+fetch('/api/visualize/options').then(r => r.json()).then(o => {
+  ['styles:style', 'finishes:finish', 'countertops:countertop', 'hardware:hardware'].forEach(p => { const [src, key] = p.split(':'); renderGroup(key, o[src]); });
+  providers = o.providers || {};
+  autoMaskReady = !!o.auto_mask;
+  $('autoMask').classList.toggle('hidden', !autoMaskReady);
+  const st = (p, ok, yes, no) => { const el = $('provider').querySelector(`[data-p=${p}] [data-status]`); el.textContent = ok ? yes : no; el.className = 'block text-[11px] mt-1 font-bold ' + (ok ? 'text-green-700' : 'text-[#B0623F]'); };
+  st('openai', providers.openai?.ready, '● Key set', '○ No key (demo)');
+  st('comfyui', providers.comfyui?.ready, '● Running', '○ Not running');
+  let saved = null; try { saved = localStorage.getItem('viz-provider'); } catch {}
+  selectProvider(saved || (providers.comfyui?.ready && !providers.openai?.ready ? 'comfyui' : 'openai'));
+}).catch(() => showError('Could not reach the server.'));
+
+function setFile(f) {
+  if (!f) return;
+  if (!/^image\/(jpeg|png|webp)$/.test(f.type)) return showError('Please use a JPG, PNG or WEBP photo.');
+  file = f;
+  $('thumb').src = URL.createObjectURL(f);
+  $('thumb').onload = () => {
+    const im = $('thumb'), k = Math.min(1, 1600 / Math.max(im.naturalWidth, im.naturalHeight));
+    maskCanvas.width = Math.round(im.naturalWidth * k);
+    maskCanvas.height = Math.round(im.naturalHeight * k);
+    clearMask();
+    $('tallNote').classList.toggle('hidden', im.naturalHeight <= im.naturalWidth);
+  };
+  $('paintBox').classList.remove('hidden');
+  $('dropText').textContent = f.name + ' · tap to change';
+  $('go').disabled = false;
+  hideError();
+}
+$('photo').onchange = e => setFile(e.target.files[0]);
+const drop = $('drop');
+drop.ondragover = e => { e.preventDefault(); drop.classList.add('border-[#2C2724]'); };
+drop.ondragleave = () => drop.classList.remove('border-[#2C2724]');
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove('border-[#2C2724]'); setFile(e.dataTransfer.files[0]); };
+
+function showError(msg) { $('error').textContent = msg; $('error').classList.remove('hidden'); }
+function hideError() { $('error').classList.add('hidden'); }
+
+async function generate() {
+  if (!file) return;
+  hideError();
+  $('go').disabled = true;
+  const local = choice.provider === 'comfyui';
+  const t0 = Date.now();
+  const tick = () => { const s = Math.round((Date.now() - t0) / 1000); $('goText').textContent = (local ? 'Rendering on your GPU… ' : 'Generating… ') + `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  tick();
+  const timer = setInterval(tick, 1000);
+  $('go').insertAdjacentHTML('afterbegin', '<span class="spinner" id="spin"></span>');
+  const fd = new FormData();
+  fd.append('photo', file);
+  Object.entries(choice).forEach(([k, v]) => fd.append(k, v));
+  fd.append('notes', $('notes').value);
+  fd.append('quality', $('quality').value);
+  fd.append('local_model', $('localModel').value);
+  if (painted && local) fd.append('mask', await new Promise(r => maskCanvas.toBlob(r, 'image/png')), 'mask.png');
+  try {
+    const res = await fetch('/api/visualize', { method: 'POST', body: fd });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Generation failed.');
+    $('beforeImg').src = URL.createObjectURL(file);
+    $('afterImg').src = data.image;
+    $('download').href = data.image;
+    $('prompt').textContent = data.prompt + (data.model ? `\n\nEngine: ${data.model}` : '') + (data.seconds ? ` · ${data.seconds}s` : '');
+    $('demoNote').textContent = data.message || '';
+    $('demoNote').classList.toggle('hidden', data.mode !== 'demo');
+    $('empty').classList.add('hidden');
+    $('result').classList.remove('hidden');
+    $('compare').style.setProperty('--pos', '50%');
+  } catch (err) {
+    showError(err.message);
+  } finally {
+    clearInterval(timer);
+    $('spin')?.remove();
+    $('goText').textContent = 'Generate visual';
+    $('go').disabled = false;
+  }
+}
+$('form').onsubmit = e => { e.preventDefault(); generate(); };
+$('again').onclick = generate;
+
+// cabinet mask painting (opaque strokes on a transparent canvas; the server reads the alpha)
+const maskCanvas = $('maskCanvas'), mctx = maskCanvas.getContext('2d');
+let tool = 'paint', painted = false, last = null;
+function clearMask() { mctx.clearRect(0, 0, maskCanvas.width, maskCanvas.height); painted = false; updateMaskState(); }
+function updateMaskState() {
+  $('maskState').textContent = painted
+    ? (choice.provider === 'comfyui' ? 'Mask ready: only the painted parts will change.' : 'Mask is used by the Local ComfyUI engine only.')
+    : 'Nothing painted: the AI will edit the whole photo.';
+}
+function maskPoint(e) { const r = maskCanvas.getBoundingClientRect(); return [(e.clientX - r.left) * maskCanvas.width / r.width, (e.clientY - r.top) * maskCanvas.height / r.height]; }
+function stroke(e) {
+  const p = maskPoint(e);
+  mctx.globalCompositeOperation = tool === 'erase' ? 'destination-out' : 'source-over';
+  mctx.strokeStyle = mctx.fillStyle = '#E0302A';
+  mctx.lineWidth = maskCanvas.width * $('brush').value / 100;
+  mctx.lineCap = mctx.lineJoin = 'round';
+  mctx.beginPath(); mctx.moveTo(...(last || p)); mctx.lineTo(...p); mctx.stroke();
+  last = p;
+  if (tool === 'paint') painted = true;
+  updateMaskState();
+}
+maskCanvas.addEventListener('pointerdown', e => { maskCanvas.setPointerCapture(e.pointerId); last = null; stroke(e); });
+maskCanvas.addEventListener('pointermove', e => { if (e.buttons) stroke(e); });
+maskCanvas.addEventListener('pointerup', () => { last = null; });
+document.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => {
+  tool = b.dataset.tool;
+  document.querySelectorAll('[data-tool]').forEach(x => x.classList.toggle('active', x === b));
+});
+$('clearMask').onclick = clearMask;
+let autoMaskReady = false;
+async function findCabinets() {
+  if (!file) return;
+  const forFile = file;
+  $('maskState').textContent = 'Finding the cabinets…';
+  try {
+    const fd = new FormData(); fd.append('photo', file);
+    const res = await fetch('/api/visualize/auto-mask', { method: 'POST', body: fd });
+    if (!res.ok) throw new Error((await res.json()).detail || 'Could not find the cabinets.');
+    const im = new Image(); im.src = URL.createObjectURL(await res.blob()); await im.decode();
+    if (forFile !== file) return;  // a newer photo was chosen meanwhile
+    const t = document.createElement('canvas'); t.width = maskCanvas.width; t.height = maskCanvas.height;
+    const tx = t.getContext('2d'); tx.drawImage(im, 0, 0, t.width, t.height);
+    const d = tx.getImageData(0, 0, t.width, t.height);
+    let any = false;
+    for (let i = 0; i < d.data.length; i += 4) {
+      const on = d.data[i] > 127; any ||= on;
+      d.data[i] = 224; d.data[i + 1] = 48; d.data[i + 2] = 42; d.data[i + 3] = on ? 255 : 0;
+    }
+    mctx.globalCompositeOperation = 'source-over';
+    mctx.clearRect(0, 0, maskCanvas.width, maskCanvas.height);
+    mctx.putImageData(d, 0, 0);
+    painted = any;
+    updateMaskState();
+    if (!any) $('maskState').textContent = 'No cabinets found: paint them yourself, or leave it blank to edit the whole photo.';
+  } catch (err) {
+    $('maskState').textContent = err.message;
+  }
+}
+$('autoMask').onclick = findCabinets;
+
+// before/after slider
+const cmp = $('compare');
+function slide(e) { const r = cmp.getBoundingClientRect(); const x = Math.min(Math.max(e.clientX - r.left, 0), r.width); cmp.style.setProperty('--pos', (x / r.width * 100) + '%'); }
+cmp.addEventListener('pointerdown', e => { cmp.setPointerCapture(e.pointerId); slide(e); });
+cmp.addEventListener('pointermove', e => { if (e.buttons) slide(e); });
+</script>
+</body>
+</html>
