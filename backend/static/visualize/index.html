@@ -126,6 +126,10 @@
       <button id="go" type="submit" disabled class="w-full flex items-center justify-center gap-2 bg-[#2C2724] text-[#FAF7F2] font-bold rounded-xl py-3 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-black transition">
         <span id="goText">Generate visual</span>
       </button>
+      <button id="goMany" type="button" disabled class="w-full text-sm font-bold bg-white border border-[#2C2724] rounded-xl py-2 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-[#F7F3ED] transition">
+        Make 3 versions at Best (~9 min), pick one
+      </button>
+      <p class="text-[11px] text-[#7A6A5C] -mt-3">Each version is a different try. They appear one by one; tap one to show it.</p>
       <p id="error" class="hidden text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg p-2"></p>
     </form>
 
@@ -145,6 +149,7 @@
           <div class="after"><img id="afterImg" alt="Room with new cabinets" /><span class="tag right-3">After</span></div>
           <div class="handle"></div>
         </div>
+        <div id="versions" class="hidden flex gap-2 overflow-x-auto pb-1"></div>
         <p id="demoNote" class="hidden text-sm bg-[#FFF6E5] border border-[#F0D9A8] text-[#7A5A1C] rounded-lg p-2"></p>
         <div class="flex flex-wrap gap-2">
           <a id="download" download="cabinet-visual.png" class="text-sm font-bold bg-white border border-[#DDD5CA] rounded-lg px-4 py-2 hover:border-[#2C2724]">Download image</a>
@@ -241,6 +246,9 @@ function setFile(f) {
   $('paintBox').classList.remove('hidden');
   $('dropText').textContent = f.name + ' · tap to change';
   $('go').disabled = false;
+  $('goMany').disabled = false;
+  $('versions').innerHTML = '';
+  $('versions').classList.add('hidden');
   hideError();
 }
 $('photo').onchange = e => setFile(e.target.files[0]);
@@ -252,47 +260,79 @@ drop.ondrop = e => { e.preventDefault(); drop.classList.remove('border-[#2C2724]
 function showError(msg) { $('error').textContent = msg; $('error').classList.remove('hidden'); }
 function hideError() { $('error').classList.add('hidden'); }
 
-async function generate() {
-  if (!file) return;
+function showVersion(v) {
+  $('beforeImg').src = URL.createObjectURL(file);
+  $('afterImg').src = v.image;
+  $('download').href = v.image;
+  $('prompt').textContent = v.prompt + (v.model ? `\n\nEngine: ${v.model}` : '') + (v.seconds ? ` · ${v.seconds}s` : '');
+  $('demoNote').textContent = v.message || '';
+  $('demoNote').classList.toggle('hidden', v.mode !== 'demo');
+  $('empty').classList.add('hidden');
+  $('result').classList.remove('hidden');
+  $('compare').style.setProperty('--pos', '50%');
+  [...$('versions').children].forEach(t => t.classList.toggle('ring-2', t._version === v));
+}
+
+function addVersion(v) {
+  const t = document.createElement('button');
+  t.type = 'button';
+  t._version = v;
+  t.className = 'shrink-0 w-28 rounded-lg overflow-hidden border border-[#DDD5CA] ring-[#2C2724] hover:border-[#2C2724]';
+  t.innerHTML = `<img src="${v.image}" alt="Version ${$('versions').children.length + 1}" class="w-full h-20 object-cover" />` +
+    `<span class="block text-[11px] font-bold py-0.5">Version ${$('versions').children.length + 1}</span>`;
+  t.onclick = () => showVersion(v);
+  $('versions').appendChild(t);
+  $('versions').classList.toggle('hidden', $('versions').children.length < 2);
+}
+
+let busy = false;
+async function generate(count = 1, quality = null) {
+  if (!file || busy) return;
+  busy = true;
   hideError();
-  $('go').disabled = true;
+  $('go').disabled = $('goMany').disabled = true;
   const local = choice.provider === 'comfyui';
   const t0 = Date.now();
-  const tick = () => { const s = Math.round((Date.now() - t0) / 1000); $('goText').textContent = (local ? 'Rendering on your GPU… ' : 'Generating… ') + `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  let k = 1;
+  const tick = () => {
+    const s = Math.round((Date.now() - t0) / 1000);
+    $('goText').textContent = (count > 1 ? `Version ${k} of ${count}… ` : (local ? 'Rendering on your GPU… ' : 'Generating… '))
+      + `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  };
   tick();
   const timer = setInterval(tick, 1000);
   $('go').insertAdjacentHTML('afterbegin', '<span class="spinner" id="spin"></span>');
-  const fd = new FormData();
-  fd.append('photo', file);
-  Object.entries(choice).forEach(([k, v]) => fd.append(k, v));
-  fd.append('notes', $('notes').value);
-  fd.append('quality', $('quality').value);
-  fd.append('local_model', $('localModel').value);
-  if (painted && local) fd.append('mask', await new Promise(r => maskCanvas.toBlob(r, 'image/png')), 'mask.png');
+  const mask = painted && local ? await new Promise(r => maskCanvas.toBlob(r, 'image/png')) : null;
   try {
-    const res = await fetch('/api/visualize', { method: 'POST', body: fd });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || 'Generation failed.');
-    $('beforeImg').src = URL.createObjectURL(file);
-    $('afterImg').src = data.image;
-    $('download').href = data.image;
-    $('prompt').textContent = data.prompt + (data.model ? `\n\nEngine: ${data.model}` : '') + (data.seconds ? ` · ${data.seconds}s` : '');
-    $('demoNote').textContent = data.message || '';
-    $('demoNote').classList.toggle('hidden', data.mode !== 'demo');
-    $('empty').classList.add('hidden');
-    $('result').classList.remove('hidden');
-    $('compare').style.setProperty('--pos', '50%');
+    for (; k <= count; k++) {
+      const fd = new FormData();
+      fd.append('photo', file);
+      Object.entries(choice).forEach(([key, v]) => fd.append(key, v));
+      fd.append('notes', $('notes').value);
+      fd.append('quality', quality || $('quality').value);
+      fd.append('local_model', $('localModel').value);
+      if (mask) fd.append('mask', mask, 'mask.png');
+      const res = await fetch('/api/visualize', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || 'Generation failed.');
+      addVersion(data);
+      if (k === 1) showVersion(data);
+    }
   } catch (err) {
     showError(err.message);
   } finally {
     clearInterval(timer);
     $('spin')?.remove();
     $('goText').textContent = 'Generate visual';
-    $('go').disabled = false;
+    $('go').disabled = $('goMany').disabled = false;
+    busy = false;
   }
 }
-$('form').onsubmit = e => { e.preventDefault(); generate(); };
-$('again').onclick = generate;
+$('form').onsubmit = e => { e.preventDefault(); generate(1); };
+$('again').onclick = () => generate(1);
+// Always Best: at Fast size the AI's picture is shifted more, and pasting it
+// back doubled appliances (ghost microwave and cooker) on 2026-11-28.
+$('goMany').onclick = () => generate(3, 'high');
 
 // cabinet mask painting (opaque strokes on a transparent canvas; the server reads the alpha)
 const maskCanvas = $('maskCanvas'), mctx = maskCanvas.getContext('2d');
