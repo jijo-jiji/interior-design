@@ -90,7 +90,7 @@ def sheet(rows: list[tuple[str, list[tuple[str, Path | None]]]], out: Path, titl
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--recipe", default="v1_every")
+    ap.add_argument("--recipe", default="v1_stretch")
     ap.add_argument("--seeds", type=int, nargs="+", default=[11, 22, 33])
     ap.add_argument("--quality", default="high", choices=["low", "medium", "high"])
     ap.add_argument("--url", default="http://127.0.0.1:8011/api/visualize")

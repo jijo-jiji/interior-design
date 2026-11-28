@@ -28,22 +28,47 @@
 </head>
 <body class="min-h-screen antialiased">
   <header class="h-16 border-b border-[#DDD5CA] bg-white/90 px-4 md:px-8 flex items-center justify-between">
-    <div class="flex items-center gap-3">
-      <div class="w-9 h-9 rounded-xl bg-[#2C2724] flex items-center justify-center text-[#FAF7F2] font-extrabold">ST</div>
+    <div class="flex items-center gap-3 min-w-0">
+      <div class="shrink-0 w-9 h-9 rounded-xl bg-[#2C2724] flex items-center justify-center text-[#FAF7F2] font-extrabold">ST</div>
       <div>
         <div class="flex items-center gap-2">
           <span class="font-extrabold text-sm tracking-tight">STATIC TRACE</span>
-          <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-[#E6BEAE]/30 text-[#7A6A5C] uppercase tracking-wider">AI Visualizer</span>
+          <span class="hidden sm:inline text-[10px] font-bold px-2 py-0.5 rounded bg-[#E6BEAE]/30 text-[#7A6A5C] uppercase tracking-wider">AI Visualizer</span>
         </div>
-        <p class="text-[11px] text-[#7A6A5C]">See new cabinets in your own room</p>
+        <p class="hidden sm:block text-[11px] text-[#7A6A5C]">See new cabinets in your own room</p>
       </div>
     </div>
-    <span id="modeBadge" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#EDE6DC] text-[#7A6A5C]">…</span>
+    <div class="shrink-0 flex items-center gap-2">
+      <span id="modeBadge" class="hidden sm:inline text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#EDE6DC] text-[#7A6A5C]">…</span>
+      <button id="openProjects" type="button" class="text-sm font-bold bg-[#2C2724] text-[#FAF7F2] rounded-lg px-3 py-1.5">Clients</button>
+    </div>
   </header>
+
+  <!-- Clients drawer -->
+  <div id="drawer" class="hidden fixed inset-0 z-40">
+    <div id="drawerBg" class="absolute inset-0 bg-black/30"></div>
+    <aside class="absolute right-0 top-0 bottom-0 w-full max-w-sm bg-white shadow-xl flex flex-col">
+      <div class="p-4 border-b border-[#DDD5CA] flex items-center gap-2">
+        <h2 class="font-extrabold">Clients</h2>
+        <button id="newClient" type="button" class="ml-auto text-sm font-bold border border-[#2C2724] rounded-lg px-3 py-1">+ New client</button>
+        <button id="closeProjects" type="button" class="text-xl leading-none px-2" aria-label="Close">×</button>
+      </div>
+      <div class="p-4 pb-2"><input id="projectSearch" type="search" placeholder="Search name or phone" class="w-full text-sm border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]" /></div>
+      <div id="projectList" class="flex-1 overflow-y-auto px-4 pb-4 space-y-2"></div>
+    </aside>
+  </div>
 
   <main class="max-w-6xl mx-auto p-4 md:p-8 grid gap-6 lg:grid-cols-[360px_1fr]">
     <!-- Controls -->
-    <form id="form" class="bg-white border border-[#DDD5CA] rounded-2xl p-5 space-y-5 h-fit">
+    <form id="form" class="min-w-0 bg-white border border-[#DDD5CA] rounded-2xl p-5 space-y-5 h-fit">
+      <div>
+        <h2 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] mb-2">Client</h2>
+        <div class="grid grid-cols-2 gap-2">
+          <input id="client" maxlength="120" placeholder="Client name" class="min-w-0 w-full text-sm border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]" />
+          <input id="phone" maxlength="40" inputmode="tel" placeholder="Phone (WhatsApp)" class="min-w-0 w-full text-sm border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]" />
+        </div>
+        <p id="projectState" class="text-[11px] text-[#7A6A5C] mt-1">Every picture is saved under this client. Open old clients from <b>Clients</b> at the top.</p>
+      </div>
       <div>
         <h2 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] mb-2">1 · Room photo</h2>
         <label id="drop" class="block border-2 border-dashed border-[#DDD5CA] rounded-xl p-4 text-center cursor-pointer hover:border-[#2C2724] transition">
@@ -108,7 +133,7 @@
 
       <div id="localModelRow" class="hidden flex items-center gap-2">
         <label for="localModel" class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C]">Local model</label>
-        <select id="localModel" class="text-sm border border-[#DDD5CA] rounded-lg px-2 py-1">
+        <select id="localModel" class="min-w-0 flex-1 text-sm border border-[#DDD5CA] rounded-lg px-2 py-1">
           <option value="qwen_edit">Qwen Image Edit (commercial OK)</option>
           <option value="flux_kontext">FLUX Kontext (non-commercial)</option>
         </select>
@@ -116,7 +141,7 @@
 
       <div id="qualityRow" class="flex items-center gap-2">
         <label for="quality" class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C]">Quality</label>
-        <select id="quality" class="text-sm border border-[#DDD5CA] rounded-lg px-2 py-1">
+        <select id="quality" class="min-w-0 flex-1 text-sm border border-[#DDD5CA] rounded-lg px-2 py-1">
           <option value="low">Low (fast, cheapest)</option>
           <option value="medium" selected>Medium</option>
           <option value="high">High (best for closing)</option>
@@ -134,7 +159,7 @@
     </form>
 
     <!-- Result -->
-    <section class="space-y-4">
+    <section class="min-w-0 space-y-4">
       <div id="empty" class="bg-white border border-[#DDD5CA] rounded-2xl min-h-[360px] grid place-items-center text-center p-8">
         <div>
           <p class="font-bold text-lg">Before → After</p>
@@ -151,9 +176,21 @@
         </div>
         <div id="versions" class="hidden flex gap-2 overflow-x-auto pb-1"></div>
         <p id="demoNote" class="hidden text-sm bg-[#FFF6E5] border border-[#F0D9A8] text-[#7A5A1C] rounded-lg p-2"></p>
-        <div class="flex flex-wrap gap-2">
-          <a id="download" download="cabinet-visual.png" class="text-sm font-bold bg-white border border-[#DDD5CA] rounded-lg px-4 py-2 hover:border-[#2C2724]">Download image</a>
-          <button id="again" class="text-sm font-bold bg-white border border-[#DDD5CA] rounded-lg px-4 py-2 hover:border-[#2C2724]">Try another variation</button>
+        <div class="bg-white border border-[#DDD5CA] rounded-2xl p-4 space-y-3">
+          <div class="flex flex-wrap items-center gap-2">
+            <h3 class="font-bold text-sm">Send to the client</h3>
+            <label class="ml-auto flex items-center gap-1 text-xs"><input id="pick" type="checkbox" class="accent-[#2C2724]" /> This is the one I chose</label>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button id="share" type="button" class="text-sm font-bold bg-[#2C2724] text-[#FAF7F2] rounded-lg px-4 py-2 hover:bg-black">Share before / after</button>
+            <a id="whatsapp" target="_blank" rel="noopener" class="hidden text-sm font-bold bg-[#25D366] text-white rounded-lg px-4 py-2">Open WhatsApp chat</a>
+            <a id="download" download="cabinet-visual.png" class="text-sm font-bold bg-white border border-[#DDD5CA] rounded-lg px-4 py-2 hover:border-[#2C2724]">Download after only</a>
+            <button id="again" type="button" class="text-sm font-bold bg-white border border-[#DDD5CA] rounded-lg px-4 py-2 hover:border-[#2C2724]">Try another variation</button>
+          </div>
+          <label class="flex items-center gap-2 text-xs text-[#7A6A5C]">Your company name on the picture
+            <input id="company" maxlength="60" placeholder="e.g. Static Trace Kitchens" class="flex-1 min-w-0 text-sm text-[#2C2724] border border-[#DDD5CA] rounded-lg p-1.5 focus:outline-none focus:border-[#2C2724]" />
+          </label>
+          <p id="shareNote" class="hidden text-[11px] text-[#7A6A5C]"></p>
         </div>
         <details class="text-xs text-[#7A6A5C]"><summary class="cursor-pointer font-bold">Prompt sent to the AI</summary><p id="prompt" class="mt-2 leading-relaxed"></p></details>
         <p class="text-xs text-[#7A6A5C]">AI visual is for illustration. Final sizes and door layout follow the approved 3D design and quote.</p>
@@ -179,6 +216,7 @@ function renderGroup(key, values) {
   values.forEach((v, i) => {
     const b = document.createElement('button');
     b.type = 'button';
+    b.dataset.v = v;
     b.className = 'opt flex items-center gap-2 text-left text-sm border border-[#DDD5CA] rounded-lg px-3 py-2 hover:border-[#2C2724]';
     b.innerHTML = (SWATCH[v] ? `<span class="w-4 h-4 rounded-full border border-black/10 shrink-0" style="background:${SWATCH[v]}"></span>` : '') + `<span>${LABELS[v] || v}</span>`;
     b.onclick = () => { [...box.children].forEach(c => c.classList.remove('active')); b.classList.add('active'); choice[key] = v; };
@@ -192,7 +230,7 @@ function setBadge() {
   const badge = $('modeBadge');
   const live = choice.provider === 'comfyui' ? providers.comfyui?.ready : providers.openai?.ready;
   badge.textContent = choice.provider === 'comfyui' ? (live ? 'Local GPU ready' : 'ComfyUI offline') : (live ? 'Live AI' : 'Demo mode');
-  badge.className = 'text-[11px] font-bold px-2.5 py-1 rounded-full ' + (live ? 'bg-green-100 text-green-800' : 'bg-[#EDE6DC] text-[#7A6A5C]');
+  badge.className = 'hidden sm:inline text-[11px] font-bold px-2.5 py-1 rounded-full ' + (live ? 'bg-green-100 text-green-800' : 'bg-[#EDE6DC] text-[#7A6A5C]');
 }
 function selectProvider(p) {
   [...$('provider').children].forEach(b => b.classList.toggle('active', b.dataset.p === p));
@@ -231,25 +269,30 @@ fetch('/api/visualize/options').then(r => r.json()).then(o => {
   selectProvider(saved || (providers.comfyui?.ready && !providers.openai?.ready ? 'comfyui' : 'openai'));
 }).catch(() => showError('Could not reach the server.'));
 
-function setFile(f) {
-  if (!f) return;
-  if (!/^image\/(jpeg|png|webp)$/.test(f.type)) return showError('Please use a JPG, PNG or WEBP photo.');
+function setFile(f, reopened = false) {
+  if (!f) return Promise.resolve();
+  if (!/^image\/(jpeg|png|webp)$/.test(f.type)) { showError('Please use a JPG, PNG or WEBP photo.'); return Promise.resolve(); }
   file = f;
-  $('thumb').src = URL.createObjectURL(f);
-  $('thumb').onload = () => {
+  if (!reopened) setProject(null);  // a new photo is a new project (same client name kept)
+  const loaded = new Promise(done => $('thumb').onload = () => {
     const im = $('thumb'), k = Math.min(1, 1600 / Math.max(im.naturalWidth, im.naturalHeight));
     maskCanvas.width = Math.round(im.naturalWidth * k);
     maskCanvas.height = Math.round(im.naturalHeight * k);
     clearMask();
     $('tallNote').classList.toggle('hidden', im.naturalHeight <= im.naturalWidth);
-  };
+    done();
+  });
+  $('thumb').src = URL.createObjectURL(f);
   $('paintBox').classList.remove('hidden');
   $('dropText').textContent = f.name + ' · tap to change';
   $('go').disabled = false;
   $('goMany').disabled = false;
   $('versions').innerHTML = '';
   $('versions').classList.add('hidden');
+  $('result').classList.add('hidden');
+  $('empty').classList.remove('hidden');
   hideError();
+  return loaded;
 }
 $('photo').onchange = e => setFile(e.target.files[0]);
 const drop = $('drop');
@@ -260,7 +303,12 @@ drop.ondrop = e => { e.preventDefault(); drop.classList.remove('border-[#2C2724]
 function showError(msg) { $('error').textContent = msg; $('error').classList.remove('hidden'); }
 function hideError() { $('error').classList.add('hidden'); }
 
+let shown = null;
 function showVersion(v) {
+  shown = v;
+  $('pick').checked = !!project && project.picked === v.version?.n;
+  $('pick').disabled = !v.version;
+  $('shareNote').classList.add('hidden');
   $('beforeImg').src = URL.createObjectURL(file);
   $('afterImg').src = v.image;
   $('download').href = v.image;
@@ -278,11 +326,13 @@ function addVersion(v) {
   t.type = 'button';
   t._version = v;
   t.className = 'shrink-0 w-28 rounded-lg overflow-hidden border border-[#DDD5CA] ring-[#2C2724] hover:border-[#2C2724]';
-  t.innerHTML = `<img src="${v.image}" alt="Version ${$('versions').children.length + 1}" class="w-full h-20 object-cover" />` +
-    `<span class="block text-[11px] font-bold py-0.5">Version ${$('versions').children.length + 1}</span>`;
+  const n = v.version?.n || $('versions').children.length + 1;
+  t.innerHTML = `<img src="${v.image}" alt="Version ${n}" class="w-full h-20 object-cover" />` +
+    `<span class="block text-[11px] font-bold py-0.5"><span data-star></span>Version ${n}</span>`;
   t.onclick = () => showVersion(v);
   $('versions').appendChild(t);
   $('versions').classList.toggle('hidden', $('versions').children.length < 2);
+  markPicked();
 }
 
 let busy = false;
@@ -304,6 +354,7 @@ async function generate(count = 1, quality = null) {
   $('go').insertAdjacentHTML('afterbegin', '<span class="spinner" id="spin"></span>');
   const mask = painted && local ? await new Promise(r => maskCanvas.toBlob(r, 'image/png')) : null;
   try {
+    await ensureProject();
     for (; k <= count; k++) {
       const fd = new FormData();
       fd.append('photo', file);
@@ -312,9 +363,11 @@ async function generate(count = 1, quality = null) {
       fd.append('quality', quality || $('quality').value);
       fd.append('local_model', $('localModel').value);
       if (mask) fd.append('mask', mask, 'mask.png');
+      if (project) fd.append('project_id', project.id);
       const res = await fetch('/api/visualize', { method: 'POST', body: fd });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || 'Generation failed.');
+      if (data.version) { project.versions.push(data.version); setProject(project); }
       addVersion(data);
       if (k === 1) showVersion(data);
     }
@@ -393,6 +446,199 @@ async function findCabinets() {
   }
 }
 $('autoMask').onclick = findCabinets;
+
+// ─── Client projects ───
+let project = null;
+function setProject(p) {
+  project = p;
+  $('projectState').textContent = p
+    ? `Saved as ${p.client} · ${p.versions.length} picture${p.versions.length === 1 ? '' : 's'}`
+    : 'Every picture is saved under this client. Open old clients from Clients at the top.';
+  updateWhatsApp();
+}
+async function api(url, opts) {
+  const res = await fetch(url, opts);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || 'Server error.');
+  return data;
+}
+async function ensureProject() {
+  if (project) return;
+  const fd = new FormData();
+  fd.append('photo', file);
+  fd.append('client', $('client').value);
+  fd.append('phone', $('phone').value);
+  setProject(await api('/api/visualize/projects', { method: 'POST', body: fd }));
+  if (!$('client').value) $('client').value = project.client;
+}
+async function saveClient() {
+  updateWhatsApp();
+  if (!project) return;
+  try {
+    const p = await api(`/api/visualize/projects/${project.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ client: $('client').value, phone: $('phone').value }) });
+    project.client = p.client; project.phone = p.phone; setProject(project);
+  } catch (err) { showError(err.message); }
+}
+$('client').onchange = saveClient;
+$('phone').onchange = saveClient;
+$('phone').oninput = updateWhatsApp;
+
+function markPicked() {
+  [...$('versions').children].forEach(t => t.querySelector('[data-star]').textContent =
+    project && t._version.version && project.picked === t._version.version.n ? '★ ' : '');
+}
+$('pick').onchange = async () => {
+  if (!project || !shown?.version) return;
+  try {
+    const p = await api(`/api/visualize/projects/${project.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ picked: $('pick').checked ? shown.version.n : null }) });
+    project.picked = p.picked; markPicked();
+  } catch (err) { showError(err.message); }
+};
+
+const ago = iso => { const d = (Date.now() - new Date(iso)) / 864e5; return d < 1 ? 'today' : d < 2 ? 'yesterday' : `${Math.floor(d)} days ago`; };
+const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+let searchTimer;
+async function loadProjects() {
+  const list = $('projectList');
+  try {
+    const items = await api('/api/visualize/projects?q=' + encodeURIComponent($('projectSearch').value));
+    list.innerHTML = items.length ? '' : '<p class="text-sm text-[#7A6A5C] py-6 text-center">No clients yet. Pictures you make are saved here.</p>';
+    items.forEach(p => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'w-full flex gap-3 items-center text-left border border-[#DDD5CA] rounded-xl p-2 hover:border-[#2C2724]' + (project?.id === p.id ? ' bg-[#F7F3ED]' : '');
+      b.innerHTML = `<img src="${p.thumb_url}" alt="" class="w-20 h-14 object-cover rounded-lg shrink-0 bg-[#EDE6DC]" />` +
+        `<span class="min-w-0"><span class="block font-bold text-sm truncate">${esc(p.client)}</span>` +
+        `<span class="block text-[11px] text-[#7A6A5C] truncate">${esc(p.phone || 'No phone')} · ${p.versions} picture${p.versions === 1 ? '' : 's'} · ${ago(p.updated)}</span></span>`;
+      b.onclick = () => openProject(p.id);
+      list.appendChild(b);
+    });
+  } catch (err) { list.innerHTML = `<p class="text-sm text-red-700">${esc(err.message)}</p>`; }
+}
+$('projectSearch').oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadProjects, 250); };
+const drawer = open => { $('drawer').classList.toggle('hidden', !open); if (open) loadProjects(); };
+$('openProjects').onclick = () => drawer(true);
+$('closeProjects').onclick = $('drawerBg').onclick = () => drawer(false);
+$('newClient').onclick = () => {
+  drawer(false);
+  file = null; setProject(null);
+  $('client').value = $('phone').value = $('notes').value = '';
+  $('photo').value = '';
+  $('paintBox').classList.add('hidden');
+  $('dropText').textContent = "Tap to upload or drop a photo of the client's kitchen";
+  $('go').disabled = $('goMany').disabled = true;
+  $('versions').innerHTML = '';
+  $('result').classList.add('hidden');
+  $('empty').classList.remove('hidden');
+  $('client').focus();
+};
+
+function setChoice(key, v) { $(key).querySelector(`[data-v="${v}"]`)?.click(); }
+async function openProject(id) {
+  if (busy) return showError('Wait for the picture being made to finish first.');
+  try {
+    const p = await api(`/api/visualize/projects/${id}`);
+    const blob = await (await fetch(p.photo_url)).blob();
+    const f = new File([blob], p.photo, { type: blob.type });
+    setProject(p);
+    $('client').value = p.client; $('phone').value = p.phone;
+    updateWhatsApp();
+    await setFile(f, true);
+    $('dropText').textContent = 'Saved photo · tap to change (starts a new project)';
+    if (p.mask_url) {
+      const im = new Image(); im.src = p.mask_url; await im.decode();
+      mctx.globalCompositeOperation = 'source-over';
+      mctx.drawImage(im, 0, 0, maskCanvas.width, maskCanvas.height);
+      painted = true; updateMaskState();
+    }
+    const o = p.options || {};
+    ['style', 'finish', 'countertop', 'hardware'].forEach(k => o[k] && setChoice(k, o[k]));
+    if (o.mode) selectMode(o.mode);
+    $('notes').value = o.notes || '';
+    const vs = p.versions.map(v => ({ image: v.image_url, prompt: v.prompt || '', model: v.model, seconds: v.seconds, version: v }));
+    vs.forEach(addVersion);
+    const best = vs.find(v => v.version.n === p.picked) || vs[vs.length - 1];
+    if (best) showVersion(best);
+    drawer(false);
+  } catch (err) { showError(err.message); }
+}
+
+// ─── Share: one before/after picture for WhatsApp ───
+try { $('company').value = localStorage.getItem('viz-company') || ''; } catch {}
+$('company').oninput = () => { try { localStorage.setItem('viz-company', $('company').value); } catch {} };
+function waNumber(raw) {
+  let d = (raw || '').replace(/\D/g, '');
+  if (d.startsWith('0')) d = '60' + d.slice(1);  // Malaysian local number -> +60
+  return d.length >= 8 ? d : '';
+}
+function updateWhatsApp() {
+  const n = waNumber($('phone').value), a = $('whatsapp');
+  a.classList.toggle('hidden', !n);
+  const name = $('client').value.trim();
+  const text = `Hi${name ? ' ' + name : ''}, here is how your kitchen could look with the new cabinets. ` +
+    `I'll send the before/after picture here.${$('company').value ? '\n' + $('company').value : ''}`;
+  a.href = `https://wa.me/${n}?text=${encodeURIComponent(text)}`;
+}
+$('company').addEventListener('input', updateWhatsApp);
+const loadImg = src => new Promise((ok, bad) => { const im = new Image(); im.onload = () => ok(im); im.onerror = bad; im.src = src; });
+function optionLine(v) {
+  const o = v.version || choice;
+  return [o.style, o.finish, o.countertop, o.hardware].map(k => LABELS[k] || k).join(' · ');
+}
+async function shareImage(v) {
+  const [before, after] = await Promise.all([loadImg(URL.createObjectURL(file)), loadImg(v.image)]);
+  const wide = after.width >= after.height, S = 1080, gap = 12, foot = 120;
+  const sz = im => wide ? [S, Math.round(S * im.height / im.width)] : [Math.round(S * im.width / im.height), S];
+  const [bw, bh] = sz(before), [aw, ah] = sz(after);
+  const c = document.createElement('canvas');
+  c.width = wide ? S : bw + gap + aw;
+  c.height = (wide ? bh + gap + ah : S) + foot;
+  const x = c.getContext('2d');
+  x.fillStyle = '#FAF7F2'; x.fillRect(0, 0, c.width, c.height);
+  const ax = wide ? 0 : bw + gap, ay = wide ? bh + gap : 0;
+  x.drawImage(before, 0, 0, bw, bh);
+  x.drawImage(after, ax, ay, aw, ah);
+  const tag = (t, tx, ty) => {
+    x.font = '800 30px "Plus Jakarta Sans", sans-serif';
+    const w = x.measureText(t).width + 36;
+    x.fillStyle = 'rgba(44,39,36,.8)'; x.beginPath(); x.roundRect(tx, ty, w, 48, 24); x.fill();
+    x.fillStyle = '#fff'; x.fillText(t, tx + 18, ty + 35);
+  };
+  tag('BEFORE', 20, 20); tag('AFTER', ax + 20, ay + 20);
+  const fy = c.height - foot;
+  x.fillStyle = '#2C2724'; x.fillRect(0, fy, c.width, foot);
+  x.fillStyle = '#FAF7F2';
+  x.font = '800 36px "Plus Jakarta Sans", sans-serif';
+  x.fillText($('company').value.trim() || 'Your new kitchen', 28, fy + 50);
+  x.font = '500 24px "Plus Jakarta Sans", sans-serif';
+  x.fillStyle = '#DDD5CA';
+  const who = $('client').value.trim();
+  x.fillText(optionLine(v) + (who ? `  ·  for ${who}` : ''), 28, fy + 90, c.width - 56);
+  return new Promise(r => c.toBlob(r, 'image/jpeg', 0.9));
+}
+$('share').onclick = async () => {
+  if (!shown) return;
+  const note = $('shareNote');
+  try {
+    const blob = await shareImage(shown);
+    const name = ($('client').value.trim() || 'client').replace(/[^\w-]+/g, '_') + '_before_after.jpg';
+    const f = new File([blob], name, { type: 'image/jpeg' });
+    if (navigator.canShare?.({ files: [f] })) {
+      await navigator.share({ files: [f], title: 'Your new kitchen' });
+      note.textContent = 'Shared.';
+    } else {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = name; a.click();
+      note.textContent = `Saved ${name}. ` + (waNumber($('phone').value) ? 'Open the WhatsApp chat and attach it.' : 'Attach it in WhatsApp.');
+    }
+  } catch (err) {
+    if (err.name === 'AbortError') return;
+    note.textContent = 'Could not make the picture: ' + err.message;
+  }
+  note.classList.remove('hidden');
+};
 
 // before/after slider
 const cmp = $('compare');

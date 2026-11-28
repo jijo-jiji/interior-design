@@ -34,6 +34,11 @@ import httpx
 from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile
 from PIL import Image, ImageFilter, ImageOps, UnidentifiedImageError
 
+try:
+    from backend.visualize_projects import get_project, router as projects_router, save_version
+except ImportError:  # run from inside backend/
+    from visualize_projects import get_project, router as projects_router, save_version
+
 router = APIRouter(prefix="/api/visualize", tags=["visualize"])
 
 OPENAI_EDITS_URL = "https://api.openai.com/v1/images/edits"
@@ -106,8 +111,11 @@ RECIPES: dict[str, dict] = {
     "v1_every": {"hide": "blur", "paste": True, "pad": True, "wording": "v1_every"},
     # Plain colourless fill, the AI's whole picture returned as is, longer prompt.
     "fill_raw": {"hide": "fill", "paste": False, "pad": False, "wording": "v2"},
+    # v1_every, but the pasted area grows to where the new cabinets carry on
+    # past the painted edge (a half-painted cabinet smeared into the old one).
+    "v1_stretch": {"hide": "blur", "paste": "stretch", "pad": True, "wording": "v1_every"},
 }
-DEFAULT_RECIPE = "v1_every"
+DEFAULT_RECIPE = "v1_stretch"
 
 KEEP_ROOM = (
     "Keep everything else exactly the same: walls, windows, ceiling, lights, floor, "
@@ -267,10 +275,46 @@ def _prep_mask(data: bytes, mask_bytes: bytes, hide: str = "blur") -> tuple[byte
     return out.getvalue(), img, mask.filter(ImageFilter.GaussianBlur(grow / 2))
 
 
-def _finish_masked(result: bytes, original: Image.Image, soft_mask: Image.Image, paste: bool) -> bytes:
+def _stretch_mask(new: Image.Image, original: Image.Image, soft_mask: Image.Image) -> Image.Image:
+    """Grow the paste area to where the AI's picture keeps differing from the
+    photo right next to the painted area: the rest of a cabinet that was only
+    half painted. Only solid blocks of colour change that touch the painted area and
+    stay within a band around it are added, not thin edge lines from the
+    AI's small shift."""
+    import numpy as np
+    from scipy import ndimage
+    w, h = original.size
+    k = max(1, max(w, h) // 512)  # work at about 512 px
+    sw, sh = max(1, w // k), max(1, h // k)
+    a = np.asarray(new.resize((sw, sh), Image.BOX), dtype=np.float32)
+    b = np.asarray(original.resize((sw, sh), Image.BOX), dtype=np.float32)
+    painted = np.asarray(soft_mask.resize((sw, sh), Image.BOX)) > 127
+    diff = ndimage.uniform_filter(np.sqrt(((a - b) ** 2).sum(axis=2)), 3)
+    # Colour, not just light: the AI also re-shades walls and ceiling near
+    # the cabinets, which must not be pasted (grey smudges on 2026-11-28).
+    la = np.asarray(new.resize((sw, sh), Image.BOX).convert("LAB"), dtype=np.float32)[..., 1:]
+    lb = np.asarray(original.resize((sw, sh), Image.BOX).convert("LAB"), dtype=np.float32)[..., 1:]
+    chroma = ndimage.uniform_filter(np.sqrt(((la - lb) ** 2).sum(axis=2)), 3)
+    changed = (diff > 45) & (chroma > 12)
+    changed = ndimage.binary_opening(changed, iterations=2)  # drop thin lines along shifted edges
+    band = ndimage.binary_dilation(painted, iterations=max(4, max(sw, sh) // 12))
+    labels, _ = ndimage.label((changed & band) | painted)
+    keep = np.unique(labels[painted])
+    grown = np.isin(labels, keep[keep > 0])
+    grown = ndimage.binary_closing(grown, iterations=2) | painted
+    grown = ndimage.binary_fill_holes(grown)
+    hard = Image.fromarray((grown * 255).astype(np.uint8)).resize((w, h), Image.BILINEAR)
+    grow = max(3, (max(w, h) // 160) | 1)
+    return hard.filter(ImageFilter.MaxFilter(grow)).filter(ImageFilter.GaussianBlur(grow / 2))
+
+
+def _finish_masked(result: bytes, original: Image.Image, soft_mask: Image.Image, paste: bool | str) -> bytes:
     """The AI's picture at the photo's size, pasted back over the painted area
-    only (paste=True, so the rest of the photo stays exact) or as it is."""
+    only (paste=True, so the rest of the photo stays exact), over the painted
+    area grown to the new cabinets' edges (paste="stretch"), or as it is."""
     new = Image.open(io.BytesIO(result)).convert("RGB").resize(original.size, Image.LANCZOS)
+    if paste == "stretch":
+        soft_mask = _stretch_mask(new, original, soft_mask)
     if paste:
         new = Image.composite(new, original, soft_mask)
     out = io.BytesIO()
@@ -585,6 +629,9 @@ async def options():
     }
 
 
+router.include_router(projects_router)
+
+
 @router.post("")
 async def visualize(
     photo: UploadFile = File(...),
@@ -600,6 +647,7 @@ async def visualize(
     mask: UploadFile | None = File(None),
     recipe: str = Form(DEFAULT_RECIPE),
     seed: int | None = Form(None),
+    project_id: str = Form(""),
 ):
     if local_model not in COMFYUI_WORKFLOWS:
         raise HTTPException(status_code=400, detail="local_model must be flux_kontext or qwen_edit.")
@@ -619,6 +667,8 @@ async def visualize(
     if len(mask_bytes) > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=400, detail="Mask is larger than 20 MB.")
 
+    if project_id:
+        get_project(project_id)  # 404 now, not after a 3-minute render
     prompt = build_prompt(style, finish, countertop, hardware, notes, mode, RECIPES[recipe]["wording"])
     filename = os.path.basename(photo.filename or "room.png")
     if provider == "comfyui":
@@ -626,7 +676,13 @@ async def visualize(
                                      mask_bytes or None, recipe, seed)
     else:
         result = await _openai_edit(data, filename, photo.content_type, prompt, quality)
-    return {"prompt": prompt, "provider": provider, "recipe": recipe, "seed": seed, **result}
+    out = {"prompt": prompt, "provider": provider, "recipe": recipe, "seed": seed, **result}
+    if project_id and result.get("mode") != "demo":
+        meta = {"style": style, "finish": finish, "countertop": countertop, "hardware": hardware, "notes": notes,
+                "mode": mode, "quality": quality, "provider": provider, "local_model": local_model,
+                "recipe": recipe, "seed": seed, "prompt": prompt}
+        out["version"] = save_version(project_id, result, meta, mask_bytes or None)
+    return out
 
 
 @router.post("/auto-mask")

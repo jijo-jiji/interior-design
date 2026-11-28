@@ -71,3 +71,6 @@ backend/models/**/*.onnx_data
 # Visualizer test renders (the photos, masks and SOURCES.md are kept)
 test_photos/bench/
 test_photos/results*/
+
+# Visualizer client projects (photos of real clients)
+backend/data/
