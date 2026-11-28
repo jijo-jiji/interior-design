@@ -93,12 +93,14 @@ def main() -> None:
     ap.add_argument("--recipe", default="v1_stretch")
     ap.add_argument("--seeds", type=int, nargs="+", default=[11, 22, 33])
     ap.add_argument("--quality", default="high", choices=["low", "medium", "high"])
+    ap.add_argument("--provider", default="comfyui", choices=["comfyui", "gemini", "openai"])
     ap.add_argument("--url", default="http://127.0.0.1:8011/api/visualize")
     ap.add_argument("--out", default=None, help="default: test_photos/bench/<recipe>")
     ap.add_argument("--only", nargs="*", help="photo file names to run (default: all)")
     args = ap.parse_args()
 
-    out = Path(args.out) if args.out else PHOTOS / "bench" / args.recipe
+    tag = args.recipe if args.provider == "comfyui" else f"{args.provider}_{args.recipe}"
+    out = Path(args.out) if args.out else PHOTOS / "bench" / tag
     out.mkdir(parents=True, exist_ok=True)
     log = []
     rows = []
@@ -114,7 +116,7 @@ def main() -> None:
         cells = [("before", PHOTOS / photo)]
         for seed in args.seeds:
             target = out / f"{stem}_seed{seed}.png"
-            fields = {**opts, "notes": "", "quality": args.quality, "provider": "comfyui", "mode": mode,
+            fields = {**opts, "notes": "", "quality": args.quality, "provider": args.provider, "mode": mode,
                       "local_model": "qwen_edit", "recipe": args.recipe, "seed": seed}
             t = time.monotonic()
             try:
@@ -130,7 +132,7 @@ def main() -> None:
             cells.append((f"seed {seed}", target if target.exists() else None))
         rows.append((stem, cells))
         (out / "results.json").write_text(json.dumps(log, indent=2), encoding="utf-8")
-        sheet(rows, out / "sheet.jpg", f"recipe {args.recipe} | quality {args.quality} | seeds {args.seeds}")
+        sheet(rows, out / "sheet.jpg", f"{args.provider} | recipe {args.recipe} | quality {args.quality} | seeds {args.seeds}")
     print("sheet:", out / "sheet.jpg")
 
 

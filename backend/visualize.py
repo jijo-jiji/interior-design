@@ -5,6 +5,7 @@ chosen cabinet options. Two providers:
 
 * ``openai``  - OpenAI Images "edits" endpoint (paid per image).
 * ``comfyui`` - a ComfyUI server on this machine (free, uses your GPU).
+* ``gemini``  - Google's Gemini image models (paid per image), Interactions API.
 
 Without an OpenAI key the ``openai`` provider runs in demo mode and returns the
 uploaded photo, so the page can be tested end to end for free.
@@ -12,6 +13,8 @@ uploaded photo, so the page can be tested end to end for free.
 Environment:
     OPENAI_API_KEY        enables real OpenAI generation
     OPENAI_IMAGE_MODEL    defaults to "gpt-image-1"
+    GEMINI_API_KEY        enables the gemini provider (Google AI Studio key)
+    GEMINI_IMAGE_MODEL    defaults to "gemini-nano-banana-2.1"
     COMFYUI_URL           defaults to "http://127.0.0.1:8188"
     COMFYUI_WORKFLOW      API-format workflow JSON; defaults to
                           backend/comfy_workflows/flux_kontext_gguf.json
@@ -42,6 +45,9 @@ except ImportError:  # run from inside backend/
 router = APIRouter(prefix="/api/visualize", tags=["visualize"])
 
 OPENAI_EDITS_URL = "https://api.openai.com/v1/images/edits"
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
+# Output sizes Gemini offers; the photo's shape is matched to the nearest one.
+GEMINI_RATIOS = ["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"]
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 ALLOWED_TYPES = {"image/jpeg", "image/png", "image/webp"}
 
@@ -193,6 +199,73 @@ async def _openai_edit(data: bytes, filename: str, content_type: str, prompt: st
 
     b64 = resp.json()["data"][0]["b64_json"]
     return {"mode": "live", "model": model, "image": f"data:image/png;base64,{b64}"}
+
+
+# ─── Google Gemini ───────────────────────────────────────────────────────────
+
+def _gemini_image(body: dict) -> str | None:
+    """Base64 of the first output image. The Interactions API answer is read
+    first; the older generateContent shapes are accepted too."""
+    for step in body.get("steps") or []:
+        if step.get("type") == "model_output":
+            for block in step.get("content") or []:
+                if block.get("type") == "image" and block.get("data"):
+                    return block["data"]
+    if (body.get("output_image") or {}).get("data"):
+        return body["output_image"]["data"]
+    for cand in body.get("candidates") or []:
+        for part in (cand.get("content") or {}).get("parts") or []:
+            blob = part.get("inlineData") or part.get("inline_data") or {}
+            if blob.get("data"):
+                return blob["data"]
+    return None
+
+
+async def _gemini_edit(data: bytes, prompt: str, quality: str, mask: bytes | None) -> dict:
+    api_key = os.environ.get("GEMINI_API_KEY")
+    if not api_key:
+        raise HTTPException(status_code=400, detail="Gemini needs GEMINI_API_KEY set on the server.")
+    model = os.environ.get("GEMINI_IMAGE_MODEL", "gemini-nano-banana-2.1")
+    started = time.monotonic()
+    try:
+        img = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
+        masked = _prep_mask(data, mask, "blur")[1:] if mask else None
+    except (UnidentifiedImageError, OSError) as exc:
+        raise HTTPException(status_code=400, detail="Could not read the photo.") from exc
+    send = img.copy()
+    send.thumbnail((2048, 2048))
+    buf = io.BytesIO()
+    send.save(buf, format="JPEG", quality=92)
+    ratio = min(GEMINI_RATIOS, key=lambda r: abs(img.width / img.height - int(r.split(":")[0]) / int(r.split(":")[1])))
+    body = {
+        "model": model,
+        "input": [{"type": "text", "text": prompt},
+                  {"type": "image", "mime_type": "image/jpeg", "data": base64.b64encode(buf.getvalue()).decode()}],
+        "response_format": {"type": "image", "mime_type": "image/jpeg", "aspect_ratio": ratio,
+                            "image_size": "2K" if quality == "high" else "1K"},
+    }
+    try:
+        async with httpx.AsyncClient(timeout=180) as client:
+            resp = await client.post(GEMINI_URL, headers={"x-goog-api-key": api_key}, json=body)
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail=f"Gemini unreachable: {exc}") from exc
+    if resp.status_code != 200:
+        try:
+            detail = resp.json().get("error", {}).get("message", resp.text)
+        except ValueError:
+            detail = resp.text
+        raise HTTPException(status_code=502, detail=f"Gemini error: {detail[:500]}")
+    b64 = _gemini_image(resp.json())
+    if not b64:
+        raise HTTPException(status_code=502, detail="Gemini answered without a picture (it may have refused the photo).")
+    result = base64.b64decode(b64)
+    mime = "image/jpeg"  # the only output type Gemini offers
+    if masked is not None:  # the same paste-back as the local engine
+        result, mime = _finish_masked(result, *masked, RECIPES[DEFAULT_RECIPE]["paste"]), "image/png"
+    return {"mode": "live", "model": f"Gemini · {model} · {body['response_format']['image_size']} {ratio}"
+                                     + (" · cabinet mask" if masked is not None else ""),
+            "seconds": round(time.monotonic() - started),
+            "image": f"data:{mime};base64,{base64.b64encode(result).decode()}"}
 
 
 # ─── Local ComfyUI ───────────────────────────────────────────────────────────
@@ -624,6 +697,7 @@ async def options():
         "providers": {
             "openai": {"ready": bool(os.environ.get("OPENAI_API_KEY"))},
             "comfyui": {"ready": await comfyui_available(), "url": COMFYUI_URL},
+            "gemini": {"ready": bool(os.environ.get("GEMINI_API_KEY"))},
         },
         "auto_mask": os.path.exists(SEGMENT_MODEL),
     }
@@ -658,8 +732,8 @@ async def visualize(
         raise HTTPException(status_code=400, detail="Photo is larger than 20 MB.")
     if quality not in {"low", "medium", "high"}:
         raise HTTPException(status_code=400, detail="Quality must be low, medium or high.")
-    if provider not in {"openai", "comfyui"}:
-        raise HTTPException(status_code=400, detail="Provider must be openai or comfyui.")
+    if provider not in {"openai", "comfyui", "gemini"}:
+        raise HTTPException(status_code=400, detail="Provider must be openai, comfyui or gemini.")
     if recipe not in RECIPES:
         raise HTTPException(status_code=400, detail=f"recipe must be one of {', '.join(RECIPES)}.")
 
@@ -674,6 +748,8 @@ async def visualize(
     if provider == "comfyui":
         result = await _comfyui_edit(data, filename, photo.content_type, prompt, quality, local_model,
                                      mask_bytes or None, recipe, seed)
+    elif provider == "gemini":
+        result = await _gemini_edit(data, prompt, quality, mask_bytes or None)
     else:
         result = await _openai_edit(data, filename, photo.content_type, prompt, quality)
     out = {"prompt": prompt, "provider": provider, "recipe": recipe, "seed": seed, **result}

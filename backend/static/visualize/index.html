@@ -128,6 +128,10 @@
             <span class="font-bold block">Local ComfyUI</span><span class="text-[11px] text-[#7A6A5C]">Your GPU · free · slow</span>
             <span data-status class="block text-[11px] mt-1"></span>
           </button>
+          <button type="button" data-p="gemini" class="opt text-left text-sm border border-[#DDD5CA] rounded-lg px-3 py-2 hover:border-[#2C2724]">
+            <span class="font-bold block">Google Gemini</span><span class="text-[11px] text-[#7A6A5C]">Cloud · paid · fast</span>
+            <span data-status class="block text-[11px] mt-1"></span>
+          </button>
         </div>
       </div>
 
@@ -228,8 +232,9 @@ function renderGroup(key, values) {
 let providers = {};
 function setBadge() {
   const badge = $('modeBadge');
-  const live = choice.provider === 'comfyui' ? providers.comfyui?.ready : providers.openai?.ready;
-  badge.textContent = choice.provider === 'comfyui' ? (live ? 'Local GPU ready' : 'ComfyUI offline') : (live ? 'Live AI' : 'Demo mode');
+  const live = providers[choice.provider]?.ready;
+  badge.textContent = choice.provider === 'comfyui' ? (live ? 'Local GPU ready' : 'ComfyUI offline')
+    : choice.provider === 'gemini' ? (live ? 'Gemini ready' : 'Gemini: no key') : (live ? 'Live AI' : 'Demo mode');
   badge.className = 'hidden sm:inline text-[11px] font-bold px-2.5 py-1 rounded-full ' + (live ? 'bg-green-100 text-green-800' : 'bg-[#EDE6DC] text-[#7A6A5C]');
 }
 function selectProvider(p) {
@@ -239,8 +244,8 @@ function selectProvider(p) {
     flux_kontext: ['Fast draft (~1 min)', 'Balanced (~1.5–2 min)', 'Best (~3 min)'],
     qwen_edit: ['Fast draft (~2.5 min)', 'Balanced (~2.5–3 min)', 'Best (~3 min)'],
   };
-  const labels = p === 'comfyui'
-    ? local[$('localModel').value]
+  const labels = p === 'comfyui' ? local[$('localModel').value]
+    : p === 'gemini' ? ['Fast (1K, ~$0.03)', 'Balanced (1K, ~$0.03)', 'Best (2K, ~$0.05)']
     : ['Low (fast, cheapest)', 'Medium', 'High (best for closing)'];
   [...$('quality').options].forEach((o, i) => o.textContent = labels[i]);
   $('localModelRow').classList.toggle('hidden', p !== 'comfyui');
@@ -265,6 +270,7 @@ fetch('/api/visualize/options').then(r => r.json()).then(o => {
   const st = (p, ok, yes, no) => { const el = $('provider').querySelector(`[data-p=${p}] [data-status]`); el.textContent = ok ? yes : no; el.className = 'block text-[11px] mt-1 font-bold ' + (ok ? 'text-green-700' : 'text-[#B0623F]'); };
   st('openai', providers.openai?.ready, '● Key set', '○ No key (demo)');
   st('comfyui', providers.comfyui?.ready, '● Running', '○ Not running');
+  st('gemini', providers.gemini?.ready, '● Key set', '○ No key');
   let saved = null; try { saved = localStorage.getItem('viz-provider'); } catch {}
   selectProvider(saved || (providers.comfyui?.ready && !providers.openai?.ready ? 'comfyui' : 'openai'));
 }).catch(() => showError('Could not reach the server.'));
@@ -352,7 +358,7 @@ async function generate(count = 1, quality = null) {
   tick();
   const timer = setInterval(tick, 1000);
   $('go').insertAdjacentHTML('afterbegin', '<span class="spinner" id="spin"></span>');
-  const mask = painted && local ? await new Promise(r => maskCanvas.toBlob(r, 'image/png')) : null;
+  const mask = painted && choice.provider !== 'openai' ? await new Promise(r => maskCanvas.toBlob(r, 'image/png')) : null;
   try {
     await ensureProject();
     for (; k <= count; k++) {
@@ -393,7 +399,7 @@ let tool = 'paint', painted = false, last = null;
 function clearMask() { mctx.clearRect(0, 0, maskCanvas.width, maskCanvas.height); painted = false; updateMaskState(); }
 function updateMaskState() {
   $('maskState').textContent = painted
-    ? (choice.provider === 'comfyui' ? 'Mask ready: only the painted parts will change.' : 'Mask is used by the Local ComfyUI engine only.')
+    ? (choice.provider !== 'openai' ? 'Mask ready: only the painted parts will change.' : 'Mask is not used by the OpenAI engine yet.')
     : 'Nothing painted: the AI will edit the whole photo.';
 }
 function maskPoint(e) { const r = maskCanvas.getBoundingClientRect(); return [(e.clientX - r.left) * maskCanvas.width / r.width, (e.clientY - r.top) * maskCanvas.height / r.height]; }
