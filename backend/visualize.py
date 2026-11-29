@@ -34,13 +34,15 @@ import uuid
 from typing import Any
 
 import httpx
-from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Request, Response, UploadFile
 from PIL import Image, ImageFilter, ImageOps, UnidentifiedImageError
 
 try:
-    from backend.visualize_projects import get_project, router as projects_router, save_version
+    from backend.visualize_auth import check_quota, count_picture, current_user, router as auth_router
+    from backend.visualize_projects import own_project, router as projects_router, save_version, share_router
 except ImportError:  # run from inside backend/
-    from visualize_projects import get_project, router as projects_router, save_version
+    from visualize_auth import check_quota, count_picture, current_user, router as auth_router
+    from visualize_projects import own_project, router as projects_router, save_version, share_router
 
 router = APIRouter(prefix="/api/visualize", tags=["visualize"])
 
@@ -704,10 +706,13 @@ async def options():
 
 
 router.include_router(projects_router)
+router.include_router(share_router)
+router.include_router(auth_router)
 
 
 @router.post("")
 async def visualize(
+    request: Request,
     photo: UploadFile = File(...),
     style: str = Form("shaker"),
     finish: str = Form("white_matte"),
@@ -742,7 +747,9 @@ async def visualize(
         raise HTTPException(status_code=400, detail="Mask is larger than 20 MB.")
 
     if project_id:
-        get_project(project_id)  # 404 now, not after a 3-minute render
+        own_project(project_id, request)  # 404 now, not after a 3-minute render
+    company = current_user(request)["company"]
+    check_quota(company)
     prompt = build_prompt(style, finish, countertop, hardware, notes, mode, RECIPES[recipe]["wording"])
     filename = os.path.basename(photo.filename or "room.png")
     if provider == "comfyui":
@@ -758,6 +765,8 @@ async def visualize(
                 "mode": mode, "quality": quality, "provider": provider, "local_model": local_model,
                 "recipe": recipe, "seed": seed, "prompt": prompt}
         out["version"] = save_version(project_id, result, meta, mask_bytes or None)
+    if result.get("mode") != "demo":
+        count_picture(company)
     return out
 
 

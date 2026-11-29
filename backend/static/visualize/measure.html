@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Site Measure — AI Room Visualizer</title>
+  <script src="https://cdn.tailwindcss.com/3.4.5"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <script src="/studio/three.min.js"></script>
+  <script src="/studio/OrbitControls.global.js"></script>
+  <style>
+    body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #FAF7F2; color: #2C2724; }
+    .num { width: 100%; min-width: 0; font-size: 16px; border: 1px solid #DDD5CA; border-radius: .5rem; padding: .45rem .6rem; background: #fff; }
+    .num:focus { outline: none; border-color: #2C2724; }
+    .num.bad { border-color: #B0623F; background: #FFF4EF; }
+    .tab.active { background: #2C2724; color: #FAF7F2; border-color: #2C2724; }
+    .chip { border: 1px solid #DDD5CA; border-radius: 999px; padding: .3rem .7rem; font-size: 12px; font-weight: 700; background: #fff; }
+    .chip:hover { border-color: #2C2724; }
+    #view canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  </style>
+</head>
+<body class="min-h-screen antialiased">
+  <header class="h-14 border-b border-[#DDD5CA] bg-white/90 px-4 md:px-8 flex items-center gap-3">
+    <a href="/visualize/" class="text-sm font-bold text-[#7A6A5C] hover:text-[#2C2724]">← Back</a>
+    <div class="min-w-0">
+      <div class="font-extrabold text-sm truncate" id="client">Site measure</div>
+      <p class="text-[11px] text-[#7A6A5C]">All sizes in mm</p>
+    </div>
+    <span id="saveState" class="ml-auto text-[11px] font-bold text-[#7A6A5C]"></span>
+  </header>
+
+  <main class="max-w-6xl mx-auto p-4 md:p-8 grid gap-6 lg:grid-cols-[400px_1fr]">
+    <section class="min-w-0 space-y-4">
+      <p id="error" class="hidden text-sm bg-[#FFF4EF] border border-[#E9C2B0] text-[#8A3F22] rounded-lg p-3"></p>
+      <div>
+        <div id="tabs" class="flex flex-wrap gap-2"></div>
+        <p class="text-[11px] text-[#7A6A5C] mt-1">Measure the walls in order going around the kitchen. Each new wall starts at the corner where the last one ends.</p>
+      </div>
+      <div id="wall" class="space-y-4"></div>
+    </section>
+
+    <section class="min-w-0 lg:sticky lg:top-4 h-fit space-y-2">
+      <div class="flex items-center gap-2">
+        <h2 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C]">3D from the measurements</h2>
+        <button id="front" type="button" class="chip ml-auto">Front view</button>
+        <button id="angle" type="button" class="chip">3D view</button>
+      </div>
+      <div id="view" class="h-[320px] md:h-[480px] bg-white border border-[#DDD5CA] rounded-2xl overflow-hidden"></div>
+      <div id="legend" class="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-[#7A6A5C]"></div>
+      <p id="warn" class="text-[12px] text-[#8A3F22] space-y-1"></p>
+    </section>
+  </main>
+
+<script>
+const $ = id => document.getElementById(id);
+const pid = new URLSearchParams(location.search).get('p') || '';
+const _fetch = window.fetch.bind(window);
+window.fetch = async (...a) => { const r = await _fetch(...a); if (r.status === 401) location.href = '/visualize/login.html'; return r; };
+
+// What can be on a wall. Sizes are what's drawn when a box is left empty.
+const TYPES = {
+  pipe:         { label: 'Water pipe',   color: '#3B82C4', w: 25,  h: 25,  out: 60 },
+  drain:        { label: 'Drain pipe',   color: '#6B7280', w: 50,  h: 50,  out: 60 },
+  socket:       { label: 'Socket',       color: '#E5E1DA', w: 86,  h: 86,  out: 15 },
+  switch:       { label: 'Switch',       color: '#F2EFE9', w: 86,  h: 86,  out: 15 },
+  gas:          { label: 'Gas point',    color: '#E0A526', w: 20,  h: 20,  out: 50 },
+  hood_vent:    { label: 'Hood vent hole', color: '#2C2724', w: 150, h: 150, out: 5 },
+  water_heater: { label: 'Water heater', color: '#C9CED4', w: 350, h: 550, out: 250 },
+  beam:         { label: 'Beam',         color: '#B9A58F', w: null, h: 300, out: 300 },
+  column:       { label: 'Column / pillar', color: '#B9A58F', w: 300, h: null, out: 300 },
+  door:         { label: 'Door',         color: '#8B6A4E', w: 900, h: 2100, out: 0 },
+  other:        { label: 'Other',        color: '#D9772B', w: 100, h: 100, out: 50 },
+};
+// Which boxes each item asks for, in the order they are measured.
+const FIELDS = {
+  pipe: [['from_floor', 'Floor to pipe'], ['from_left', 'From left corner'], ['width', 'Pipe size (Ø)']],
+  drain: [['from_floor', 'Floor to drain'], ['from_left', 'From left corner'], ['width', 'Drain size (Ø)']],
+  socket: [['from_floor', 'Floor to socket (centre)'], ['from_left', 'From left corner (centre)']],
+  switch: [['from_floor', 'Floor to switch (centre)'], ['from_left', 'From left corner (centre)']],
+  gas: [['from_floor', 'Floor to gas point'], ['from_left', 'From left corner']],
+  hood_vent: [['from_floor', 'Floor to vent hole (centre)'], ['from_left', 'From left corner (centre)'], ['width', 'Hole size (Ø)']],
+  water_heater: [['from_floor', 'Floor to heater bottom'], ['from_left', 'From left corner to heater'], ['width', 'Width'], ['height', 'Height'], ['out', 'Sticks out from wall']],
+  beam: [['from_floor', 'Floor to beam bottom'], ['height', 'Beam depth (drop)'], ['out', 'Sticks out from wall'], ['from_left', 'From left corner (empty = whole wall)'], ['width', 'Length (empty = whole wall)']],
+  column: [['from_left', 'From left corner to column'], ['width', 'Column width'], ['out', 'Sticks out from wall']],
+  door: [['from_left', 'From left corner to door'], ['width', 'Door width'], ['height', 'Door height']],
+  other: [['from_floor', 'Floor to it (bottom)'], ['from_left', 'From left corner'], ['width', 'Width'], ['height', 'Height'], ['out', 'Sticks out from wall']],
+};
+// Centre-measured items: the number is the middle of the thing, not its edge.
+const CENTRED = new Set(['pipe', 'drain', 'socket', 'switch', 'gas', 'hood_vent']);
+
+let data = { walls: [] }, cur = 0, project = null;
+const blankWall = i => ({ name: `Wall ${String.fromCharCode(65 + i)}`, length: null, height: null, windows: [], items: [] });
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const val = v => (v === null || v === undefined || v === '') ? null : Number(v);
+
+function showError(msg) { $('error').textContent = msg; $('error').classList.toggle('hidden', !msg); }
+
+// ─── Saving: a moment after the last change ───
+let saveTimer;
+function changed() {
+  $('saveState').textContent = 'Saving…';
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(save, 700);
+  draw();
+}
+async function save() {
+  try {
+    const res = await fetch(`/api/visualize/projects/${pid}/measure`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+    const d = await res.json();
+    if (!res.ok) throw new Error(d.detail || 'Could not save.');
+    $('saveState').textContent = 'Saved'; showError('');
+  } catch (err) { $('saveState').textContent = 'Not saved'; showError(err.message); }
+}
+
+// ─── Form ───
+function numBox(label, value, onset, key) {
+  const wrap = document.createElement('label');
+  wrap.className = 'block text-[11px] font-bold text-[#7A6A5C]';
+  wrap.innerHTML = `<span>${esc(label)}</span><input class="num mt-1" inputmode="decimal" placeholder="mm" />`;
+  const input = wrap.querySelector('input');
+  input.value = value ?? '';
+  if (key) input.dataset.key = key;
+  input.oninput = () => { const t = input.value.replace(',', '.').trim(); onset(t === '' || isNaN(t) ? null : Number(t)); changed(); };
+  return wrap;
+}
+function card(title, onRemove) {
+  const c = document.createElement('div');
+  c.className = 'bg-white border border-[#DDD5CA] rounded-xl p-3 space-y-2';
+  c.innerHTML = `<div class="flex items-center gap-2"><b class="text-sm">${title}</b>` +
+    (onRemove ? '<button type="button" class="ml-auto text-[11px] text-[#B0623F] underline">Remove</button>' : '') + '</div><div class="grid grid-cols-2 gap-2"></div>';
+  if (onRemove) c.querySelector('button').onclick = onRemove;
+  return [c, c.querySelector('.grid')];
+}
+function step(n, title, hint) {
+  const s = document.createElement('div');
+  s.innerHTML = `<h3 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C]">${n} · ${title}</h3>` +
+    (hint ? `<p class="text-[11px] text-[#7A6A5C]">${hint}</p>` : '');
+  s.className = 'space-y-2';
+  return s;
+}
+function renderTabs() {
+  const t = $('tabs'); t.innerHTML = '';
+  data.walls.forEach((w, i) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'tab chip' + (i === cur ? ' active' : '');
+    b.textContent = w.name + (w.length ? ` · ${w.length}` : '');
+    b.onclick = () => { cur = i; render(); };
+    t.appendChild(b);
+  });
+  if (data.walls.length < 8) {
+    const add = document.createElement('button');
+    add.type = 'button'; add.className = 'chip'; add.textContent = '+ Next wall';
+    add.onclick = () => { data.walls.push(blankWall(data.walls.length)); cur = data.walls.length - 1; render(); changed(); };
+    t.appendChild(add);
+  }
+}
+function render() {
+  renderTabs();
+  const w = data.walls[cur], box = $('wall');
+  box.innerHTML = '';
+  const s1 = step(1, 'Wall length', 'Corner to corner, along the floor.');
+  s1.appendChild(numBox('Length', w.length, v => w.length = v, 'length'));
+  const s2 = step(2, 'Wall height', 'Floor to ceiling.');
+  s2.appendChild(numBox('Height', w.height, v => w.height = v, 'height'));
+  const s3 = step(3, 'Windows', 'Floor to the bottom of the window, then its size.');
+  w.windows.forEach((win, i) => {
+    const [c, g] = card(`Window ${i + 1}`, () => { w.windows.splice(i, 1); render(); changed(); });
+    g.appendChild(numBox('Floor to window bottom', win.sill, v => win.sill = v));
+    g.appendChild(numBox('From left corner', win.from_left, v => win.from_left = v));
+    g.appendChild(numBox('Window width', win.width, v => win.width = v));
+    g.appendChild(numBox('Window height', win.height, v => win.height = v));
+    s3.appendChild(c);
+  });
+  if (w.windows.length < 6) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'chip'; b.textContent = '+ Add window';
+    b.onclick = () => { w.windows.push({ sill: null, from_left: null, width: null, height: null }); render(); changed(); };
+    s3.appendChild(b);
+  }
+  const s4 = step(4, 'Other things on the wall', 'Pipes, sockets, gas, anything the cabinets must go around.');
+  w.items.forEach((it, i) => {
+    const t = TYPES[it.type];
+    const [c, g] = card(`<span class="inline-block w-2.5 h-2.5 rounded-full mr-1" style="background:${t.color}"></span>${esc(t.label)}`,
+      () => { w.items.splice(i, 1); render(); changed(); });
+    if (it.type === 'other') {
+      const l = document.createElement('label');
+      l.className = 'col-span-2 block text-[11px] font-bold text-[#7A6A5C]';
+      l.innerHTML = '<span>What is it?</span><input class="num mt-1" maxlength="60" placeholder="e.g. aircond pipe" />';
+      const inp = l.querySelector('input'); inp.value = it.label || '';
+      inp.oninput = () => { it.label = inp.value; changed(); };
+      g.appendChild(l);
+    }
+    FIELDS[it.type].forEach(([k, label]) => g.appendChild(numBox(label, it[k], v => it[k] = v)));
+    s4.appendChild(c);
+  });
+  const chips = document.createElement('div');
+  chips.className = 'flex flex-wrap gap-1.5';
+  Object.entries(TYPES).forEach(([k, t]) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'chip'; b.textContent = '+ ' + t.label;
+    b.onclick = () => { w.items.push({ type: k, label: '', from_left: null, from_floor: null, width: null, height: null, out: null }); render(); changed(); };
+    chips.appendChild(b);
+  });
+  s4.appendChild(chips);
+  box.append(s1, s2, s3, s4);
+  if (data.walls.length > 1) {
+    const del = document.createElement('button');
+    del.type = 'button'; del.className = 'text-[11px] text-[#B0623F] underline';
+    del.textContent = `Delete ${w.name}`;
+    del.onclick = () => { if (!confirm(`Delete ${w.name} and everything measured on it?`)) return; data.walls.splice(cur, 1); data.walls.forEach((x, i) => x.name = `Wall ${String.fromCharCode(65 + i)}`); cur = Math.max(0, cur - 1); render(); changed(); };
+    box.appendChild(del);
+  }
+  draw();
+}
+
+// ─── Checks: things that can't be right ───
+function checks() {
+  const out = [];
+  data.walls.forEach(w => {
+    const L = val(w.length), H = val(w.height);
+    w.windows.forEach((win, i) => {
+      if (L && val(win.from_left) + val(win.width) > L) out.push(`${w.name}: window ${i + 1} goes past the end of the wall.`);
+      if (H && val(win.sill) + val(win.height) > H) out.push(`${w.name}: window ${i + 1} goes above the ceiling.`);
+    });
+    w.items.forEach(it => {
+      const t = TYPES[it.type], name = it.label || t.label;
+      if (L && val(it.from_left) > L) out.push(`${w.name}: ${name} is further than the wall length.`);
+      if (H && val(it.from_floor) > H) out.push(`${w.name}: ${name} is higher than the ceiling.`);
+    });
+  });
+  $('warn').innerHTML = out.map(t => `<span class="block">⚠ ${esc(t)}</span>`).join('');
+}
+
+// ─── 3D ───
+const view = $('view');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+view.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#F4EFE8');
+const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 200);
+const controls = new THREE.OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+scene.add(new THREE.HemisphereLight('#ffffff', '#b8ad9f', 2.2));
+const sun = new THREE.DirectionalLight('#ffffff', 1.4); sun.position.set(3, 6, 5); scene.add(sun);
+const fill = new THREE.DirectionalLight('#ffffff', 0.8); camera.add(fill); scene.add(camera);  // light follows the view
+let group = new THREE.Group(); scene.add(group);
+let fitBox = null;
+
+const M = mm => (mm || 0) / 1000;
+const mat = c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 });
+const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];  // each wall turns 90° from the last
+
+function wallMesh(w) {
+  const L = M(val(w.length) || 3000), H = M(val(w.height) || 2700), T = 0.1;
+  const shape = new THREE.Shape();
+  shape.moveTo(0, 0); shape.lineTo(L, 0); shape.lineTo(L, H); shape.lineTo(0, H); shape.lineTo(0, 0);
+  const hole = (x, y, wd, ht) => {
+    x = Math.max(0.01, x); y = Math.max(0.01, y);
+    wd = Math.min(wd, L - x - 0.01); ht = Math.min(ht, H - y - 0.01);
+    if (wd <= 0.02 || ht <= 0.02) return;
+    const p = new THREE.Path(); p.moveTo(x, y); p.lineTo(x, y + ht); p.lineTo(x + wd, y + ht); p.lineTo(x + wd, y); p.lineTo(x, y);
+    shape.holes.push(p);
+  };
+  w.windows.forEach(win => val(win.width) && val(win.height) && hole(M(win.from_left), M(win.sill), M(win.width), M(win.height)));
+  w.items.filter(it => it.type === 'door').forEach(it => hole(M(it.from_left), 0, M(val(it.width) || 900), M(val(it.height) || 2100)));
+  const g = new THREE.ExtrudeGeometry(shape, { depth: T, bevelEnabled: false });
+  const mesh = new THREE.Mesh(g, mat('#EFEAE3'));
+  mesh.position.z = -T;  // wall face sits on the measured line, thickness goes outside
+  return mesh;
+}
+function windowGlass(win) {
+  const g = new THREE.Group();
+  const wd = M(win.width), ht = M(win.height), x = M(win.from_left), y = M(win.sill);
+  const glass = new THREE.Mesh(new THREE.PlaneGeometry(wd, ht), new THREE.MeshStandardMaterial({ color: '#BFD9EA', transparent: true, opacity: 0.55 }));
+  glass.position.set(x + wd / 2, y + ht / 2, -0.05);
+  g.add(glass);
+  return g;
+}
+function itemMesh(it, L, H) {
+  const t = TYPES[it.type];
+  const out = M(val(it.out) ?? t.out);
+  let wd = M(val(it.width) ?? t.w), ht = M(val(it.height) ?? t.h);
+  let x = M(it.from_left), y = M(it.from_floor);
+  if (it.type === 'door') return null;  // drawn as a hole in the wall
+  if (it.type === 'beam') { if (val(it.width) === null) { x = 0; wd = L; } ht = ht || 0.3; }
+  if (it.type === 'column') { y = 0; ht = H; }
+  if (CENTRED.has(it.type)) { x -= wd / 2; y -= ht / 2; }
+  let geo;
+  if (['pipe', 'drain', 'gas'].includes(it.type)) {
+    geo = new THREE.CylinderGeometry(wd / 2, wd / 2, Math.max(out, 0.01), 16);
+    geo.rotateX(Math.PI / 2);
+  } else if (it.type === 'hood_vent') {
+    geo = new THREE.CircleGeometry(wd / 2, 32);
+  } else {
+    geo = new THREE.BoxGeometry(Math.max(wd, 0.01), Math.max(ht, 0.01), Math.max(out, 0.005));
+  }
+  const m = new THREE.Mesh(geo, mat(t.color));
+  m.position.set(x + wd / 2, y + ht / 2, it.type === 'hood_vent' ? 0.002 : out / 2);
+  return m;
+}
+function draw() {
+  checks();
+  scene.remove(group); group = new THREE.Group(); scene.add(group);
+  let px = 0, pz = 0;
+  data.walls.forEach((w, i) => {
+    const [dx, dz] = DIRS[i % 4];
+    const L = M(val(w.length) || 3000), H = M(val(w.height) || 2700);
+    const wg = new THREE.Group();
+    wg.add(wallMesh(w));
+    w.windows.forEach(win => val(win.width) && val(win.height) && wg.add(windowGlass(win)));
+    w.items.forEach(it => { const m = itemMesh(it, L, H); if (m) wg.add(m); });
+    // Wall-local x runs along the wall, z points into the room.
+    wg.rotation.y = -Math.atan2(dz, dx);
+    wg.position.set(px, 0, pz);
+    if (i === cur && data.walls.length > 1) {
+      const edge = new THREE.Mesh(new THREE.BoxGeometry(L, 0.02, 0.02), mat('#2C2724'));
+      edge.position.set(L / 2, 0.01, 0.01); wg.add(edge);
+    }
+    group.add(wg);
+    px += dx * L; pz += dz * L;
+  });
+  const floor = new THREE.Box3().setFromObject(group);
+  if (!floor.isEmpty()) {
+    const size = floor.getSize(new THREE.Vector3()), c = floor.getCenter(new THREE.Vector3());
+    const f = new THREE.Mesh(new THREE.PlaneGeometry(size.x + 1, size.z + 1), mat('#D9CFC2'));
+    f.rotation.x = -Math.PI / 2; f.position.set(c.x, -0.001, c.z); group.add(f);
+    const firstFit = !fitBox; fitBox = floor;
+    if (firstFit) look('angle');
+  }
+}
+function look(kind) {
+  if (!fitBox) return;
+  const w = data.walls[cur], i = cur;
+  const size = fitBox.getSize(new THREE.Vector3()), c = fitBox.getCenter(new THREE.Vector3());
+  const r = Math.max(size.x, size.y, size.z, 2);
+  if (kind === 'front' && w) {
+    // Face the wall being measured, square on.
+    let px = 0, pz = 0;
+    for (let k = 0; k < i; k++) { const [dx, dz] = DIRS[k % 4]; px += dx * M(val(data.walls[k].length) || 3000); pz += dz * M(val(data.walls[k].length) || 3000); }
+    const [dx, dz] = DIRS[i % 4], L = M(val(w.length) || 3000), H = M(val(w.height) || 2700);
+    const mid = new THREE.Vector3(px + dx * L / 2, H / 2, pz + dz * L / 2);
+    const normal = new THREE.Vector3(-dz, 0, dx);
+    camera.position.copy(mid).addScaledVector(normal, Math.max(L, H) * 1.25);
+    controls.target.copy(mid);
+  } else {
+    // Look in from the open side: the average direction the walls face.
+    const open = new THREE.Vector3();
+    data.walls.forEach((_, k) => { const [dx, dz] = DIRS[k % 4]; open.add(new THREE.Vector3(-dz, 0, dx)); });
+    if (open.lengthSq() < 0.01) open.set(0, 0, 1);  // closed room: from above
+    open.normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.35);
+    camera.position.copy(c).addScaledVector(open, r * 1.9).add(new THREE.Vector3(0, r * (data.walls.length > 3 ? 1.6 : 0.6), 0));
+    controls.target.copy(c);
+  }
+  controls.update();
+}
+$('front').onclick = () => look('front');
+$('angle').onclick = () => look('angle');
+function resize() { const w = view.clientWidth, h = view.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+new ResizeObserver(resize).observe(view);
+(function loop() { controls.update(); renderer.render(scene, camera); requestAnimationFrame(loop); })();
+$('legend').innerHTML = Object.values(TYPES).map(t => `<span><span class="inline-block w-2 h-2 rounded-full mr-1" style="background:${t.color}"></span>${esc(t.label)}</span>`).join('') +
+  '<span><span class="inline-block w-2 h-2 rounded-full mr-1" style="background:#BFD9EA"></span>Window</span>';
+
+// ─── Load ───
+(async () => {
+  try {
+    if (!pid) throw new Error('Open a client in the visualizer first, then tap "Measure walls".');
+    const res = await fetch(`/api/visualize/projects/${pid}`);
+    const p = await res.json();
+    if (!res.ok) throw new Error(p.detail || 'Client not found.');
+    project = p;
+    $('client').textContent = `Site measure · ${p.client}`;
+    data = p.measure && p.measure.walls?.length ? p.measure : { walls: [blankWall(0)] };
+    render();
+    $('saveState').textContent = p.measure ? 'Saved' : '';
+  } catch (err) { showError(err.message); }
+})();
+</script>
+</body>
+</html>

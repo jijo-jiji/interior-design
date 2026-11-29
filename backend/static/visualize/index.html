@@ -40,6 +40,8 @@
     </div>
     <div class="shrink-0 flex items-center gap-2">
       <span id="modeBadge" class="hidden sm:inline text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#EDE6DC] text-[#7A6A5C]">…</span>
+      <span id="who" class="hidden text-[11px] text-[#7A6A5C] max-w-[14rem] truncate"></span>
+      <button id="logout" type="button" class="hidden text-xs font-bold text-[#7A6A5C] px-2 py-1.5 hover:text-[#2C2724]">Log out</button>
       <button id="openProjects" type="button" class="text-sm font-bold bg-[#2C2724] text-[#FAF7F2] rounded-lg px-3 py-1.5">Clients</button>
     </div>
   </header>
@@ -68,6 +70,10 @@
           <input id="phone" maxlength="40" inputmode="tel" placeholder="Phone (WhatsApp)" class="min-w-0 w-full text-sm border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]" />
         </div>
         <p id="projectState" class="text-[11px] text-[#7A6A5C] mt-1">Every picture is saved under this client. Open old clients from <b>Clients</b> at the top.</p>
+        <div class="flex items-center gap-3 mt-1">
+          <a id="measure" class="hidden text-[11px] font-bold underline">Measure walls (3D)</a>
+          <button id="delClient" type="button" class="hidden text-[11px] text-[#B0623F] underline">Delete this client</button>
+        </div>
       </div>
       <div>
         <h2 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] mb-2">1 · Room photo</h2>
@@ -187,6 +193,7 @@
           </div>
           <div class="flex flex-wrap gap-2">
             <button id="share" type="button" class="text-sm font-bold bg-[#2C2724] text-[#FAF7F2] rounded-lg px-4 py-2 hover:bg-black">Share before / after</button>
+            <button id="link" type="button" class="text-sm font-bold bg-white border border-[#DDD5CA] rounded-lg px-4 py-2 hover:border-[#2C2724]">Copy client link</button>
             <a id="whatsapp" target="_blank" rel="noopener" class="hidden text-sm font-bold bg-[#25D366] text-white rounded-lg px-4 py-2">Open WhatsApp chat</a>
             <a id="download" download="cabinet-visual.png" class="text-sm font-bold bg-white border border-[#DDD5CA] rounded-lg px-4 py-2 hover:border-[#2C2724]">Download after only</a>
             <button id="again" type="button" class="text-sm font-bold bg-white border border-[#DDD5CA] rounded-lg px-4 py-2 hover:border-[#2C2724]">Try another variation</button>
@@ -213,6 +220,22 @@ const SWATCH = { white_matte:'#FAFAF8', sage_green:'#9CAF95', navy:'#22314F', li
   white_quartz:'#ECECEA', black_granite:'#1E1E1E', oak_butcher:'#C79A5F', concrete:'#9C9A95', brushed_brass:'#B8954A', matte_black:'#222', stainless:'#B9BCC0' };
 const choice = {};
 const $ = id => document.getElementById(id);
+// Logged out (or the session ended): go to the login page.
+const _fetch = window.fetch.bind(window);
+window.fetch = async (...args) => {
+  const res = await _fetch(...args);
+  if (res.status === 401) location.href = '/visualize/login.html';
+  return res;
+};
+let me = { auth: false };
+fetch('/api/visualize/auth/me').then(r => r.ok ? r.json() : null).then(m => {
+  if (!m) return;
+  me = m;
+  if (!m.auth) return;
+  $('who').textContent = `${m.name || m.email} · ${m.company_name}` + (m.quota ? ` · ${m.used}/${m.quota} pictures` : '');
+  $('who').classList.add('md:inline'); $('logout').classList.remove('hidden');
+  if (!$('company').value) { $('company').value = m.company_name; updateWhatsApp(); }
+});
 let file = null;
 
 function renderGroup(key, values) {
@@ -460,6 +483,9 @@ function setProject(p) {
   $('projectState').textContent = p
     ? `Saved as ${p.client} · ${p.versions.length} picture${p.versions.length === 1 ? '' : 's'}`
     : 'Every picture is saved under this client. Open old clients from Clients at the top.';
+  $('delClient').classList.toggle('hidden', !p);
+  $('measure').classList.toggle('hidden', !p);
+  if (p) $('measure').href = `/visualize/measure.html?p=${p.id}`;
   updateWhatsApp();
 }
 async function api(url, opts) {
@@ -571,6 +597,34 @@ async function openProject(id) {
   } catch (err) { showError(err.message); }
 }
 
+$('logout').onclick = async () => { await fetch('/api/visualize/auth/logout', { method: 'POST' }); location.href = '/visualize/login.html'; };
+$('delClient').onclick = async () => {
+  if (!project || busy) return;
+  if (!confirm(`Delete ${project.client} and all ${project.versions.length} pictures? This cannot be undone.`)) return;
+  try {
+    await api(`/api/visualize/projects/${project.id}`, { method: 'DELETE' });
+    $('newClient').click();
+  } catch (err) { showError(err.message); }
+};
+
+// ─── Client link: the client opens the before/after on their own phone ───
+const linkUrl = () => project?.share_url ? location.origin + project.share_url : '';
+$('link').onclick = async () => {
+  const note = $('shareNote');
+  try {
+    if (!project) throw new Error('Make a picture first.');
+    if (!project.share_url) {
+      const p = await api(`/api/visualize/projects/${project.id}/share`, { method: 'POST' });
+      project.share_url = p.share_url;
+    }
+    updateWhatsApp();
+    try { await navigator.clipboard.writeText(linkUrl()); note.textContent = 'Link copied: ' + linkUrl(); }
+    catch { note.textContent = 'Client link: ' + linkUrl(); }
+    note.textContent += project.picked ? '' : '  (It shows every picture until you tick "This is the one I chose".)';
+  } catch (err) { note.textContent = err.message; }
+  note.classList.remove('hidden');
+};
+
 // ─── Share: one before/after picture for WhatsApp ───
 try { $('company').value = localStorage.getItem('viz-company') || ''; } catch {}
 $('company').oninput = () => { try { localStorage.setItem('viz-company', $('company').value); } catch {} };
@@ -584,7 +638,8 @@ function updateWhatsApp() {
   a.classList.toggle('hidden', !n);
   const name = $('client').value.trim();
   const text = `Hi${name ? ' ' + name : ''}, here is how your kitchen could look with the new cabinets. ` +
-    `I'll send the before/after picture here.${$('company').value ? '\n' + $('company').value : ''}`;
+    (linkUrl() ? `See the before and after here: ${linkUrl()}` : `I'll send the before/after picture here.`) +
+    `${$('company').value ? '\n' + $('company').value : ''}`;
   a.href = `https://wa.me/${n}?text=${encodeURIComponent(text)}`;
 }
 $('company').addEventListener('input', updateWhatsApp);

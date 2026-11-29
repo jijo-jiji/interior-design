@@ -24,8 +24,13 @@ import threading
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, Body, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Body, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
+
+try:
+    from backend.visualize_auth import LOCAL_COMPANY, current_user, load as load_accounts
+except ImportError:
+    from visualize_auth import LOCAL_COMPANY, current_user, load as load_accounts
 
 PROJECTS_DIR = os.environ.get(
     "VISUALIZE_PROJECTS_DIR", os.path.join(os.path.dirname(__file__), "data", "visualizer"))
@@ -35,6 +40,8 @@ _EXT = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
 _lock = threading.Lock()
 
 router = APIRouter(prefix="/projects")
+share_router = APIRouter(prefix="/share")  # client view links: no login needed
+_TOKEN = re.compile(r"^[A-Za-z0-9_-]{16}$")
 
 
 def _now() -> str:
@@ -55,6 +62,14 @@ def _read(pid: str) -> dict[str, Any]:
         return json.load(f)
 
 
+def own_project(pid: str, request: Request) -> dict[str, Any]:
+    """The project, if it belongs to the logged-in user's company (else 404)."""
+    p = _read(pid)
+    if p.get("company", LOCAL_COMPANY) != current_user(request)["company"]:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    return p
+
+
 def _write(project: dict[str, Any]) -> None:
     path = os.path.join(PROJECTS_DIR, project["id"], "project.json")
     tmp = path + ".tmp"
@@ -70,6 +85,8 @@ def _public(project: dict[str, Any]) -> dict[str, Any]:
     out["photo_url"] = base + project["photo"]
     out["mask_url"] = base + "mask.png" if project.get("has_mask") else None
     out["versions"] = [{**v, "image_url": base + v["file"]} for v in project.get("versions", [])]
+    out["share_url"] = f"/visualize/view.html?t={project['share']}" if project.get("share") else None
+    out.pop("share", None)
     return out
 
 
@@ -104,14 +121,17 @@ def save_version(pid: str, result: dict[str, Any], meta: dict[str, Any], mask: b
 
 
 @router.get("")
-def list_projects(q: str = ""):
-    """Newest first. ``q`` filters by client name or phone."""
+def list_projects(request: Request, q: str = ""):
+    """Newest first, this company's only. ``q`` filters by client name or phone."""
+    company = current_user(request)["company"]
     out = []
     if os.path.isdir(PROJECTS_DIR):
         for pid in os.listdir(PROJECTS_DIR):
             try:
                 p = _read(pid)
             except (HTTPException, OSError, ValueError):
+                continue
+            if p.get("company", LOCAL_COMPANY) != company:
                 continue
             if q and q.lower() not in f"{p['client']} {p['phone']}".lower():
                 continue
@@ -126,8 +146,9 @@ def list_projects(q: str = ""):
 
 
 @router.post("")
-async def create_project(photo: UploadFile = File(...), client: str = Form(""), phone: str = Form(""),
-                         notes: str = Form("")):
+async def create_project(request: Request, photo: UploadFile = File(...), client: str = Form(""),
+                         phone: str = Form(""), notes: str = Form("")):
+    user = current_user(request)
     if photo.content_type not in _EXT:
         raise HTTPException(status_code=400, detail="Upload a JPG, PNG or WEBP photo.")
     data = await photo.read()
@@ -140,7 +161,7 @@ async def create_project(photo: UploadFile = File(...), client: str = Form(""), 
     with open(os.path.join(folder, name), "wb") as f:
         f.write(data)
     now = _now()
-    project = {"id": pid, "client": _clean(client, 120) or "New client", "phone": _clean(phone, 40),
+    project = {"id": pid, "company": user["company"], "made_by": user["email"], "client": _clean(client, 120) or "New client", "phone": _clean(phone, 40),
                "notes": (notes or "")[:2000], "photo": name, "has_mask": False, "created": now,
                "updated": now, "options": {}, "versions": [], "picked": None}
     _write(project)
@@ -148,15 +169,15 @@ async def create_project(photo: UploadFile = File(...), client: str = Form(""), 
 
 
 @router.get("/{pid}")
-def get_project(pid: str):
-    return _public(_read(pid))
+def get_project(pid: str, request: Request):
+    return _public(own_project(pid, request))
 
 
 @router.patch("/{pid}")
-def update_project(pid: str, changes: dict[str, Any] = Body(...)):
+def update_project(pid: str, request: Request, changes: dict[str, Any] = Body(...)):
     """Change client, phone, notes, or the picked version (``picked``: version number or null)."""
     with _lock:
-        p = _read(pid)
+        p = own_project(pid, request)
         if "client" in changes:
             p["client"] = _clean(str(changes["client"]), 120) or "New client"
         if "phone" in changes:
@@ -173,10 +194,71 @@ def update_project(pid: str, changes: dict[str, Any] = Body(...)):
     return _public(p)
 
 
-@router.delete("/{pid}/versions/{n}")
-def delete_version(pid: str, n: int):
+# ─── Site measurements (one entry per wall, in the order they are measured) ──
+
+ITEM_TYPES = {"pipe", "drain", "socket", "switch", "gas", "hood_vent", "water_heater", "beam", "column", "door", "other"}
+_NUM = ("from_left", "from_floor", "width", "height", "out")
+
+
+def _mm(value: Any, field: str) -> float | None:
+    """A size in mm, or None when left empty. Refuses nonsense like -5 or 90000."""
+    if value in (None, ""):
+        return None
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail=f"{field} must be a number in mm.") from None
+    if not 0 <= v <= 20000:
+        raise HTTPException(status_code=400, detail=f"{field} must be between 0 and 20000 mm.")
+    return round(v, 1)
+
+
+def clean_measure(body: dict[str, Any]) -> dict[str, Any]:
+    walls = body.get("walls")
+    if not isinstance(walls, list) or len(walls) > 8:
+        raise HTTPException(status_code=400, detail="Send 0 to 8 walls.")
+    out = []
+    for i, w in enumerate(walls):
+        if not isinstance(w, dict):
+            raise HTTPException(status_code=400, detail="Each wall must be an object.")
+        name = _clean(str(w.get("name") or f"Wall {chr(65 + i)}"), 40)
+        windows, items = w.get("windows") or [], w.get("items") or []
+        if not isinstance(windows, list) or not isinstance(items, list) or len(windows) > 6 or len(items) > 40:
+            raise HTTPException(status_code=400, detail=f"{name}: up to 6 windows and 40 other items.")
+        clean_items = []
+        for it in items:
+            kind = str((it or {}).get("type", "other"))
+            if kind not in ITEM_TYPES:
+                raise HTTPException(status_code=400, detail=f"Unknown item type {kind!r}.")
+            clean_items.append({"type": kind, "label": _clean(str(it.get("label") or ""), 60),
+                                **{k: _mm(it.get(k), f"{name} {kind} {k}") for k in _NUM}})
+        out.append({
+            "name": name,
+            "length": _mm(w.get("length"), f"{name} length"),
+            "height": _mm(w.get("height"), f"{name} height"),
+            "windows": [{k: _mm((win or {}).get(k), f"{name} window {k}") for k in ("from_left", "width", "sill", "height")}
+                        for win in windows],
+            "items": clean_items,
+        })
+    return {"walls": out, "note": str(body.get("note") or "")[:2000], "updated": _now()}
+
+
+@router.put("/{pid}/measure")
+def save_measure(pid: str, request: Request, body: dict[str, Any] = Body(...)):
+    """Replace the client's site measurements (sizes in mm)."""
+    measure = clean_measure(body)
     with _lock:
-        p = _read(pid)
+        p = own_project(pid, request)
+        p["measure"] = measure
+        p["updated"] = measure["updated"]
+        _write(p)
+    return _public(p)
+
+
+@router.delete("/{pid}/versions/{n}")
+def delete_version(pid: str, n: int, request: Request):
+    with _lock:
+        p = own_project(pid, request)
         v = next((v for v in p["versions"] if v["n"] == n), None)
         if v is None:
             raise HTTPException(status_code=404, detail="No such version.")
@@ -193,10 +275,87 @@ def delete_version(pid: str, n: int):
 
 
 @router.get("/{pid}/files/{name}")
-def project_file(pid: str, name: str):
+def project_file(pid: str, name: str, request: Request):
+    own_project(pid, request)
+    return _file(pid, name)
+
+
+def _file(pid: str, name: str):
     if not _FILE.match(name):
         raise HTTPException(status_code=404, detail="File not found.")
     path = os.path.join(_dir(pid), name)
     if not os.path.isfile(path):
         raise HTTPException(status_code=404, detail="File not found.")
     return FileResponse(path, headers={"Cache-Control": "no-cache"})
+
+
+@router.delete("/{pid}")
+def delete_project(pid: str, request: Request):
+    """Remove the client and all their pictures."""
+    with _lock:
+        own_project(pid, request)
+        folder = _dir(pid)
+        for name in os.listdir(folder):
+            os.remove(os.path.join(folder, name))
+        os.rmdir(folder)
+    return {"ok": True}
+
+
+@router.post("/{pid}/share")
+def make_share_link(pid: str, request: Request):
+    """A link the client can open on their phone to see the before/after (no login)."""
+    with _lock:
+        p = own_project(pid, request)
+        if not p.get("share"):
+            p["share"] = secrets.token_urlsafe(12)
+            _write(p)
+    return _public(p)
+
+
+@router.delete("/{pid}/share")
+def stop_share_link(pid: str, request: Request):
+    """Turn the client link off; a new one can be made later."""
+    with _lock:
+        p = own_project(pid, request)
+        p.pop("share", None)
+        _write(p)
+    return _public(p)
+
+
+# ─── Client view (public, by link) ───────────────────────────────────────────
+
+def _by_token(token: str) -> dict[str, Any]:
+    if _TOKEN.match(token or "") and os.path.isdir(PROJECTS_DIR):
+        for pid in os.listdir(PROJECTS_DIR):
+            try:
+                p = _read(pid)
+            except (HTTPException, OSError, ValueError):
+                continue
+            if p.get("share") and secrets.compare_digest(p["share"], token):
+                return p
+    raise HTTPException(status_code=404, detail="This link is not active any more.")
+
+
+def _shown(p: dict[str, Any]) -> list[dict[str, Any]]:
+    """The chosen picture, or every picture when none is chosen yet."""
+    picked = [v for v in p["versions"] if v["n"] == p.get("picked")]
+    return picked or p["versions"]
+
+
+@share_router.get("/{token}")
+def share_view(token: str):
+    p = _by_token(token)
+    base = f"/api/visualize/share/{token}/files/"
+    company = (load_accounts()["companies"].get(p.get("company")) or {}).get("name", "")
+    return {"client": p["client"], "company": company, "photo_url": base + p["photo"],
+            "versions": [{"n": v["n"], "image_url": base + v["file"],
+                          **{k: v.get(k) for k in ("style", "finish", "countertop", "hardware")}}
+                         for v in _shown(p)]}
+
+
+@share_router.get("/{token}/files/{name}")
+def share_file(token: str, name: str):
+    p = _by_token(token)
+    if name != p["photo"] and name not in {v["file"] for v in _shown(p)}:
+        raise HTTPException(status_code=404, detail="File not found.")
+    return _file(p["id"], name)

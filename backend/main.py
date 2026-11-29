@@ -38,10 +38,12 @@ try:
     from backend.dxf_exporter import generate_dxf
     from backend.cutlist_generator import generate_cutlist_csv
     from backend.visualize import router as visualize_router
+    from backend.visualize_auth import gate as login_gate
 except ImportError:
     from dxf_exporter import generate_dxf
     from cutlist_generator import generate_cutlist_csv
     from visualize import router as visualize_router
+    from visualize_auth import gate as login_gate
 
 # ─── App ─────────────────────────────────────────────────────────────────────
 
@@ -57,6 +59,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+# Login for every page and API (see visualize_auth.py; VIZ_AUTH=off for local use only).
+app.middleware("http")(login_gate)
 
 # ─── Pricing table (AUD, mock values) ────────────────────────────────────────
 
