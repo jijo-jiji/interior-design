@@ -1,0 +1,128 @@
+# Putting the visualizer online (rented cloud server)
+
+These steps put the AI Room Visualizer on a rented Linux server with HTTPS,
+logins and a nightly backup. You do the account sign-up and payment yourself;
+everything after that is copy and paste.
+
+## Before you rent: how pictures get made on a cloud server
+
+A normal cloud server has **no graphics card**, so the free **Local GPU (ComfyUI)**
+engine that runs on your PC will **not** work there. On the server, pictures come from:
+
+- **OpenAI**: works, but OpenAI charges for every picture. Check their current
+  image prices before you turn it on.
+- **Gemini**: also charged per picture. It needs Google billing, which isn't working yet.
+
+The monthly picture limit per company (`--quota`) caps how many pictures each
+company can make, which also caps what you pay the engine.
+
+## 1. Pick a server
+
+Choose **Ubuntu 24.04** in the **Singapore** region, the closest to Malaysia.
+
+| Size | Rough price | Notes |
+|---|---|---|
+| 2 vCPU, **4 GB** memory | about US$20–24 a month (DigitalOcean, Vultr) | Recommended. The automatic cabinet outline needs about 2 GB at its peak. |
+| 1 vCPU, 2 GB memory | about US$12 a month | Fine for a small trial. The setup adds swap so it won't crash, but outlines are slower when two people use it at once. |
+
+Hetzner's cheapest plans aren't sold in Singapore any more, and its Singapore
+plans now cost more than the two above. Prices change, so check the provider's
+own page before paying.
+
+When the provider asks how to log in, choose **SSH key**. To make one on this PC:
+
+```powershell
+ssh-keygen -t ed25519
+```
+
+Press Enter at each question. Then paste the contents of
+`C:\Users\User\.ssh\id_ed25519.pub` (the **.pub** file only) into the provider's
+"SSH key" box. Keep the file without .pub private.
+
+## 2. Pack the app on this PC
+
+From the repo folder:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File deploy\make_bundle.ps1
+```
+
+This makes `visualizer-bundle.tgz` (about 175 MB). It contains the committed code
+plus the AI model files. It never includes client photos or accounts.
+
+## 3. Copy it to the server and set it up
+
+Replace `SERVER_IP` with the address the provider shows:
+
+```powershell
+scp visualizer-bundle.tgz root@SERVER_IP:/root/
+```
+
+```powershell
+ssh root@SERVER_IP
+```
+
+Then, on the server:
+
+```bash
+mkdir -p viz && tar -xzf visualizer-bundle.tgz -C viz && cd viz
+bash deploy/setup.sh
+```
+
+The setup takes about 5 minutes. It prints the web address, for example
+`https://203-0-113-5.sslip.io`. That is a free name pointing at your server, so
+HTTPS works without buying a domain. If you buy a domain later, point it at the
+server and run `bash deploy/setup.sh yourdomain.com`.
+
+## 4. Make the first company and login
+
+```bash
+sudo viz-admin add-company lovely "Lovely Cabinet" --quota 100
+sudo viz-admin add-user lovely boss@example.com --name "Boss" --admin
+```
+
+It asks you to type a password (at least 10 characters). Use `sudo viz-admin list`
+to see everyone. Use `sudo viz-admin password <email>` to reset a password.
+
+## 5. Turn on a picture engine
+
+```bash
+sudo nano /etc/visualizer.env
+```
+
+Paste your key after `OPENAI_API_KEY=` on the server yourself. Never send it in a
+chat. Save with Ctrl+O and Enter, exit with Ctrl+X, then restart:
+
+```bash
+sudo systemctl restart visualizer
+```
+
+Without a key, the app runs in demo mode and makes no real pictures.
+
+## Updating after code changes
+
+On this PC, commit and then run the make_bundle step again. Copy the new bundle
+over and run setup again. It keeps accounts, client projects and keys:
+
+```bash
+rm -rf viz && mkdir viz && tar -xzf visualizer-bundle.tgz -C viz && cd viz && bash deploy/setup.sh
+```
+
+## Useful checks
+
+- **App log:** `sudo journalctl -u visualizer -n 50`
+- **Is it running:** `systemctl status visualizer caddy`
+- **Backups:** made every night in `/var/backups/visualizer/` and kept for 14 days.
+  These sit on the same server, so also turn on the provider's own backup option
+  (about 20% of the server price) or copy one down now and then:
+
+```powershell
+scp root@SERVER_IP:/var/backups/visualizer/data-*.tgz .
+```
+
+## What the setup does
+
+- Installs Python and Caddy, the web server that handles HTTPS.
+- Runs the app as its own locked-down user `viz` on 127.0.0.1:8000, behind Caddy.
+- Stores data in `/var/lib/visualizer` (accounts and client projects) and settings in `/etc/visualizer.env`.
+- Opens only SSH and web in the firewall, and turns on automatic security updates.

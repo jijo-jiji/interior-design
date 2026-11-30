@@ -74,3 +74,6 @@ test_photos/results*/
 
 # Visualizer client projects (photos of real clients)
 backend/data/
+
+# Server bundle made by deploy/make_bundle.ps1
+visualizer-bundle.tgz
