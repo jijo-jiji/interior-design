@@ -1,4 +1,58 @@
-# Putting the visualizer online (rented cloud server)
+# Putting the visualizer online
+
+## Free, from this PC (for demos and the first companies)
+
+This PC does everything: your graphics card makes the pictures for free, and a
+Cloudflare quick tunnel gives the app a public `https://….trycloudflare.com`
+address. You need no account and no payment.
+
+**Limits:**
+- The PC must stay on and awake, so turn off sleep while it's online.
+- The address changes every time the tunnel or the PC restarts, and client links
+  sent before a restart stop working.
+- Cloudflare offers quick tunnels for trying things out, with no uptime promise.
+- When a company signs up, move to a fixed address: a free Cloudflare account and
+  your own domain, or the rented server below.
+
+**What's needed:**
+- `cloudflared` at `C:\Users\User\cloudflared\cloudflared.exe`. This is
+  Cloudflare's signed release 2026.11.2, already downloaded.
+- ComfyUI at `C:\Users\User\ComfyUI`.
+- Accounts and client data go in `C:\Users\User\StaticTraceData`, kept apart
+  from the code.
+
+**1. Make your company and your own login (once).** It asks you to type a
+password, at least 10 characters:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File deploy\admin_from_pc.ps1 add-company mine "Your company" --quota 200
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File deploy\admin_from_pc.ps1 add-user mine you@example.com --name "Your name" --admin
+```
+
+Add salespeople the same way, without `--admin`. For a cabinet company, make a
+company for them first, for example `add-company lovely "Lovely Cabinet" --quota 50`.
+
+**2. Go online.** This starts ComfyUI, the app (logins on) and the tunnel, then
+prints the public address and copies it:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File deploy\start_from_pc.ps1
+```
+
+Paid engines stay off. Add `-AllowPaidEngines` only if you want OpenAI or Gemini.
+
+**3. Go offline:**
+
+```powershell
+powershell -ExecutionPolicy Bypass -File deploy\stop_from_pc.ps1
+```
+
+Logs are in `C:\Users\User\StaticTraceData\logs`.
+
+## Rented cloud server
 
 These steps put the AI Room Visualizer on a rented Linux server with HTTPS,
 logins and a nightly backup. You do the account sign-up and payment yourself;
