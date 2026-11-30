@@ -81,6 +81,15 @@ sudo viz-admin add-company lovely "Lovely Cabinet" --quota 100
 sudo viz-admin add-user lovely boss@example.com --name "Boss" --admin
 ```
 
+Salespeople make pictures with the engine you choose for their company. It starts
+as the free local GPU, which a cloud server doesn't have, so on the server pick a
+paid one once its key is set (step 5). You can also change it on the page, under
+Engine settings, when logged in as the admin:
+
+```bash
+sudo viz-admin engine lovely openai
+```
+
 It asks you to type a password (at least 10 characters). Use `sudo viz-admin list`
 to see everyone. Use `sudo viz-admin password <email>` to reset a password.
 

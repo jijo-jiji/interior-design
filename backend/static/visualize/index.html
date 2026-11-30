@@ -125,6 +125,16 @@
 
       <details id="engineBox" class="hidden border border-[#EDE6DC] rounded-xl p-3 space-y-3">
         <summary class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] cursor-pointer">Engine settings <span class="normal-case font-normal">(owner only)</span></summary>
+      <div id="salesEngineRow" class="hidden space-y-1">
+        <label class="block text-xs font-bold text-[#7A6A5C]">Your salespeople's pictures are made with
+          <select id="salesEngine" class="mt-1 w-full text-sm text-[#2C2724] border border-[#DDD5CA] rounded-lg px-2 py-1.5">
+            <option value="comfyui">Local GPU (free, the PC must be on)</option>
+            <option value="openai">OpenAI (paid per picture)</option>
+            <option value="gemini">Google Gemini (paid per picture)</option>
+          </select>
+        </label>
+        <p id="salesEngineState" class="text-[11px] text-[#7A6A5C]"></p>
+      </div>
       <div>
         <h2 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] mb-2">AI engine</h2>
         <div id="provider" class="grid grid-cols-2 gap-2">
@@ -259,11 +269,30 @@ function renderGroup(key, values) {
 
 let providers = {};
 const isOwner = () => !me.auth || me.role === 'admin';
+const ENGINE_NAME = { comfyui: 'the local GPU', openai: 'OpenAI', gemini: 'Google Gemini' };
+const OFF_TEXT = 'Pictures are off · ask your boss';
+// A salesperson whose engine isn't ready gets a clear message, not a fake demo picture.
+const salesOff = () => !isOwner() && Object.keys(providers).length > 0 && !providers[choice.provider]?.ready;
 function applyRole() {
   $('engineBox').classList.toggle('hidden', !isOwner());
+  const admin = me.auth && me.role === 'admin';
+  $('salesEngineRow').classList.toggle('hidden', !admin);
+  if (admin) $('salesEngine').value = me.sales_engine || 'comfyui';
   if (isOwner() || !Object.keys(providers).length) return;
-  selectProvider(providers.comfyui?.ready ? 'comfyui' : providers.openai?.ready ? 'openai' : providers.gemini?.ready ? 'gemini' : 'openai');
+  selectProvider(me.sales_engine || 'comfyui');  // the owner's choice; the server enforces it too
+  if (salesOff()) { $('go').disabled = $('goMany').disabled = true; $('goText').textContent = OFF_TEXT; }
 }
+$('salesEngine').onchange = async () => {
+  const engine = $('salesEngine').value;
+  $('salesEngineState').textContent = 'Saving…';
+  try {
+    const r = await api('/api/visualize/auth/sales-engine', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ engine }) });
+    me.sales_engine = r.sales_engine;
+    $('salesEngineState').textContent = `Saved: salespeople now use ${ENGINE_NAME[engine]}.` +
+      (engine === 'comfyui' ? ' Their pictures only work while this PC and ComfyUI are running.'
+        : ` Each of their pictures is charged${me.quota ? `, up to ${me.quota} a month` : ''}.`);
+  } catch (err) { $('salesEngineState').textContent = err.message; $('salesEngine').value = me.sales_engine || 'comfyui'; }
+};
 function setBadge() {
   const badge = $('modeBadge');
   const live = providers[choice.provider]?.ready;
@@ -330,9 +359,8 @@ function setFile(f, reopened = false) {
   $('thumb').src = URL.createObjectURL(f);
   $('paintBox').classList.remove('hidden');
   $('dropText').textContent = f.name + ' · tap to change';
-  $('go').disabled = false;
-  $('goMany').disabled = false;
-  $('goText').textContent = 'Generate visual';
+  $('go').disabled = $('goMany').disabled = salesOff();
+  $('goText').textContent = salesOff() ? OFF_TEXT : 'Generate visual';
   $('versions').innerHTML = '';
   $('versions').classList.add('hidden');
   $('result').classList.add('hidden');

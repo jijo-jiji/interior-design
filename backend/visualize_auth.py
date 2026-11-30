@@ -103,6 +103,24 @@ def check_quota(company: str) -> None:
                                                     "Ask your admin to add more.")
 
 
+# ─── Which picture engine a company's salespeople use (the owner decides) ────
+ENGINES = ("comfyui", "openai", "gemini")
+DEFAULT_SALES_ENGINE = "comfyui"  # the free local GPU: nothing is charged until the owner picks a paid one
+
+
+def sales_engine(company: str) -> str:
+    c = load()["companies"].get(company) or {}
+    return c.get("sales_engine") if c.get("sales_engine") in ENGINES else DEFAULT_SALES_ENGINE
+
+
+def engine_for(request: Request, asked: str) -> str:
+    """Owners use the engine they pick; salespeople always get their company's engine."""
+    user = current_user(request)
+    if user.get("role") == "admin":
+        return asked
+    return sales_engine(user["company"])
+
+
 def count_picture(company: str) -> None:
     if not auth_on():
         return
@@ -228,4 +246,23 @@ def me(request: Request):
     if not user:
         raise HTTPException(status_code=401, detail="Please log in.")
     c = load()["companies"].get(user["company"]) or {}
-    return {"auth": True, **user, "quota": c.get("quota"), "used": (c.get("usage") or {}).get(month(), 0)}
+    return {"auth": True, **user, "quota": c.get("quota"), "used": (c.get("usage") or {}).get(month(), 0),
+            "sales_engine": sales_engine(user["company"])}
+
+
+@router.put("/sales-engine")
+def set_sales_engine(request: Request, body: dict[str, Any] = Body(...)):
+    """The owner (admin) picks the engine their salespeople's pictures are made with."""
+    if not auth_on():
+        raise HTTPException(status_code=400, detail="Turn logins on first; without logins there are no salespeople.")
+    user = current_user(request)
+    if user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Only the company's admin can change this.")
+    engine = body.get("engine")
+    if engine not in ENGINES:
+        raise HTTPException(status_code=400, detail=f"Engine must be one of {', '.join(ENGINES)}.")
+    with _lock:
+        data = load()
+        data["companies"].setdefault(user["company"], {"name": user["company"]})["sales_engine"] = engine
+        save(data)
+    return {"sales_engine": engine}

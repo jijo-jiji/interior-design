@@ -41,7 +41,7 @@ try:
     from backend.visualize_auth import check_quota, count_picture, current_user, router as auth_router
     from backend.visualize_projects import own_project, router as projects_router, save_version, share_router
 except ImportError:  # run from inside backend/
-    from visualize_auth import check_quota, count_picture, current_user, router as auth_router
+    from visualize_auth import check_quota, count_picture, current_user, engine_for, router as auth_router
     from visualize_projects import own_project, router as projects_router, save_version, share_router
 
 router = APIRouter(prefix="/api/visualize", tags=["visualize"])
@@ -748,6 +748,7 @@ async def visualize(
 
     if project_id:
         own_project(project_id, request)  # 404 now, not after a 3-minute render
+    provider = engine_for(request, provider)  # salespeople get the engine their owner picked
     company = current_user(request)["company"]
     check_quota(company)
     prompt = build_prompt(style, finish, countertop, hardware, notes, mode, RECIPES[recipe]["wording"])

@@ -42,6 +42,8 @@ def main() -> None:
     for name in ("disable", "enable"):
         sub.add_parser(name).add_argument("email")
     q = sub.add_parser("quota"); q.add_argument("company"); q.add_argument("pictures", type=int)
+    e = sub.add_parser("engine", help="picture engine for the company's salespeople")
+    e.add_argument("company"); e.add_argument("engine", choices=A.ENGINES)
     sub.add_parser("list")
     args = ap.parse_args()
 
@@ -69,10 +71,14 @@ def main() -> None:
     elif args.cmd == "quota":
         comp = data["companies"].get(args.company) or sys.exit("No such company.")
         comp["quota"] = args.pictures or None
+    elif args.cmd == "engine":
+        comp = data["companies"].get(args.company) or sys.exit("No such company.")
+        comp["sales_engine"] = args.engine
     else:
         for cid, comp in data["companies"].items():
             used = (comp.get("usage") or {}).get(A.month(), 0)
-            print(f"{cid}: {comp['name']}  |  {used}/{comp.get('quota') or 'no limit'} pictures this month")
+            print(f"{cid}: {comp['name']}  |  {used}/{comp.get('quota') or 'no limit'} pictures this month"
+                  f"  |  salespeople use {comp.get('sales_engine') or A.DEFAULT_SALES_ENGINE}")
             for email, user in data["users"].items():
                 if user["company"] == cid:
                     print(f"    {email}  {user.get('name', '')}  {user.get('role')}{'  (disabled)' if user.get('disabled') else ''}")
