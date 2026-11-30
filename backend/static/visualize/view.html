@@ -28,12 +28,12 @@
       <img id="before" alt="Your kitchen today" />
       <div class="after"><img id="after" alt="Your kitchen with the new cabinets" /></div>
       <div class="handle"></div>
-      <span class="tag left-3">Before</span><span class="tag right-3">After</span>
+      <span id="tagBefore" class="tag left-3">Before</span><span id="tagAfter" class="tag right-3">After</span>
     </div>
     <p id="hint" class="hidden text-xs text-[#7A6A5C]">Drag the line to compare before and after.</p>
     <p id="line" class="text-sm font-bold"></p>
     <div id="thumbs" class="flex gap-2 overflow-x-auto pb-1"></div>
-    <p class="text-xs text-[#7A6A5C]">This AI picture is for illustration. Final sizes and door layout follow the approved design and quote.</p>
+    <p id="disclaimer" class="text-xs text-[#7A6A5C]">This AI picture is for illustration. Final sizes and door layout follow the approved design and quote.</p>
   </main>
 <script>
 const LABELS = {
@@ -42,29 +42,49 @@ const LABELS = {
   white_quartz: 'White quartz', black_granite: 'Black granite', oak_butcher: 'Oak block', concrete: 'Concrete',
   brushed_brass: 'Brushed brass', matte_black: 'Matte black', stainless: 'Stainless', none: 'Handleless',
 };
+const MS_LABELS = { flat_modern: 'Rata moden', fluted: 'Kayu beralur', glass_display: 'Pintu kaca',
+  white_matte: 'Putih bersih', sage_green: 'Hijau sage', navy: 'Biru navy', light_oak: 'Oak cerah', charcoal: 'Kelabu arang',
+  white_quartz: 'Kuarza putih', black_granite: 'Granit hitam', oak_butcher: 'Blok oak', concrete: 'Konkrit',
+  brushed_brass: 'Loyang berus', matte_black: 'Hitam matte', stainless: 'Keluli tahan karat', none: 'Tanpa pemegang' };
+const MS = {
+  title: 'Dapur baharu anda', titleFor: 'Dapur baharu anda, {0}', hint: 'Seret garisan untuk banding sebelum dan selepas.',
+  before: 'Sebelum', after: 'Selepas', option: 'Pilihan {0}', notReady: 'Gambar belum siap.',
+  disclaimer: 'Gambar AI ini sebagai gambaran sahaja. Saiz sebenar dan susunan pintu ikut reka bentuk dan sebut harga yang diluluskan.',
+};
+const EN = {
+  title: 'Your new kitchen', titleFor: 'Your new kitchen, {0}', hint: 'Drag the line to compare before and after.',
+  before: 'Before', after: 'After', option: 'Option {0}', notReady: 'The pictures are not ready yet.',
+  disclaimer: 'This AI picture is for illustration. Final sizes and door layout follow the approved design and quote.',
+};
+let T = EN, ms = false;
+const say = (k, ...a) => T[k].replace(/\{(\d)\}/g, (_, i) => a[i]);
 const $ = id => document.getElementById(id);
 const token = new URLSearchParams(location.search).get('t') || '';
 function show(v, el) {
   $('after').src = v.image_url;
-  $('line').textContent = [v.style, v.finish, v.countertop, v.hardware].filter(Boolean).map(k => LABELS[k] || k).join(' · ');
+  $('line').textContent = [v.style, v.finish, v.countertop, v.hardware].filter(Boolean).map(k => (ms && MS_LABELS[k]) || LABELS[k] || k).join(' · ');
   [...$('thumbs').children].forEach(t => t.classList.toggle('active', t === el));
 }
 fetch('/api/visualize/share/' + encodeURIComponent(token)).then(async r => {
   const d = await r.json();
-  if (!r.ok) throw new Error(d.detail || 'This link is not active any more.');
+  if (!r.ok) throw new Error('This link is not active any more. / Pautan ini tidak aktif lagi.');
   return d;
 }).then(d => {
+  ms = d.lang === 'ms'; T = ms ? MS : EN;
+  document.documentElement.lang = ms ? 'ms' : 'en';
+  $('hint').textContent = say('hint'); $('disclaimer').textContent = say('disclaimer');
+  $('tagBefore').textContent = say('before'); $('tagAfter').textContent = say('after');
   $('company').textContent = d.company;
-  $('title').textContent = `Your new kitchen, ${d.client}`;
-  if (d.company) document.title = `Your new kitchen · ${d.company}`;
-  if (!d.versions.length) throw new Error('The pictures are not ready yet.');
+  $('title').textContent = say('titleFor', d.client);
+  document.title = say('title') + (d.company ? ` · ${d.company}` : '');
+  if (!d.versions.length) throw new Error(say('notReady'));
   $('before').src = d.photo_url;
   $('compare').classList.remove('hidden'); $('hint').classList.remove('hidden');
   d.versions.forEach((v, i) => {
     if (d.versions.length < 2) return;
     const b = document.createElement('button');
     b.className = 'thumb shrink-0 rounded-lg overflow-hidden';
-    b.innerHTML = `<img src="${v.image_url}" alt="Option ${i + 1}" class="w-24 h-16 object-cover" />`;
+    b.innerHTML = `<img src="${v.image_url}" alt="${say('option', i + 1)}" class="w-24 h-16 object-cover" />`;
     b.onclick = () => show(v, b);
     $('thumbs').appendChild(b);
   });

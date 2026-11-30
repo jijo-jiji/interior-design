@@ -34,6 +34,16 @@ except ImportError:
 
 PROJECTS_DIR = os.environ.get(
     "VISUALIZE_PROJECTS_DIR", os.path.join(os.path.dirname(__file__), "data", "visualizer"))
+def _look_choices():
+    """The visualizer's own option lists (imported late: visualize imports this module)."""
+    try:
+        from backend.visualize import COUNTERTOPS, FINISHES, HARDWARE, STYLES
+    except ImportError:  # run from inside backend/
+        from visualize import COUNTERTOPS, FINISHES, HARDWARE, STYLES
+    return COUNTERTOPS, FINISHES, HARDWARE, STYLES
+
+
+LANGS = ("en", "ms")  # the client's language: WhatsApp message and their view page
 _ID = re.compile(r"^[a-z0-9]{10}$")
 _FILE = re.compile(r"^(photo\.(jpg|png|webp)|mask\.png|v\d{1,4}\.(png|jpg|webp))$")
 _EXT = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
@@ -147,7 +157,7 @@ def list_projects(request: Request, q: str = ""):
 
 @router.post("")
 async def create_project(request: Request, photo: UploadFile | None = File(None), client: str = Form(""),
-                         phone: str = Form(""), notes: str = Form("")):
+                         phone: str = Form(""), notes: str = Form(""), lang: str = Form("en")):
     """A new client. The room photo can come now or later (measure first, photo after)."""
     user = current_user(request)
     data = await _read_photo(photo) if photo is not None else None
@@ -162,7 +172,8 @@ async def create_project(request: Request, photo: UploadFile | None = File(None)
     now = _now()
     project = {"id": pid, "company": user["company"], "made_by": user["email"], "client": _clean(client, 120) or "New client", "phone": _clean(phone, 40),
                "notes": (notes or "")[:2000], "photo": name, "has_mask": False, "created": now,
-               "updated": now, "options": {}, "versions": [], "picked": None}
+               "updated": now, "options": {}, "versions": [], "picked": None,
+               "lang": lang if lang in LANGS else "en"}
     _write(project)
     return _public(project)
 
@@ -200,9 +211,22 @@ def get_project(pid: str, request: Request):
 
 @router.patch("/{pid}")
 def update_project(pid: str, request: Request, changes: dict[str, Any] = Body(...)):
-    """Change client, phone, notes, or the picked version (``picked``: version number or null)."""
+    """Change client, phone, notes, the client's language, the chosen look (``options``),
+    or the picked version (``picked``: version number or null)."""
+    look = changes.get("options")
+    if look is not None:
+        COUNTERTOPS, FINISHES, HARDWARE, STYLES = _look_choices()
+        allowed = {"style": STYLES, "finish": FINISHES, "countertop": COUNTERTOPS, "hardware": HARDWARE}
+        if not isinstance(look, dict) or any(k not in allowed or v not in allowed[k] for k, v in look.items()):
+            raise HTTPException(status_code=400, detail="Unknown cabinet option.")
+    if "lang" in changes and changes["lang"] not in LANGS:
+        raise HTTPException(status_code=400, detail="Language must be en or ms.")
     with _lock:
         p = own_project(pid, request)
+        if look:
+            p["options"] = {**(p.get("options") or {}), **look}
+        if "lang" in changes:
+            p["lang"] = changes["lang"]
         if "client" in changes:
             p["client"] = _clean(str(changes["client"]), 120) or "New client"
         if "phone" in changes:
@@ -301,7 +325,7 @@ def clean_layout(lay: Any, n_walls: int) -> dict[str, Any]:
         out["walls"].append(o)
     look = lay.get("look")
     if isinstance(look, dict):
-        from visualize import COUNTERTOPS, FINISHES, HARDWARE, STYLES  # the visualizer's own choices
+        COUNTERTOPS, FINISHES, HARDWARE, STYLES = _look_choices()
         allowed = {"style": STYLES, "finish": FINISHES, "countertop": COUNTERTOPS, "hardware": HARDWARE}
         out["look"] = {k: look[k] for k in allowed if look.get(k) in allowed[k]}
     result = lay.get("result")
@@ -431,7 +455,8 @@ def share_view(token: str):
     p = _by_token(token)
     base = f"/api/visualize/share/{token}/files/"
     company = (load_accounts()["companies"].get(p.get("company")) or {}).get("name", "")
-    return {"client": p["client"], "company": company, "photo_url": base + p["photo"] if p.get("photo") else None,
+    return {"client": p["client"], "company": company, "lang": p.get("lang", "en"),
+            "photo_url": base + p["photo"] if p.get("photo") else None,
             "versions": [{"n": v["n"], "image_url": base + v["file"],
                           **{k: v.get(k) for k in ("style", "finish", "countertop", "hardware")}}
                          for v in _shown(p)]}

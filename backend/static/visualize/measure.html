@@ -8,6 +8,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
   <script src="/studio/three.min.js"></script>
   <script src="/studio/OrbitControls.global.js"></script>
+  <script src="/visualize/i18n.js"></script>
   <script src="/visualize/layout.js"></script>
   <script src="/visualize/kitchen_parts.js"></script>
   <style>
@@ -29,6 +30,7 @@
       <p class="text-[11px] text-[#7A6A5C]">All sizes in mm</p>
     </div>
     <span id="saveState" class="ml-auto text-[11px] font-bold text-[#7A6A5C]"></span>
+    <span id="langSlot"></span>
   </header>
 
   <main class="max-w-6xl mx-auto px-4 pb-4 md:p-8 grid gap-4 md:gap-6 lg:grid-cols-[400px_1fr] lg:items-start">
@@ -72,6 +74,8 @@
 
 <script>
 const $ = id => document.getElementById(id);
+$('langSlot').appendChild(I18N.toggle());
+window.onLangChange = () => draw();
 const pid = new URLSearchParams(location.search).get('p') || '';
 const _fetch = window.fetch.bind(window);
 window.fetch = async (...a) => { const r = await _fetch(...a); if (r.status === 401) location.href = '/visualize/login.html'; return r; };
@@ -226,7 +230,7 @@ function render() {
     const del = document.createElement('button');
     del.type = 'button'; del.className = 'text-[11px] text-[#B0623F] underline';
     del.textContent = `Delete ${w.name}`;
-    del.onclick = () => { if (!confirm(`Delete ${w.name} and everything measured on it?`)) return; (data.layout?.walls || []).splice(cur, 1); data.walls.splice(cur, 1); data.walls.forEach((x, i) => x.name = `Wall ${String.fromCharCode(65 + i)}`); cur = Math.max(0, cur - 1); render(); changed(); };
+    del.onclick = () => { if (!confirm(I18N.t('Delete {0} and everything measured on it?', I18N.tr(w.name)))) return; (data.layout?.walls || []).splice(cur, 1); data.walls.splice(cur, 1); data.walls.forEach((x, i) => x.name = `Wall ${String.fromCharCode(65 + i)}`); cur = Math.max(0, cur - 1); render(); changed(); };
     box.appendChild(del);
   }
   draw();
@@ -365,7 +369,8 @@ function cabinets() {
   data.walls.forEach((w, i) => box.appendChild(wallRow(w, i, plan.walls[i])));
   const s = plan.summary;
   $('cabSummary').textContent = s.base + s.upper
-    ? `${s.base} base and ${s.upper} wall cabinets · worktop ${(s.worktop_mm / 1000).toFixed(2)} m` + (s.filler ? ` · ${s.filler} filler panel${s.filler > 1 ? 's' : ''}` : '')
+    ? I18N.t('{0} base and {1} wall cabinets · worktop {2} m', s.base, s.upper, (s.worktop_mm / 1000).toFixed(2)) +
+      (s.filler ? I18N.t(` · {0} filler panel${s.filler > 1 ? 's' : ''}`, s.filler) : '')
     : '';
   $('cabWarn').innerHTML = plan.warnings.map(t => `<span class="block">⚠ ${esc(t)}</span>`).join('');
   return plan;
@@ -378,7 +383,7 @@ const LOOK_OPTS = {
   hardware: ['Handles', { stainless: 'Stainless', matte_black: 'Matte black', brushed_brass: 'Brushed brass', none: 'Handleless' }],
 };
 function currentLook() {
-  const from = Object.assign({}, KitchenParts.DEFAULT_LOOK, project?.options || {}, layoutOf().look || {});
+  const from = Object.assign({}, KitchenParts.DEFAULT_LOOK, layoutOf().look || {}, project?.options || {});
   return Object.fromEntries(Object.keys(LOOK_OPTS).map(k => [k, LOOK_OPTS[k][1][from[k]] ? from[k] : KitchenParts.DEFAULT_LOOK[k]]));
 }
 function renderLook() {
@@ -388,7 +393,13 @@ function renderLook() {
     const l = document.createElement('label');
     l.className = 'block text-[11px] font-bold text-[#7A6A5C]';
     l.innerHTML = `<span>${label}</span><select class="num mt-1">${Object.entries(opts).map(([v, t]) => `<option value="${v}" ${look[k] === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
-    l.querySelector('select').onchange = e => { const lay = layoutOf(); lay.look = Object.assign(currentLook(), { [k]: e.target.value }); changed(); };
+    l.querySelector('select').onchange = e => {
+      const v = e.target.value, lay = layoutOf();
+      lay.look = Object.assign(currentLook(), { [k]: v });
+      if (project) project.options = Object.assign({}, project.options, { [k]: v });  // the visualizer page uses it too
+      fetch(`/api/visualize/projects/${pid}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ options: { [k]: v } }) });
+      changed();
+    };
     box.appendChild(l);
   });
 }
@@ -491,7 +502,7 @@ $('legend').innerHTML = Object.values(TYPES).map(t => `<span><span class="inline
 // ─── Load ───
 (async () => {
   try {
-    if (!pid) throw new Error('Open a client in the visualizer first, then tap "Measure walls".');
+    if (!pid) throw new Error(I18N.t('Open a client in the visualizer first, then tap "Measure walls".'));
     const res = await fetch(`/api/visualize/projects/${pid}`);
     const p = await res.json();
     if (!res.ok) throw new Error(p.detail || 'Client not found.');

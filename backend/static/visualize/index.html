@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>AI Room Visualizer — Static Trace</title>
   <script src="https://cdn.tailwindcss.com/3.4.5"></script>
+  <script src="/visualize/i18n.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -69,6 +70,11 @@
           <input id="client" maxlength="120" placeholder="Client name" class="min-w-0 w-full text-sm border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]" />
           <input id="phone" maxlength="40" inputmode="tel" placeholder="Phone (WhatsApp)" class="min-w-0 w-full text-sm border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]" />
         </div>
+        <label class="mt-2 flex items-center gap-2 text-xs font-bold text-[#7A6A5C]">Client's language
+          <select id="clientLang" data-no-i18n class="text-sm text-[#2C2724] border border-[#DDD5CA] rounded-lg px-2 py-1">
+            <option value="ms">Bahasa Melayu</option><option value="en">English</option>
+          </select>
+        </label>
         <p id="projectState" class="text-[11px] text-[#7A6A5C] mt-1">Every picture is saved under this client. Open old clients from <b>Clients</b> at the top.</p>
         <div class="flex items-center gap-3 mt-2">
           <a id="measure" href="/visualize/measure.html" class="text-sm font-bold border border-[#2C2724] rounded-lg px-3 py-1.5">Measure walls (3D)</a>
@@ -206,19 +212,22 @@
             <h3 class="font-bold text-sm">Send to the client</h3>
             <label class="ml-auto flex items-center gap-1 text-xs"><input id="pick" type="checkbox" class="accent-[#2C2724]" /> This is the one I chose</label>
           </div>
-          <div class="flex flex-wrap gap-2">
-            <button id="share" type="button" class="text-sm font-bold bg-[#2C2724] text-[#FAF7F2] rounded-lg px-4 py-2 hover:bg-black">Share before / after</button>
-            <button id="link" type="button" class="text-sm font-bold bg-white border border-[#DDD5CA] rounded-lg px-4 py-2 hover:border-[#2C2724]">Copy client link</button>
-            <a id="whatsapp" target="_blank" rel="noopener" class="hidden text-sm font-bold bg-[#25D366] text-white rounded-lg px-4 py-2">Open WhatsApp chat</a>
-            <a id="download" download="cabinet-visual.png" class="text-sm font-bold bg-white border border-[#DDD5CA] rounded-lg px-4 py-2 hover:border-[#2C2724]">Download after only</a>
-            <button id="again" type="button" class="text-sm font-bold bg-white border border-[#DDD5CA] rounded-lg px-4 py-2 hover:border-[#2C2724]">Try another variation</button>
-          </div>
-          <label class="flex items-center gap-2 text-xs text-[#7A6A5C]">Your company name on the picture
-            <input id="company" maxlength="60" placeholder="e.g. Static Trace Kitchens" class="flex-1 min-w-0 text-sm text-[#2C2724] border border-[#DDD5CA] rounded-lg p-1.5 focus:outline-none focus:border-[#2C2724]" />
+          <label class="block text-xs font-bold text-[#7A6A5C]">Company name (the client sees it)
+            <input id="company" maxlength="60" placeholder="e.g. Static Trace Kitchens" class="mt-1 w-full min-w-0 text-sm text-[#2C2724] border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]" />
           </label>
-          <p id="shareNote" class="hidden text-[11px] text-[#7A6A5C]"></p>
+          <button id="whatsapp" type="button" class="w-full text-base font-bold bg-[#25D366] text-white rounded-xl py-3 hover:brightness-95">Send on WhatsApp</button>
+          <p id="shareNote" class="hidden text-[12px] text-[#7A6A5C]"></p>
+          <button id="again" type="button" class="w-full text-sm font-bold bg-white border border-[#DDD5CA] rounded-xl py-2 hover:border-[#2C2724]">Try another variation</button>
+          <details class="text-sm">
+            <summary class="cursor-pointer text-xs font-bold text-[#7A6A5C]">More</summary>
+            <div class="flex flex-wrap gap-2 mt-2">
+              <button id="share" type="button" class="text-sm font-bold bg-white border border-[#DDD5CA] rounded-lg px-3 py-2 hover:border-[#2C2724]">Share before / after</button>
+              <button id="link" type="button" class="text-sm font-bold bg-white border border-[#DDD5CA] rounded-lg px-3 py-2 hover:border-[#2C2724]">Copy client link</button>
+              <a id="download" download="cabinet-visual.png" class="text-sm font-bold bg-white border border-[#DDD5CA] rounded-lg px-3 py-2 hover:border-[#2C2724]">Download after only</a>
+            </div>
+          </details>
         </div>
-        <details class="text-xs text-[#7A6A5C]"><summary class="cursor-pointer font-bold">Prompt sent to the AI</summary><p id="prompt" class="mt-2 leading-relaxed"></p></details>
+        <details class="text-xs text-[#7A6A5C]"><summary class="cursor-pointer font-bold">Prompt sent to the AI</summary><p id="prompt" data-no-i18n class="mt-2 leading-relaxed"></p></details>
         <p class="text-xs text-[#7A6A5C]">AI visual is for illustration. Final sizes and door layout follow the approved 3D design and quote.</p>
       </div>
     </section>
@@ -233,7 +242,14 @@ const LABELS = {
 };
 const SWATCH = { white_matte:'#FAFAF8', sage_green:'#9CAF95', navy:'#22314F', light_oak:'#D5B78A', walnut:'#5B3A26', charcoal:'#3A3A3A',
   white_quartz:'#ECECEA', black_granite:'#1E1E1E', oak_butcher:'#C79A5F', concrete:'#9C9A95', brushed_brass:'#B8954A', matte_black:'#222', stainless:'#B9BCC0' };
+const LABELS_MS = { flat_modern: 'Rata moden', fluted: 'Kayu beralur', glass_display: 'Pintu kaca',
+  white_matte: 'Putih bersih', sage_green: 'Hijau sage', navy: 'Biru navy', light_oak: 'Oak cerah', charcoal: 'Kelabu arang',
+  white_quartz: 'Kuarza putih', black_granite: 'Granit hitam', oak_butcher: 'Blok oak', concrete: 'Konkrit',
+  brushed_brass: 'Loyang berus', matte_black: 'Hitam matte', stainless: 'Keluli tahan karat', none: 'Tanpa pemegang' };
+const clientLang = () => $('clientLang').value;
+const label = (k, lang) => (lang === 'ms' && LABELS_MS[k]) || LABELS[k] || k;
 const choice = {};
+document.getElementById('openProjects').before(I18N.toggle());
 const $ = id => document.getElementById(id);
 // Logged out (or the session ended): go to the login page.
 const _fetch = window.fetch.bind(window);
@@ -441,7 +457,7 @@ async function generate(count = 1, quality = null) {
       const res = await fetch('/api/visualize', { method: 'POST', body: fd });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || 'Generation failed.');
-      if (data.version) { project.versions.push(data.version); setProject(project); }
+      if (data.version) { project.versions.push(data.version); setProject(project); ensureLink().catch(() => {}); }
       addVersion(data);
       if (k === 1) showVersion(data);
     }
@@ -526,10 +542,11 @@ let project = null;
 function setProject(p) {
   project = p;
   $('projectState').textContent = p
-    ? `Saved as ${p.client} · ${p.versions.length} picture${p.versions.length === 1 ? '' : 's'}`
+    ? I18N.t(`Saved as {0} · {1} picture${p.versions.length === 1 ? '' : 's'}`, p.client, p.versions.length)
     : 'Every picture is saved under this client. Open old clients from Clients at the top.';
   $('delClient').classList.toggle('hidden', !p);
   $('measure').href = p ? `/visualize/measure.html?p=${p.id}` : '/visualize/measure.html';
+  if (p) $('clientLang').value = p.lang || $('clientLang').value;
   updateWhatsApp();
 }
 async function api(url, opts) {
@@ -544,6 +561,7 @@ async function ensureProject() {
   if (file) fd.append('photo', file);
   fd.append('client', $('client').value);
   fd.append('phone', $('phone').value);
+  fd.append('lang', clientLang());
   setProject(await api('/api/visualize/projects', { method: 'POST', body: fd }));
   if (!$('client').value) $('client').value = project.client;
 }
@@ -557,10 +575,22 @@ async function saveClient() {
   } catch (err) { showError(err.message); }
 }
 $('client').onchange = saveClient;
+$('clientLang').value = I18N.lang;
+$('clientLang').onchange = async () => {
+  if (!project) return;
+  try { const p = await api(`/api/visualize/projects/${project.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lang: clientLang() }) }); project.lang = p.lang; }
+  catch (err) { showError(err.message); }
+};
+window.onLangChange = () => { setProject(project); };
 // Measuring can come first: make the client now (no photo needed) and go.
 $('measure').onclick = async e => {
   e.preventDefault();
-  try { await ensureProject(); location.href = `/visualize/measure.html?p=${project.id}`; }
+  try {
+    await ensureProject();
+    const look = Object.fromEntries(['style', 'finish', 'countertop', 'hardware'].map(k => [k, choice[k]]));
+    await api(`/api/visualize/projects/${project.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ options: look }) });
+    location.href = `/visualize/measure.html?p=${project.id}`;
+  }
   catch (err) { showError(err.message); }
 };
 // A photo taken after measuring joins the same client.
@@ -669,7 +699,7 @@ async function openProject(id) {
 $('logout').onclick = async () => { await fetch('/api/visualize/auth/logout', { method: 'POST' }); location.href = '/visualize/login.html'; };
 $('delClient').onclick = async () => {
   if (!project || busy) return;
-  if (!confirm(`Delete ${project.client} and all ${project.versions.length} pictures? This cannot be undone.`)) return;
+  if (!confirm(I18N.t('Delete {0} and all {1} pictures? This cannot be undone.', project.client, project.versions.length))) return;
   try {
     await api(`/api/visualize/projects/${project.id}`, { method: 'DELETE' });
     $('newClient').click();
@@ -678,23 +708,30 @@ $('delClient').onclick = async () => {
 
 // ─── Client link: the client opens the before/after on their own phone ───
 const linkUrl = () => project?.share_url ? location.origin + project.share_url : '';
+// The link only goes out once a real picture is saved, so the client never opens an empty page.
+async function ensureLink() {
+  if (!project || !project.versions.length) {
+    throw new Error(shown && shown.mode === 'demo'
+      ? I18N.t('This demo picture is not saved, so it cannot be sent. The owner needs to turn on a picture engine.')
+      : I18N.t('Make a picture first. The link would show the client an empty page.'));
+  }
+  if (!project.share_url) {
+    const p = await api(`/api/visualize/projects/${project.id}/share`, { method: 'POST' });
+    project.share_url = p.share_url;
+  }
+  return linkUrl();
+}
+function noteShow(text) { $('shareNote').textContent = text; $('shareNote').classList.remove('hidden'); }
 $('link').onclick = async () => {
-  const note = $('shareNote');
   try {
-    if (!project) throw new Error('Make a picture first.');
-    if (!project.share_url) {
-      const p = await api(`/api/visualize/projects/${project.id}/share`, { method: 'POST' });
-      project.share_url = p.share_url;
-    }
-    updateWhatsApp();
-    try { await navigator.clipboard.writeText(linkUrl()); note.textContent = 'Link copied: ' + linkUrl(); }
-    catch { note.textContent = 'Client link: ' + linkUrl(); }
-    note.textContent += project.picked ? '' : '  (It shows every picture until you tick "This is the one I chose".)';
-  } catch (err) { note.textContent = err.message; }
-  note.classList.remove('hidden');
+    const url = await ensureLink();
+    try { await navigator.clipboard.writeText(url); noteShow(I18N.t('Link copied: {0}', url)); }
+    catch { noteShow(I18N.t('Client link: {0}', url)); }
+    if (!project.picked) $('shareNote').textContent += I18N.t(' (It shows every picture until you tick "This is the one I chose".)');
+  } catch (err) { noteShow(err.message); }
 };
 
-// ─── Share: one before/after picture for WhatsApp ───
+// ─── WhatsApp: one message with the link, in the client's language ───
 try { $('company').value = localStorage.getItem('viz-company') || ''; } catch {}
 $('company').oninput = () => { try { localStorage.setItem('viz-company', $('company').value); } catch {} };
 function waNumber(raw) {
@@ -702,20 +739,30 @@ function waNumber(raw) {
   if (d.startsWith('0')) d = '60' + d.slice(1);  // Malaysian local number -> +60
   return d.length >= 8 ? d : '';
 }
-function updateWhatsApp() {
-  const n = waNumber($('phone').value), a = $('whatsapp');
-  a.classList.toggle('hidden', !n);
-  const name = $('client').value.trim();
-  const text = `Hi${name ? ' ' + name : ''}, here is how your kitchen could look with the new cabinets. ` +
-    (linkUrl() ? `See the before and after here: ${linkUrl()}` : `I'll send the before/after picture here.`) +
-    `${$('company').value ? '\n' + $('company').value : ''}`;
-  a.href = `https://wa.me/${n}?text=${encodeURIComponent(text)}`;
+function waText() {
+  const name = $('client').value.trim(), company = $('company').value.trim(), link = linkUrl();
+  const ms = clientLang() === 'ms';
+  const hi = ms ? `Hai${name ? ' ' + name : ''}, ini gambaran dapur anda dengan kabinet baharu.` : `Hi${name ? ' ' + name : ''}, here is how your kitchen could look with the new cabinets.`;
+  const see = ms ? `Lihat sebelum dan selepas di sini: ${link}` : `See the before and after here: ${link}`;
+  return `${hi} ${see}${company ? '\n' + company : ''}`;
 }
+const waHref = () => `https://wa.me/${waNumber($('phone').value)}?text=${encodeURIComponent(waText())}`;
+function updateWhatsApp() {}  // the message is built when Send is tapped
+$('whatsapp').onclick = async () => {
+  $('shareNote').classList.add('hidden');
+  if (!$('company').value.trim()) { noteShow(I18N.t('Add your company name above, so the client knows who sent it.')); $('company').focus(); return; }
+  try {
+    const ready = !!project?.share_url;
+    await ensureLink();
+    if (ready) window.open(waHref(), '_blank', 'noopener');  // straight from the tap: not blocked
+    else location.href = waHref();                           // after a wait the browser may block a new tab
+  } catch (err) { noteShow(err.message); }
+};
 $('company').addEventListener('input', updateWhatsApp);
 const loadImg = src => new Promise((ok, bad) => { const im = new Image(); im.onload = () => ok(im); im.onerror = bad; im.src = src; });
-function optionLine(v) {
+function optionLine(v, lang = 'en') {
   const o = v.version || choice;
-  return [o.style, o.finish, o.countertop, o.hardware].map(k => LABELS[k] || k).join(' · ');
+  return [o.style, o.finish, o.countertop, o.hardware].map(k => label(k, lang)).join(' · ');
 }
 async function shareImage(v) {
   const [before, after] = await Promise.all([loadImg(URL.createObjectURL(file)), loadImg(v.image)]);
@@ -736,16 +783,17 @@ async function shareImage(v) {
     x.fillStyle = 'rgba(44,39,36,.8)'; x.beginPath(); x.roundRect(tx, ty, w, 48, 24); x.fill();
     x.fillStyle = '#fff'; x.fillText(t, tx + 18, ty + 35);
   };
-  tag('BEFORE', 20, 20); tag('AFTER', ax + 20, ay + 20);
+  const ms = clientLang() === 'ms';
+  tag(ms ? 'SEBELUM' : 'BEFORE', 20, 20); tag(ms ? 'SELEPAS' : 'AFTER', ax + 20, ay + 20);
   const fy = c.height - foot;
   x.fillStyle = '#2C2724'; x.fillRect(0, fy, c.width, foot);
   x.fillStyle = '#FAF7F2';
   x.font = '800 36px "Plus Jakarta Sans", sans-serif';
-  x.fillText($('company').value.trim() || 'Your new kitchen', 28, fy + 50);
+  x.fillText($('company').value.trim() || (ms ? 'Dapur baharu anda' : 'Your new kitchen'), 28, fy + 50);
   x.font = '500 24px "Plus Jakarta Sans", sans-serif';
   x.fillStyle = '#DDD5CA';
   const who = $('client').value.trim();
-  x.fillText(optionLine(v) + (who ? `  ·  for ${who}` : ''), 28, fy + 90, c.width - 56);
+  x.fillText(optionLine(v, clientLang()) + (who ? `  ·  ${ms ? 'untuk' : 'for'} ${who}` : ''), 28, fy + 90, c.width - 56);
   return new Promise(r => c.toBlob(r, 'image/jpeg', 0.9));
 }
 $('share').onclick = async () => {
@@ -757,15 +805,15 @@ $('share').onclick = async () => {
     const f = new File([blob], name, { type: 'image/jpeg' });
     if (navigator.canShare?.({ files: [f] })) {
       await navigator.share({ files: [f], title: 'Your new kitchen' });
-      note.textContent = 'Shared.';
+      note.textContent = I18N.t('Shared.');
     } else {
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob); a.download = name; a.click();
-      note.textContent = `Saved ${name}. ` + (waNumber($('phone').value) ? 'Open the WhatsApp chat and attach it.' : 'Attach it in WhatsApp.');
+      note.textContent = waNumber($('phone').value) ? I18N.t('Saved {0}. Open the WhatsApp chat and attach it.', name) : I18N.t('Saved {0}. Attach it in WhatsApp.', name);
     }
   } catch (err) {
     if (err.name === 'AbortError') return;
-    note.textContent = 'Could not make the picture: ' + err.message;
+    note.textContent = I18N.t('Could not make the picture: {0}', err.message);
   }
   note.classList.remove('hidden');
 };

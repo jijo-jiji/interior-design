@@ -1,0 +1,289 @@
+// Bahasa Melayu for the salesperson's pages (visualizer and site measure).
+// The pages are written in English; this swaps what is shown on screen, so the
+// saved data (wall names, options) stays the same. The choice is kept on the
+// phone. I18N.t() is for messages built in code, with {0}, {1} for values.
+(function (root) {
+  const BM = {
+    // ─── Visualizer page ───
+    '(optional, local engine). Paint the cabinet doors and countertop, not the appliances. Suggest cabinets can paint a first try for you to touch up. The painted parts are hidden from the AI, so it draws brand-new cabinets there instead of copying the old doors.':
+      '(pilihan, enjin GPU sendiri). Warnakan pintu kabinet dan kaunter, bukan perkakas. "Cadang kabinet" boleh warnakan cubaan pertama untuk anda kemaskan. Bahagian yang diwarna disembunyikan daripada AI, jadi ia lukis kabinet baharu di situ dan tidak meniru pintu lama.',
+    '(owner only)': '(pemilik sahaja)',
+    '+ New client': '+ Pelanggan baharu',
+    '1 · Room photo': '1 · Gambar dapur',
+    '2 · Door style': '2 · Jenis pintu',
+    '3 · Colour / finish': '3 · Warna / kemasan',
+    '4 · Countertop': '4 · Kaunter (table top)',
+    '5 · Handles': '5 · Pemegang',
+    'AI Visualizer': 'Visualizer AI',
+    'AI engine': 'Enjin AI',
+    'AI visual is for illustration. Final sizes and door layout follow the approved 3D design and quote.':
+      'Gambar AI ini sebagai gambaran sahaja. Saiz sebenar dan susunan pintu ikut reka bentuk 3D dan sebut harga yang diluluskan.',
+    'Add a new kitchen': 'Pasang dapur baharu',
+    'Add a room photo first': 'Tambah gambar dapur dahulu',
+    'After': 'Selepas', 'Before': 'Sebelum', 'Before → After': 'Sebelum → Selepas',
+    'Brush': 'Berus', 'Clear': 'Kosongkan', 'Client': 'Pelanggan', 'Clients': 'Pelanggan',
+    'Cloud · paid · fast': 'Awan · berbayar · laju',
+    'Copy client link': 'Salin pautan pelanggan',
+    'Delete this client': 'Padam pelanggan ini',
+    'Demo mode': 'Mod demo',
+    'Demo mode: set OPENAI_API_KEY on the server to generate real images.': 'Mod demo: ini bukan gambar sebenar. Pemilik perlu pasang enjin gambar dahulu.',
+    'Download after only': 'Muat turun gambar selepas sahaja',
+    'Drag the slider to compare the room before and after.': 'Seret garisan untuk banding sebelum dan selepas.',
+    'Each version is a different try. They appear one by one; tap one to show it.': 'Setiap versi ialah cubaan berbeza. Ia muncul satu demi satu; ketik untuk tunjuk.',
+    'Empty room': 'Bilik kosong',
+    'Engine settings': 'Tetapan enjin',
+    'Erase': 'Padam',
+    'Every picture is saved under this client. Open old clients from': 'Setiap gambar disimpan di bawah pelanggan ini. Buka pelanggan lama dari',
+    'at the top.': 'di atas.',
+    'Extra notes (optional)': 'Nota tambahan (pilihan)',
+    'FLUX Kontext (non-commercial)': 'FLUX Kontext (bukan komersial)',
+    'Qwen Image Edit (commercial OK)': 'Qwen Image Edit (boleh komersial)',
+    'Generate visual': 'Buat gambar',
+    'Google Gemini (paid per picture)': 'Google Gemini (bayar setiap gambar)',
+    'OpenAI (paid per picture)': 'OpenAI (bayar setiap gambar)',
+    'Local GPU (free, the PC must be on)': 'GPU sendiri (percuma, PC mesti hidup)',
+    'High (best for closing)': 'Tinggi (terbaik untuk tutup jualan)',
+    'Low (fast, cheapest)': 'Rendah (laju, paling murah)',
+    'Medium': 'Sederhana', 'Quality': 'Kualiti', 'Local model': 'Model tempatan',
+    'Log out': 'Log keluar',
+    'Make 3 versions at Best (~9 min), pick one': 'Buat 3 versi kualiti terbaik (~9 min), pilih satu',
+    'Measure walls (3D)': 'Ukur dinding (3D)',
+    'Nothing painted: the AI will edit the whole photo.': 'Tiada yang diwarna: AI akan ubah seluruh gambar.',
+    'Old kitchen': 'Dapur lama',
+    'Open WhatsApp chat': 'Buka chat WhatsApp',
+    'Send on WhatsApp': 'Hantar di WhatsApp',
+    'Paint': 'Warna',
+    'Paint over the cabinets and countertop': 'Warnakan atas kabinet dan kaunter',
+    'Prompt sent to the AI': 'Arahan yang dihantar ke AI',
+    'Replace existing cabinets': 'Ganti kabinet sedia ada',
+    'See new cabinets in your own room': 'Lihat kabinet baharu di dapur sendiri',
+    'Send to the client': 'Hantar kepada pelanggan',
+    'Share before / after': 'Kongsi gambar sebelum / selepas',
+    'Suggest cabinets': 'Cadang kabinet',
+    'Tall photo: landscape photos give the most faithful result.': 'Gambar menegak: gambar melintang beri hasil paling tepat.',
+    "Tap to upload or drop a photo of the client's kitchen": 'Ketik untuk muat naik gambar dapur pelanggan',
+    'This is the one I chose': 'Ini yang saya pilih',
+    'Try another variation': 'Cuba versi lain',
+    'Upload a room photo, pick the options, and generate.': 'Muat naik gambar dapur, pilih pilihan, dan buat gambar.',
+    "What's in the photo?": 'Apa dalam gambar?',
+    'Your GPU · free · slow': 'GPU anda · percuma · perlahan',
+    'Your company name on the picture': 'Nama syarikat anda pada gambar',
+    'Company name (the client sees it)': 'Nama syarikat (pelanggan nampak)',
+    "Client's language": 'Bahasa pelanggan',
+    "Your salespeople's pictures are made with": 'Gambar jurujual anda dibuat dengan',
+    'More': 'Lagi',
+    // engine status (the ● / ○ in front is kept as it is)
+    'No key (demo)': 'Tiada kunci (demo)', 'Not running': 'Tidak berjalan', 'Key set': 'Kunci dipasang',
+    'Running': 'Berjalan', 'No key': 'Tiada kunci',
+    // box hints
+    'Client name': 'Nama pelanggan', 'Phone (WhatsApp)': 'Telefon (WhatsApp)', 'Search name or phone': 'Cari nama atau telefon',
+    'e.g. tall pantry on the left, open shelf above the sink': 'cth. pantri tinggi di kiri, rak terbuka atas sinki',
+    'e.g. aircond pipe': 'cth. paip aircond',
+    'Pictures are off · ask your boss': 'Gambar ditutup · tanya bos anda',
+    'Walls measured · tap to add the room photo': 'Dinding sudah diukur · ketik untuk tambah gambar dapur',
+    'Saved photo · tap to change (starts a new project)': 'Gambar disimpan · ketik untuk tukar (mula projek baharu)',
+    'Mask ready: only the painted parts will change.': 'Siap: hanya bahagian yang diwarna akan berubah.',
+    'Mask is not used by the OpenAI engine yet.': 'Enjin OpenAI belum guna bahagian yang diwarna.',
+    'Finding the cabinets…': 'Mencari kabinet…',
+    'No cabinets found: paint them yourself, or leave it blank to edit the whole photo.': 'Tiada kabinet dijumpai: warnakan sendiri, atau biarkan kosong untuk ubah seluruh gambar.',
+    'Shared.': 'Dikongsi.',
+    'Make a picture first.': 'Buat gambar dahulu.',
+    'Saving…': 'Menyimpan…', 'Saved': 'Disimpan', 'Not saved': 'Tidak disimpan',
+    'Could not reach the server.': 'Tidak dapat sambung ke pelayan.',
+    'Wait for the picture being made to finish first.': 'Tunggu gambar yang sedang dibuat siap dahulu.',
+    'Add your company name above, so the client knows who sent it.': 'Tambah nama syarikat anda di atas, supaya pelanggan tahu siapa yang hantar.',
+    'Make a picture first. The link would show the client an empty page.': 'Buat gambar dahulu. Pautan ini akan tunjuk halaman kosong kepada pelanggan.',
+    'This demo picture is not saved, so it cannot be sent. The owner needs to turn on a picture engine.': 'Gambar demo ini tidak disimpan, jadi tidak boleh dihantar. Pemilik perlu pasang enjin gambar.',
+    // option names (shared with the measure page)
+    'Shaker': 'Shaker', 'Flat modern': 'Rata moden', 'Fluted timber': 'Kayu beralur', 'Fluted': 'Beralur',
+    'Glass display': 'Pintu kaca', 'Glass uppers': 'Kaca di atas',
+    'Pure white': 'Putih bersih', 'Sage green': 'Hijau sage', 'Navy blue': 'Biru navy', 'Light oak': 'Oak cerah',
+    'Walnut': 'Walnut', 'Charcoal': 'Kelabu arang',
+    'White quartz': 'Kuarza putih', 'Black granite': 'Granit hitam', 'Oak block': 'Blok oak', 'Concrete': 'Konkrit',
+    'Brushed brass': 'Loyang berus', 'Matte black': 'Hitam matte', 'Stainless': 'Keluli tahan karat', 'Handleless': 'Tanpa pemegang',
+
+    // ─── Site measure page ───
+    '← Back': '← Kembali', 'All sizes in mm': 'Semua saiz dalam mm',
+    '+ Add window': '+ Tambah tingkap', '+ Next wall': '+ Dinding seterusnya',
+    '+ Water pipe': '+ Paip air', '+ Drain pipe': '+ Paip buangan', '+ Socket': '+ Soket', '+ Switch': '+ Suis',
+    '+ Gas point': '+ Titik gas', '+ Hood vent hole': '+ Lubang ekzos hud', '+ Water heater': '+ Pemanas air',
+    '+ Beam': '+ Rasuk', '+ Column / pillar': '+ Tiang', '+ Door': '+ Pintu', '+ Other': '+ Lain-lain',
+    '1 · Wall length': '1 · Panjang dinding', '2 · Wall height': '2 · Tinggi dinding', '3 · Windows': '3 · Tingkap',
+    '4 · Other things on the wall': '4 · Benda lain di dinding',
+    'Corner to corner, along the floor.': 'Bucu ke bucu, sepanjang lantai.',
+    'Floor to ceiling.': 'Lantai ke siling.',
+    'Floor to the bottom of the window, then its size.': 'Lantai ke bawah tingkap, kemudian saiznya.',
+    'Pipes, sockets, gas, anything the cabinets must go around.': 'Paip, soket, gas, apa saja yang kabinet perlu elak.',
+    'Measure the walls in order going around the kitchen. Each new wall starts at the corner where the last one ends.':
+      'Ukur dinding ikut turutan keliling dapur. Setiap dinding baharu bermula di bucu tempat dinding sebelumnya berakhir.',
+    'Length': 'Panjang', 'Height': 'Tinggi', 'Width': 'Lebar', 'Remove': 'Buang', 'Window': 'Tingkap',
+    'Floor to window bottom': 'Lantai ke bawah tingkap', 'From left corner': 'Dari bucu kiri',
+    'Window width': 'Lebar tingkap', 'Window height': 'Tinggi tingkap',
+    'Water pipe': 'Paip air', 'Drain pipe': 'Paip buangan', 'Socket': 'Soket', 'Switch': 'Suis', 'Gas point': 'Titik gas',
+    'Hood vent hole': 'Lubang ekzos hud', 'Water heater': 'Pemanas air', 'Beam': 'Rasuk', 'Column / pillar': 'Tiang',
+    'Door': 'Pintu', 'Other': 'Lain-lain',
+    'Floor to pipe': 'Lantai ke paip', 'Pipe size (Ø)': 'Saiz paip (Ø)', 'Floor to drain': 'Lantai ke paip buangan',
+    'Drain size (Ø)': 'Saiz paip buangan (Ø)', 'Floor to socket (centre)': 'Lantai ke soket (tengah)',
+    'From left corner (centre)': 'Dari bucu kiri (tengah)', 'Floor to switch (centre)': 'Lantai ke suis (tengah)',
+    'Floor to gas point': 'Lantai ke titik gas', 'Floor to vent hole (centre)': 'Lantai ke lubang ekzos (tengah)',
+    'Hole size (Ø)': 'Saiz lubang (Ø)', 'Floor to heater bottom': 'Lantai ke bawah pemanas',
+    'From left corner to heater': 'Dari bucu kiri ke pemanas', 'Sticks out from wall': 'Terkeluar dari dinding',
+    'Floor to beam bottom': 'Lantai ke bawah rasuk', 'Beam depth (drop)': 'Dalam rasuk (turun dari siling)',
+    'From left corner (empty = whole wall)': 'Dari bucu kiri (kosong = seluruh dinding)',
+    'Length (empty = whole wall)': 'Panjang (kosong = seluruh dinding)',
+    'From left corner to column': 'Dari bucu kiri ke tiang', 'Column width': 'Lebar tiang',
+    'From left corner to door': 'Dari bucu kiri ke pintu', 'Door width': 'Lebar pintu', 'Door height': 'Tinggi pintu',
+    'Floor to it (bottom)': 'Lantai ke bawahnya', 'What is it?': 'Apakah itu?',
+    '3D view': 'Pandangan 3D', 'Front view': 'Pandangan depan', 'Hide': 'Sorok', 'Show 3D': 'Tunjuk 3D',
+    'Cabinets on the walls': 'Kabinet di dinding', 'Show in 3D': 'Tunjuk dalam 3D',
+    'Placed for you from the measurements: the sink goes on the drain, the hob under the hood vent, and nothing goes over doors, low windows or columns.':
+      'Diletak untuk anda dari ukuran: sinki di atas paip buangan, hob di bawah lubang ekzos hud, dan tiada kabinet di depan pintu, tingkap rendah atau tiang.',
+    'Worktop height': 'Tinggi kaunter', 'Wall cabinets from floor': 'Kabinet atas dari lantai',
+    'Wall cabinet height': 'Tinggi kabinet atas',
+    'Doors': 'Pintu', 'Colour': 'Warna', 'Worktop': 'Kaunter', 'Handles': 'Pemegang',
+    'Base': 'Bawah', 'Base:': 'Bawah:', 'Upper': 'Atas', 'Upper:': 'Atas:', 'Fridge': 'Peti sejuk',
+    'none': 'tiada', 'left end': 'hujung kiri', 'right end': 'hujung kanan',
+    'Measure the length first.': 'Ukur panjang dahulu.',
+    'sink': 'sinki', 'hob': 'hob', 'corner': 'sudut', 'filler': 'pengisi', 'fridge': 'peti sejuk', 'hood': 'hud',
+    'No drain or water pipe measured, so no sink cabinet was placed.': 'Tiada paip buangan atau paip air diukur, jadi kabinet sinki tidak diletak.',
+
+    // ─── Messages built in code ───
+    'Saved as {0} · {1} picture': 'Disimpan sebagai {0} · {1} gambar',
+    'Saved as {0} · {1} pictures': 'Disimpan sebagai {0} · {1} gambar',
+    'Link copied: {0}': 'Pautan disalin: {0}',
+    'Client link: {0}': 'Pautan pelanggan: {0}',
+    ' (It shows every picture until you tick "This is the one I chose".)': ' (Ia tunjuk semua gambar sehingga anda tanda "Ini yang saya pilih".)',
+    'Saved {0}. Open the WhatsApp chat and attach it.': 'Disimpan {0}. Buka chat WhatsApp dan lampirkan.',
+    'Saved {0}. Attach it in WhatsApp.': 'Disimpan {0}. Lampirkan di WhatsApp.',
+    'Could not make the picture: {0}': 'Tidak dapat buat gambar: {0}',
+    'Delete {0} and all {1} pictures? This cannot be undone.': 'Padam {0} dan semua {1} gambar? Ini tidak boleh dibatalkan.',
+    'Delete {0} and everything measured on it?': 'Padam {0} dan semua ukuran padanya?',
+    '{0} base and {1} wall cabinets · worktop {2} m': '{0} kabinet bawah dan {1} kabinet atas · kaunter {2} m',
+    ' · {0} filler panel': ' · {0} panel pengisi', ' · {0} filler panels': ' · {0} panel pengisi',
+    'Open a client in the visualizer first, then tap "Measure walls".': 'Buka pelanggan di visualizer dahulu, kemudian ketik "Ukur dinding".',
+  };
+
+  // Texts with names or numbers in them. Each gives the Malay for a match.
+  const W = s => toMs(s);  // wall names and item labels inside a sentence
+  const LR = s => ({ left: 'kiri', right: 'kanan' })[s] || s;
+  const PATTERNS = [
+    [/^Wall ([A-H])$/, m => `Dinding ${m[1]}`],
+    [/^Wall ([A-H]) · (\d+)$/, m => `Dinding ${m[1]} · ${m[2]}`],
+    [/^Delete Wall ([A-H])$/, m => `Padam Dinding ${m[1]}`],
+    [/^Window (\d+)$/, m => `Tingkap ${m[1]}`],
+    [/^Version (\d+)$/, m => `Versi ${m[1]}`],
+    [/^Site measure · (.+)$/, m => `Ukuran tapak · ${m[1]}`],
+    [/^(.+) · tap to change$/, m => `${m[1]} · ketik untuk tukar`],
+    [/^(.*?)(\d+) pictures? · (today|yesterday|(\d+) days ago)$/,
+      m => `${m[1]}${m[2]} gambar · ${m[3] === 'today' ? 'hari ini' : m[3] === 'yesterday' ? 'semalam' : m[4] + ' hari lalu'}`],
+    [/^Generating… (\d+:\d+)$/, m => `Sedang buat… ${m[1]}`],
+    [/^Rendering on your GPU… (\d+:\d+)$/, m => `Sedang lukis di GPU… ${m[1]}`],
+    [/^Version (\d+) of (\d+)… (\d+:\d+)$/, m => `Versi ${m[1]} daripada ${m[2]}… ${m[3]}`],
+    [/^((?:\d+(?: \w+)? · )*\d+(?: \w+)?)$/, m => m[1].replace(/[a-z]+/g, w => BM[w] || w)],  // "900 sink · 700"
+    // site measure checks
+    [/^(.+): window (\d+) goes past the end of the wall\.$/, m => `${W(m[1])}: tingkap ${m[2]} melepasi hujung dinding.`],
+    [/^(.+): window (\d+) goes above the ceiling\.$/, m => `${W(m[1])}: tingkap ${m[2]} lebih tinggi dari siling.`],
+    [/^(.+): (.+) is further than the wall length\.$/, m => `${W(m[1])}: ${W(m[2])} lebih jauh dari panjang dinding.`],
+    [/^(.+): (.+) is higher than the ceiling\.$/, m => `${W(m[1])}: ${W(m[2])} lebih tinggi dari siling.`],
+    // cabinet layout warnings (layout.js)
+    [/^(.+): window (\d+) comes down below the worktop, so there are no base cabinets under it\.$/,
+      m => `${W(m[1])}: tingkap ${m[2]} lebih rendah dari kaunter, jadi tiada kabinet bawah di situ.`],
+    [/^(.+): no clear (\d+) mm for the fridge at the (left|right) end\.$/,
+      m => `${W(m[1])}: tiada ruang ${m[2]} mm untuk peti sejuk di hujung ${LR(m[3])}.`],
+    [/^(.+): the (drain|water pipe) at (\d+) mm from the left has no room for a sink cabinet\.$/,
+      m => `${W(m[1])}: ${m[2] === 'drain' ? 'paip buangan' : 'paip air'} pada ${m[3]} mm dari kiri tiada ruang untuk kabinet sinki.`],
+    [/^(.+): no room for the hob cabinet at the (hood vent|gas point) \((\d+) mm from the left\)\.$/,
+      m => `${W(m[1])}: tiada ruang untuk kabinet hob di ${m[2] === 'hood vent' ? 'lubang ekzos hud' : 'titik gas'} (${m[3]} mm dari kiri).`],
+    [/^(.+): the hob had to sit (\d+) mm off the hood vent to fit, so the hood duct needs a bend\.$/,
+      m => `${W(m[1])}: hob terpaksa dialih ${m[2]} mm dari lubang ekzos supaya muat, jadi saluran hud perlu dibengkokkan.`],
+    [/^(.+): the ceiling is too low for wall cabinets above (\d+) mm\.$/,
+      m => `${W(m[1])}: siling terlalu rendah untuk kabinet atas melebihi ${m[2]} mm.`],
+    [/^(.+): a beam is too low for wall cabinets in places, so those are left out\.$/,
+      m => `${W(m[1])}: rasuk terlalu rendah untuk kabinet atas di beberapa tempat, jadi kabinet itu tidak diletak.`],
+    [/^(.+): (.+) at (\d+) mm from the left, (\d+) mm high, ends up behind a (base|wall) cabinet\. Move it, or cut a hole in the cabinet back\.$/,
+      m => `${W(m[1])}: ${W(m[2])} pada ${m[3]} mm dari kiri, ${m[4]} mm tinggi, akan berada di belakang kabinet ${m[5] === 'base' ? 'bawah' : 'atas'}. Alihkan, atau tebuk lubang di belakang kabinet.`],
+    [/^(.+): the water pipe at (\d+) mm from the left is far from the sink; the plumber will need to extend it\.$/,
+      m => `${W(m[1])}: paip air pada ${m[2]} mm dari kiri jauh dari sinki; tukang paip perlu sambungkan.`],
+    [/^(.+): the gas point at (\d+) mm from the left is far from the hob\.$/,
+      m => `${W(m[1])}: titik gas pada ${m[2]} mm dari kiri jauh dari hob.`],
+  ];
+
+  let lang = 'en';
+  try { lang = localStorage.getItem('viz-lang') === 'ms' ? 'ms' : 'en'; } catch {}
+
+  // The Malay for an English text (or the text itself when there is none).
+  function toMs(text) {
+    if (!text) return text;
+    const lead = text.match(/^\s*([⚠★●○]\s*)?/)[0], body = text.slice(lead.length), tail = body.match(/\s*$/)[0];
+    const core = body.slice(0, body.length - tail.length);
+    if (!core) return text;
+    if (BM[core] !== undefined) return lead + BM[core] + tail;
+    for (const [re, fn] of PATTERNS) { const m = core.match(re); if (m) return lead + fn(m) + tail; }
+    return text;
+  }
+  const tr = text => lang === 'ms' ? toMs(text) : text;
+  // For messages built in code: t('Link copied: {0}', url)
+  function t(key, ...args) {
+    const s = (lang === 'ms' && BM[key] !== undefined) ? BM[key] : key;
+    return s.replace(/\{(\d)\}/g, (_, i) => args[i] ?? '');
+  }
+
+  // ─── Swapping what is on screen ───
+  const ORIG = new WeakMap();  // node → its English, so switching back works
+  const SKIP = 'SCRIPT,STYLE,[data-no-i18n],[data-no-i18n] *';
+  const OWN_TEXT = 'TEXTAREA';  // what the salesperson typed is never translated, only the hint
+  function doNode(n) {
+    if (n.nodeType === 3) {
+      const p = n.parentElement;
+      if (!p || p.matches(SKIP) || p.matches(OWN_TEXT)) return;
+      const cur = n.textContent;
+      let en = ORIG.get(n);
+      if (en === undefined || (cur !== en && cur !== toMs(en))) { en = cur; ORIG.set(n, en); }  // the page changed it
+      const want = lang === 'ms' ? tr(en) : en;
+      if (cur !== want) n.textContent = want;
+    } else if (n.nodeType === 1) {
+      if (n.matches(SKIP)) return;
+      for (const a of ['placeholder', 'title', 'aria-label', 'alt']) {
+        if (!n.hasAttribute(a)) continue;
+        const key = 'en' + a.replace(/-./, s => s[1].toUpperCase()).replace(/^./, s => s.toUpperCase());
+        const cur = n.getAttribute(a);
+        if (n.dataset[key] === undefined || (cur !== n.dataset[key] && cur !== toMs(n.dataset[key]))) n.dataset[key] = cur;
+        const want = lang === 'ms' ? tr(n.dataset[key]) : n.dataset[key];
+        if (cur !== want) n.setAttribute(a, want);
+      }
+      n.childNodes.forEach(doNode);
+    }
+  }
+  function apply(rootNode = document.body) { if (rootNode) doNode(rootNode); }
+  let busy = false;
+  const obs = new MutationObserver(list => {
+    if (busy) return; busy = true;
+    try { list.forEach(m => { if (m.type === 'characterData') doNode(m.target); else if (m.type === 'attributes') doNode(m.target); else m.addedNodes.forEach(doNode); }); }
+    finally { busy = false; }
+  });
+  function start() {
+    document.documentElement.lang = lang === 'ms' ? 'ms' : 'en';
+    apply();
+    obs.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['placeholder', 'title', 'aria-label', 'alt'] });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+
+  function set(l) {
+    lang = l === 'ms' ? 'ms' : 'en';
+    try { localStorage.setItem('viz-lang', lang); } catch {}
+    document.documentElement.lang = lang;
+    busy = true; try { apply(); } finally { busy = false; }
+    (root.onLangChange || (() => {}))(lang);
+  }
+  // A small "BM / EN" switch for the page header.
+  function toggle() {
+    const b = document.createElement('button');
+    b.type = 'button'; b.setAttribute('data-no-i18n', '');
+    b.className = 'text-xs font-bold border border-[#DDD5CA] rounded-lg px-2.5 py-1.5 bg-white';
+    const show = () => { b.textContent = lang === 'ms' ? 'EN' : 'BM'; b.title = lang === 'ms' ? 'Switch to English' : 'Tukar ke Bahasa Melayu'; };
+    b.onclick = () => { set(lang === 'ms' ? 'en' : 'ms'); show(); };
+    show();
+    return b;
+  }
+  root.I18N = { t, tr, set, toggle, apply, get lang() { return lang; }, BM };
+})(window);
