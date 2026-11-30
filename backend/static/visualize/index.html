@@ -70,8 +70,8 @@
           <input id="phone" maxlength="40" inputmode="tel" placeholder="Phone (WhatsApp)" class="min-w-0 w-full text-sm border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]" />
         </div>
         <p id="projectState" class="text-[11px] text-[#7A6A5C] mt-1">Every picture is saved under this client. Open old clients from <b>Clients</b> at the top.</p>
-        <div class="flex items-center gap-3 mt-1">
-          <a id="measure" class="hidden text-[11px] font-bold underline">Measure walls (3D)</a>
+        <div class="flex items-center gap-3 mt-2">
+          <a id="measure" href="/visualize/measure.html" class="text-sm font-bold border border-[#2C2724] rounded-lg px-3 py-1.5">Measure walls (3D)</a>
           <button id="delClient" type="button" class="hidden text-[11px] text-[#B0623F] underline">Delete this client</button>
         </div>
       </div>
@@ -123,6 +123,8 @@
         <textarea id="notes" rows="2" maxlength="500" placeholder="e.g. tall pantry on the left, open shelf above the sink" class="w-full text-sm border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]"></textarea>
       </div>
 
+      <details id="engineBox" class="hidden border border-[#EDE6DC] rounded-xl p-3 space-y-3">
+        <summary class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] cursor-pointer">Engine settings <span class="normal-case font-normal">(owner only)</span></summary>
       <div>
         <h2 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] mb-2">AI engine</h2>
         <div id="provider" class="grid grid-cols-2 gap-2">
@@ -157,15 +159,18 @@
           <option value="high">High (best for closing)</option>
         </select>
       </div>
+      </details>
 
-      <button id="go" type="submit" disabled class="w-full flex items-center justify-center gap-2 bg-[#2C2724] text-[#FAF7F2] font-bold rounded-xl py-3 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-black transition">
-        <span id="goText">Generate visual</span>
-      </button>
+      <div class="sticky bottom-0 z-10 -mx-5 px-5 py-3 bg-white border-t border-[#EDE6DC] space-y-2">
+        <p id="error" class="hidden text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg p-2"></p>
+        <button id="go" type="submit" disabled class="w-full flex items-center justify-center gap-2 bg-[#2C2724] text-[#FAF7F2] font-bold rounded-xl py-3 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-black transition">
+          <span id="goText">Add a room photo first</span>
+        </button>
+      </div>
       <button id="goMany" type="button" disabled class="w-full text-sm font-bold bg-white border border-[#2C2724] rounded-xl py-2 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-[#F7F3ED] transition">
         Make 3 versions at Best (~9 min), pick one
       </button>
       <p class="text-[11px] text-[#7A6A5C] -mt-3">Each version is a different try. They appear one by one; tap one to show it.</p>
-      <p id="error" class="hidden text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg p-2"></p>
     </form>
 
     <!-- Result -->
@@ -235,7 +240,7 @@ fetch('/api/visualize/auth/me').then(r => r.ok ? r.json() : null).then(m => {
   $('who').textContent = `${m.name || m.email} · ${m.company_name}` + (m.quota ? ` · ${m.used}/${m.quota} pictures` : '');
   $('who').classList.add('md:inline'); $('logout').classList.remove('hidden');
   if (!$('company').value) { $('company').value = m.company_name; updateWhatsApp(); }
-});
+}).finally(() => applyRole());
 let file = null;
 
 function renderGroup(key, values) {
@@ -253,6 +258,12 @@ function renderGroup(key, values) {
 }
 
 let providers = {};
+const isOwner = () => !me.auth || me.role === 'admin';
+function applyRole() {
+  $('engineBox').classList.toggle('hidden', !isOwner());
+  if (isOwner() || !Object.keys(providers).length) return;
+  selectProvider(providers.comfyui?.ready ? 'comfyui' : providers.openai?.ready ? 'openai' : providers.gemini?.ready ? 'gemini' : 'openai');
+}
 function setBadge() {
   const badge = $('modeBadge');
   const live = providers[choice.provider]?.ready;
@@ -296,13 +307,18 @@ fetch('/api/visualize/options').then(r => r.json()).then(o => {
   st('gemini', providers.gemini?.ready, '● Key set', '○ No key');
   let saved = null; try { saved = localStorage.getItem('viz-provider'); } catch {}
   selectProvider(saved || (providers.comfyui?.ready && !providers.openai?.ready ? 'comfyui' : 'openai'));
+  applyRole();
+  // Back from the measure page: reopen that client.
+  const reopen = new URLSearchParams(location.search).get('p');
+  if (reopen) openProject(reopen);
 }).catch(() => showError('Could not reach the server.'));
 
 function setFile(f, reopened = false) {
   if (!f) return Promise.resolve();
   if (!/^image\/(jpeg|png|webp)$/.test(f.type)) { showError('Please use a JPG, PNG or WEBP photo.'); return Promise.resolve(); }
   file = f;
-  if (!reopened) setProject(null);  // a new photo is a new project (same client name kept)
+  if (!reopened && project && !project.photo) attachPhoto(f);  // measured first, photo now
+  else if (!reopened) setProject(null);  // a new photo is a new project (same client name kept)
   const loaded = new Promise(done => $('thumb').onload = () => {
     const im = $('thumb'), k = Math.min(1, 1600 / Math.max(im.naturalWidth, im.naturalHeight));
     maskCanvas.width = Math.round(im.naturalWidth * k);
@@ -316,6 +332,7 @@ function setFile(f, reopened = false) {
   $('dropText').textContent = f.name + ' · tap to change';
   $('go').disabled = false;
   $('goMany').disabled = false;
+  $('goText').textContent = 'Generate visual';
   $('versions').innerHTML = '';
   $('versions').classList.add('hidden');
   $('result').classList.add('hidden');
@@ -484,8 +501,7 @@ function setProject(p) {
     ? `Saved as ${p.client} · ${p.versions.length} picture${p.versions.length === 1 ? '' : 's'}`
     : 'Every picture is saved under this client. Open old clients from Clients at the top.';
   $('delClient').classList.toggle('hidden', !p);
-  $('measure').classList.toggle('hidden', !p);
-  if (p) $('measure').href = `/visualize/measure.html?p=${p.id}`;
+  $('measure').href = p ? `/visualize/measure.html?p=${p.id}` : '/visualize/measure.html';
   updateWhatsApp();
 }
 async function api(url, opts) {
@@ -497,7 +513,7 @@ async function api(url, opts) {
 async function ensureProject() {
   if (project) return;
   const fd = new FormData();
-  fd.append('photo', file);
+  if (file) fd.append('photo', file);
   fd.append('client', $('client').value);
   fd.append('phone', $('phone').value);
   setProject(await api('/api/visualize/projects', { method: 'POST', body: fd }));
@@ -513,6 +529,19 @@ async function saveClient() {
   } catch (err) { showError(err.message); }
 }
 $('client').onchange = saveClient;
+// Measuring can come first: make the client now (no photo needed) and go.
+$('measure').onclick = async e => {
+  e.preventDefault();
+  try { await ensureProject(); location.href = `/visualize/measure.html?p=${project.id}`; }
+  catch (err) { showError(err.message); }
+};
+// A photo taken after measuring joins the same client.
+async function attachPhoto(f) {
+  try {
+    const fd = new FormData(); fd.append('photo', f);
+    setProject(await api(`/api/visualize/projects/${project.id}/photo`, { method: 'PUT', body: fd }));
+  } catch (err) { showError(err.message); }
+}
 $('phone').onchange = saveClient;
 $('phone').oninput = updateWhatsApp;
 
@@ -541,7 +570,7 @@ async function loadProjects() {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'w-full flex gap-3 items-center text-left border border-[#DDD5CA] rounded-xl p-2 hover:border-[#2C2724]' + (project?.id === p.id ? ' bg-[#F7F3ED]' : '');
-      b.innerHTML = `<img src="${p.thumb_url}" alt="" class="w-20 h-14 object-cover rounded-lg shrink-0 bg-[#EDE6DC]" />` +
+      b.innerHTML = `<img src="${p.thumb_url || ''}" alt="" class="w-20 h-14 object-cover rounded-lg shrink-0 bg-[#EDE6DC]" />` +
         `<span class="min-w-0"><span class="block font-bold text-sm truncate">${esc(p.client)}</span>` +
         `<span class="block text-[11px] text-[#7A6A5C] truncate">${esc(p.phone || 'No phone')} · ${p.versions} picture${p.versions === 1 ? '' : 's'} · ${ago(p.updated)}</span></span>`;
       b.onclick = () => openProject(p.id);
@@ -572,11 +601,23 @@ async function openProject(id) {
   if (busy) return showError('Wait for the picture being made to finish first.');
   try {
     const p = await api(`/api/visualize/projects/${id}`);
-    const blob = await (await fetch(p.photo_url)).blob();
-    const f = new File([blob], p.photo, { type: blob.type });
     setProject(p);
     $('client').value = p.client; $('phone').value = p.phone;
     updateWhatsApp();
+    if (!p.photo_url) {  // measured, no photo yet
+      file = null;
+      $('paintBox').classList.add('hidden');
+      $('dropText').textContent = 'Walls measured · tap to add the room photo';
+      $('go').disabled = $('goMany').disabled = true;
+      $('goText').textContent = 'Add a room photo first';
+      $('result').classList.add('hidden'); $('empty').classList.remove('hidden');
+      const o = p.options || {};
+      ['style', 'finish', 'countertop', 'hardware'].forEach(k => o[k] && setChoice(k, o[k]));
+      drawer(false);
+      return;
+    }
+    const blob = await (await fetch(p.photo_url)).blob();
+    const f = new File([blob], p.photo, { type: blob.type });
     await setFile(f, true);
     $('dropText').textContent = 'Saved photo · tap to change (starts a new project)';
     if (p.mask_url) {

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content" />
   <title>Site Measure — AI Room Visualizer</title>
   <script src="https://cdn.tailwindcss.com/3.4.5"></script>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -23,7 +23,7 @@
 </head>
 <body class="min-h-screen antialiased">
   <header class="h-14 border-b border-[#DDD5CA] bg-white/90 px-4 md:px-8 flex items-center gap-3">
-    <a href="/visualize/" class="text-sm font-bold text-[#7A6A5C] hover:text-[#2C2724]">← Back</a>
+    <a id="back" href="/visualize/" class="text-sm font-bold text-[#7A6A5C] hover:text-[#2C2724]">← Back</a>
     <div class="min-w-0">
       <div class="font-extrabold text-sm truncate" id="client">Site measure</div>
       <p class="text-[11px] text-[#7A6A5C]">All sizes in mm</p>
@@ -31,8 +31,21 @@
     <span id="saveState" class="ml-auto text-[11px] font-bold text-[#7A6A5C]"></span>
   </header>
 
-  <main class="max-w-6xl mx-auto p-4 md:p-8 grid gap-6 lg:grid-cols-[400px_1fr]">
-    <section class="min-w-0 space-y-4">
+  <main class="max-w-6xl mx-auto px-4 pb-4 md:p-8 grid gap-4 md:gap-6 lg:grid-cols-[400px_1fr] lg:items-start">
+    <!-- 3D: pinned at the top on a phone so it updates in sight while typing -->
+    <section class="min-w-0 order-first lg:order-none lg:col-start-2 lg:row-start-1 sticky top-0 lg:static z-20 -mx-4 px-4 pt-2 pb-2 lg:m-0 lg:p-0 bg-[#FAF7F2] border-b border-[#DDD5CA] lg:border-0 space-y-2">
+      <div class="flex items-center gap-2">
+        <h2 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C]">3D</h2>
+        <button id="front" type="button" class="chip ml-auto">Front view</button>
+        <button id="angle" type="button" class="chip">3D view</button>
+        <button id="hide3d" type="button" class="chip lg:hidden">Hide</button>
+      </div>
+      <div id="view" class="h-[32vh] min-h-[180px] max-h-[280px] lg:h-[480px] lg:max-h-none bg-white border border-[#DDD5CA] rounded-2xl overflow-hidden"></div>
+      <div id="legend" class="hidden lg:flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-[#7A6A5C]"></div>
+      <p id="warn" class="text-[12px] text-[#8A3F22] space-y-1"></p>
+    </section>
+
+    <section class="min-w-0 space-y-4 lg:col-start-1 lg:row-start-1 lg:row-span-2">
       <p id="error" class="hidden text-sm bg-[#FFF4EF] border border-[#E9C2B0] text-[#8A3F22] rounded-lg p-3"></p>
       <div>
         <div id="tabs" class="flex flex-wrap gap-2"></div>
@@ -41,15 +54,7 @@
       <div id="wall" class="space-y-4"></div>
     </section>
 
-    <section class="min-w-0 lg:sticky lg:top-4 h-fit space-y-2">
-      <div class="flex items-center gap-2">
-        <h2 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C]">3D from the measurements</h2>
-        <button id="front" type="button" class="chip ml-auto">Front view</button>
-        <button id="angle" type="button" class="chip">3D view</button>
-      </div>
-      <div id="view" class="h-[320px] md:h-[480px] bg-white border border-[#DDD5CA] rounded-2xl overflow-hidden"></div>
-      <div id="legend" class="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-[#7A6A5C]"></div>
-      <p id="warn" class="text-[12px] text-[#8A3F22] space-y-1"></p>
+    <section class="min-w-0 lg:col-start-2 lg:row-start-2">
       <div id="cabs" class="bg-white border border-[#DDD5CA] rounded-2xl p-4 space-y-3">
         <div class="flex items-center gap-2">
           <h2 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C]">Cabinets on the walls</h2>
@@ -262,7 +267,7 @@ scene.add(new THREE.HemisphereLight('#ffffff', '#b8ad9f', 1.3));
 const sun = new THREE.DirectionalLight('#ffffff', 1.6); sun.position.set(3, 6, 5); scene.add(sun);
 const fill = new THREE.DirectionalLight('#ffffff', 0.6); camera.add(fill); scene.add(camera);  // light follows the view
 let group = new THREE.Group(); scene.add(group);
-let fitBox = null;
+let fitBox = null, fitWalls = 0;
 
 const M = mm => (mm || 0) / 1000;
 const mat = c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 });
@@ -437,8 +442,8 @@ function draw() {
     const size = floor.getSize(new THREE.Vector3()), c = floor.getCenter(new THREE.Vector3());
     const f = new THREE.Mesh(new THREE.PlaneGeometry(size.x + 1, size.z + 1), mat('#D9CFC2'));
     f.rotation.x = -Math.PI / 2; f.position.set(c.x, -0.001, c.z); group.add(f);
-    const firstFit = !fitBox; fitBox = floor;
-    if (firstFit) look('angle');
+    const refit = !fitBox || fitWalls !== data.walls.length; fitBox = floor; fitWalls = data.walls.length;
+    if (refit) look(viewMode);
   }
 }
 let viewMode = 'angle';
@@ -471,6 +476,12 @@ function look(kind) {
 }
 $('front').onclick = () => look('front');
 $('angle').onclick = () => look('angle');
+$('hide3d').onclick = () => {
+  const hidden = $('view').classList.toggle('hidden');
+  $('hide3d').textContent = hidden ? 'Show 3D' : 'Hide';
+  $('front').classList.toggle('hidden', hidden); $('angle').classList.toggle('hidden', hidden);
+};
+if (pid) $('back').href = `/visualize/?p=${encodeURIComponent(pid)}`;  // back to this client
 function resize() { const w = view.clientWidth, h = view.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
 new ResizeObserver(resize).observe(view);
 (function loop() { controls.update(); renderer.render(scene, camera); requestAnimationFrame(loop); })();

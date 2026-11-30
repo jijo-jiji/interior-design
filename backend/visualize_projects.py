@@ -82,7 +82,7 @@ def _public(project: dict[str, Any]) -> dict[str, Any]:
     """The project with file URLs the page can load."""
     base = f"/api/visualize/projects/{project['id']}/files/"
     out = dict(project)
-    out["photo_url"] = base + project["photo"]
+    out["photo_url"] = base + project["photo"] if project.get("photo") else None
     out["mask_url"] = base + "mask.png" if project.get("has_mask") else None
     out["versions"] = [{**v, "image_url": base + v["file"]} for v in project.get("versions", [])]
     out["share_url"] = f"/visualize/view.html?t={project['share']}" if project.get("share") else None
@@ -146,26 +146,51 @@ def list_projects(request: Request, q: str = ""):
 
 
 @router.post("")
-async def create_project(request: Request, photo: UploadFile = File(...), client: str = Form(""),
+async def create_project(request: Request, photo: UploadFile | None = File(None), client: str = Form(""),
                          phone: str = Form(""), notes: str = Form("")):
+    """A new client. The room photo can come now or later (measure first, photo after)."""
     user = current_user(request)
-    if photo.content_type not in _EXT:
-        raise HTTPException(status_code=400, detail="Upload a JPG, PNG or WEBP photo.")
-    data = await photo.read()
-    if len(data) > 20 * 1024 * 1024:
-        raise HTTPException(status_code=400, detail="Photo is larger than 20 MB.")
+    data = await _read_photo(photo) if photo is not None else None
     pid = "".join(secrets.choice("abcdefghijkmnpqrstuvwxyz23456789") for _ in range(10))
     folder = os.path.join(PROJECTS_DIR, pid)
     os.makedirs(folder)
-    name = f"photo.{_EXT[photo.content_type]}"
-    with open(os.path.join(folder, name), "wb") as f:
-        f.write(data)
+    name = None
+    if data is not None:
+        name = f"photo.{_EXT[photo.content_type]}"
+        with open(os.path.join(folder, name), "wb") as f:
+            f.write(data)
     now = _now()
     project = {"id": pid, "company": user["company"], "made_by": user["email"], "client": _clean(client, 120) or "New client", "phone": _clean(phone, 40),
                "notes": (notes or "")[:2000], "photo": name, "has_mask": False, "created": now,
                "updated": now, "options": {}, "versions": [], "picked": None}
     _write(project)
     return _public(project)
+
+
+async def _read_photo(photo: UploadFile) -> bytes:
+    if photo.content_type not in _EXT:
+        raise HTTPException(status_code=400, detail="Upload a JPG, PNG or WEBP photo.")
+    data = await photo.read()
+    if len(data) > 20 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Photo is larger than 20 MB.")
+    return data
+
+
+@router.put("/{pid}/photo")
+async def add_photo(pid: str, request: Request, photo: UploadFile = File(...)):
+    """Add the room photo to a client made without one (walls measured first)."""
+    data = await _read_photo(photo)
+    with _lock:
+        p = own_project(pid, request)
+        if p.get("photo"):
+            raise HTTPException(status_code=409, detail="This client already has a photo.")
+        name = f"photo.{_EXT[photo.content_type]}"
+        with open(os.path.join(_dir(pid), name), "wb") as f:
+            f.write(data)
+        p["photo"] = name
+        p["updated"] = _now()
+        _write(p)
+    return _public(p)
 
 
 @router.get("/{pid}")
@@ -406,7 +431,7 @@ def share_view(token: str):
     p = _by_token(token)
     base = f"/api/visualize/share/{token}/files/"
     company = (load_accounts()["companies"].get(p.get("company")) or {}).get("name", "")
-    return {"client": p["client"], "company": company, "photo_url": base + p["photo"],
+    return {"client": p["client"], "company": company, "photo_url": base + p["photo"] if p.get("photo") else None,
             "versions": [{"n": v["n"], "image_url": base + v["file"],
                           **{k: v.get(k) for k in ("style", "finish", "countertop", "hardware")}}
                          for v in _shown(p)]}
@@ -415,6 +440,6 @@ def share_view(token: str):
 @share_router.get("/{token}/files/{name}")
 def share_file(token: str, name: str):
     p = _by_token(token)
-    if name != p["photo"] and name not in {v["file"] for v in _shown(p)}:
+    if (not p.get("photo") or name != p["photo"]) and name not in {v["file"] for v in _shown(p)}:
         raise HTTPException(status_code=404, detail="File not found.")
     return _file(p["id"], name)
