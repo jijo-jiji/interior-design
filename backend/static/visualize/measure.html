@@ -8,6 +8,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
   <script src="/studio/three.min.js"></script>
   <script src="/studio/OrbitControls.global.js"></script>
+  <script src="/visualize/layout.js"></script>
   <style>
     body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #FAF7F2; color: #2C2724; }
     .num { width: 100%; min-width: 0; font-size: 16px; border: 1px solid #DDD5CA; border-radius: .5rem; padding: .45rem .6rem; background: #fff; }
@@ -48,6 +49,17 @@
       <div id="view" class="h-[320px] md:h-[480px] bg-white border border-[#DDD5CA] rounded-2xl overflow-hidden"></div>
       <div id="legend" class="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-[#7A6A5C]"></div>
       <p id="warn" class="text-[12px] text-[#8A3F22] space-y-1"></p>
+      <div id="cabs" class="bg-white border border-[#DDD5CA] rounded-2xl p-4 space-y-3">
+        <div class="flex items-center gap-2">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C]">Cabinets on the walls</h2>
+          <label class="ml-auto flex items-center gap-1.5 text-[12px] font-bold"><input id="showCabs" type="checkbox" checked /> Show in 3D</label>
+        </div>
+        <p class="text-[11px] text-[#7A6A5C]">Placed for you from the measurements: the sink goes on the drain, the hob under the hood vent, and nothing goes over doors, low windows or columns.</p>
+        <div id="cabSettings" class="grid grid-cols-3 gap-2 items-end"></div>
+        <div id="cabWalls" class="space-y-2"></div>
+        <p id="cabSummary" class="text-[12px] font-bold"></p>
+        <p id="cabWarn" class="text-[12px] text-[#8A3F22] space-y-1"></p>
+      </div>
     </section>
   </main>
 
@@ -207,7 +219,7 @@ function render() {
     const del = document.createElement('button');
     del.type = 'button'; del.className = 'text-[11px] text-[#B0623F] underline';
     del.textContent = `Delete ${w.name}`;
-    del.onclick = () => { if (!confirm(`Delete ${w.name} and everything measured on it?`)) return; data.walls.splice(cur, 1); data.walls.forEach((x, i) => x.name = `Wall ${String.fromCharCode(65 + i)}`); cur = Math.max(0, cur - 1); render(); changed(); };
+    del.onclick = () => { if (!confirm(`Delete ${w.name} and everything measured on it?`)) return; (data.layout?.walls || []).splice(cur, 1); data.walls.splice(cur, 1); data.walls.forEach((x, i) => x.name = `Wall ${String.fromCharCode(65 + i)}`); cur = Math.max(0, cur - 1); render(); changed(); };
     box.appendChild(del);
   }
   draw();
@@ -299,8 +311,88 @@ function itemMesh(it, L, H) {
   m.position.set(x + wd / 2, y + ht / 2, it.type === 'hood_vent' ? 0.002 : out / 2);
   return m;
 }
+// ─── Cabinets ───
+const KIND = { cabinet: '', sink: 'sink', hob: 'hob', corner: 'corner', filler: 'filler', fridge: 'fridge', hood: 'hood' };
+const layoutOf = () => (data.layout = data.layout || { settings: {}, walls: [] });
+function renderCabPanel() {
+  const lay = layoutOf(), D = CabinetLayout.DEFAULTS, s = $('cabSettings');
+  s.innerHTML = '';
+  [['counter', 'Worktop height'], ['wall_bottom', 'Wall cabinets from floor'], ['wall_height', 'Wall cabinet height']].forEach(([k, label]) => {
+    s.appendChild(numBox(label, lay.settings[k] ?? D[k], v => { if (v === null) delete lay.settings[k]; else lay.settings[k] = v; }));
+  });
+}
+const runText = units => units.length ? units.map(u => `${u.width}${KIND[u.kind] ? ' ' + KIND[u.kind] : ''}`).join(' · ') : '—';
+function wallRow(w, i, res) {
+  const lay = layoutOf(); lay.walls[i] = lay.walls[i] || {};
+  const o = lay.walls[i];
+  const row = document.createElement('div');
+  row.className = 'border border-[#EDE6DC] rounded-xl p-2 space-y-1';
+  row.innerHTML = `<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]">
+      <b>${esc(w.name)}</b>
+      <label class="flex items-center gap-1"><input type="checkbox" data-k="base" ${o.base !== false ? 'checked' : ''}/> Base</label>
+      <label class="flex items-center gap-1"><input type="checkbox" data-k="upper" ${o.upper !== false ? 'checked' : ''}/> Upper</label>
+      <label class="flex items-center gap-1 ml-auto">Fridge <select data-k="fridge" class="border border-[#DDD5CA] rounded px-1 py-0.5">
+        ${['none', 'left', 'right'].map(v => `<option value="${v}" ${(o.fridge || 'none') === v ? 'selected' : ''}>${v === 'none' ? 'none' : v + ' end'}</option>`).join('')}</select></label>
+    </div>` +
+    (val(w.length) ? `<p class="text-[11px] text-[#7A6A5C]"><b>Base:</b> ${runText(res.base)}</p><p class="text-[11px] text-[#7A6A5C]"><b>Upper:</b> ${runText(res.upper)}</p>`
+      : '<p class="text-[11px] text-[#7A6A5C]">Measure the length first.</p>');
+  row.querySelectorAll('[data-k]').forEach(el => el.onchange = () => {
+    const k = el.dataset.k;
+    if (k === 'fridge') { if (el.value === 'none') delete o.fridge; else o.fridge = el.value; }
+    else if (el.checked) delete o[k]; else o[k] = false;
+    changed();
+  });
+  return row;
+}
+function cabinets() {
+  if (!window.CabinetLayout) return null;
+  const lay = layoutOf();
+  lay.walls.length = Math.min(lay.walls.length, data.walls.length);
+  const plan = CabinetLayout.plan(data, lay);
+  // Saved with the measurements so a quote or the design side can use it later.
+  lay.result = { walls: plan.walls.map(w => ({ name: w.name, base: w.base, upper: w.upper })), summary: plan.summary };
+  const box = $('cabWalls'); box.innerHTML = '';
+  data.walls.forEach((w, i) => box.appendChild(wallRow(w, i, plan.walls[i])));
+  const s = plan.summary;
+  $('cabSummary').textContent = s.base + s.upper
+    ? `${s.base} base and ${s.upper} wall cabinets · worktop ${(s.worktop_mm / 1000).toFixed(2)} m` + (s.filler ? ` · ${s.filler} filler panel${s.filler > 1 ? 's' : ''}` : '')
+    : '';
+  $('cabWarn').innerHTML = plan.warnings.map(t => `<span class="block">⚠ ${esc(t)}</span>`).join('');
+  return plan;
+}
+const CAB = '#C8A27A', TOP = '#E7E3DC', PLINTH = '#6F5B49';
+function block(w, h, d, color, x, y, z) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(Math.max(w, 0.002), Math.max(h, 0.002), Math.max(d, 0.002)), mat(color));
+  m.position.set(x, y, z); return m;
+}
+function cabinetMeshes(res) {
+  const out = [];
+  if (!res) return out;
+  res.base.forEach(u => {
+    const w = M(u.width), d = M(u.depth), H = M(u.height), cx = M(u.x) + w / 2, seam = u.kind === 'filler' ? 0 : 0.003;
+    if (u.kind === 'fridge') { out.push(block(w - 0.02, H, d - 0.05, '#C9CED4', cx, H / 2, d / 2)); return; }
+    out.push(block(w - seam, 0.1, d - 0.06, PLINTH, cx, 0.05, (d - 0.06) / 2));                   // kick plate
+    out.push(block(w - seam, H - 0.13, d - 0.02, CAB, cx, 0.1 + (H - 0.13) / 2, (d - 0.02) / 2));  // cabinet
+    out.push(block(w, 0.03, d + 0.02, TOP, cx, H - 0.015, (d + 0.02) / 2));                        // worktop
+    if (u.kind === 'sink') out.push(block(Math.min(0.75, w - 0.15), 0.006, 0.42, '#9AA3AB', cx, H + 0.003, d / 2));
+    if (u.kind === 'hob') out.push(block(Math.min(0.75, w - 0.1), 0.008, 0.5, '#222222', cx, H + 0.004, d / 2));
+  });
+  res.upper.forEach(u => {
+    const w = M(u.width), d = M(u.depth), y = M(u.bottom), h = M(u.height), cx = M(u.x) + w / 2;
+    if (u.kind === 'hood') {
+      out.push(block(w * 0.9, 0.08, d, '#8E959C', cx, y + 0.04, d / 2));
+      out.push(block(0.3, h - 0.08, 0.25, '#8E959C', cx, y + 0.08 + (h - 0.08) / 2, 0.125));
+      return;
+    }
+    out.push(block(w - (u.kind === 'filler' ? 0 : 0.003), h, d, CAB, cx, y + h / 2, d / 2));
+  });
+  return out;
+}
+$('showCabs').onchange = () => draw();
+
 function draw() {
   checks();
+  const plan = cabinets();
   scene.remove(group); group = new THREE.Group(); scene.add(group);
   let px = 0, pz = 0;
   data.walls.forEach((w, i) => {
@@ -310,6 +402,7 @@ function draw() {
     wg.add(wallMesh(w));
     w.windows.forEach(win => val(win.width) && val(win.height) && wg.add(windowGlass(win)));
     w.items.forEach(it => { const m = itemMesh(it, L, H); if (m) wg.add(m); });
+    if (plan && $('showCabs').checked) cabinetMeshes(plan.walls[i]).forEach(m => wg.add(m));
     // Wall-local x runs along the wall, z points into the room.
     wg.rotation.y = -Math.atan2(dz, dx);
     wg.position.set(px, 0, pz);
@@ -372,6 +465,7 @@ $('legend').innerHTML = Object.values(TYPES).map(t => `<span><span class="inline
     project = p;
     $('client').textContent = `Site measure · ${p.client}`;
     data = p.measure && p.measure.walls?.length ? p.measure : { walls: [blankWall(0)] };
+    renderCabPanel();
     render();
     $('saveState').textContent = p.measure ? 'Saved' : '';
   } catch (err) { showError(err.message); }

@@ -240,7 +240,61 @@ def clean_measure(body: dict[str, Any]) -> dict[str, Any]:
                         for win in windows],
             "items": clean_items,
         })
-    return {"walls": out, "note": str(body.get("note") or "")[:2000], "updated": _now()}
+    measure = {"walls": out, "note": str(body.get("note") or "")[:2000], "updated": _now()}
+    if body.get("layout") is not None:
+        measure["layout"] = clean_layout(body["layout"], len(out))
+    return measure
+
+
+LAYOUT_SETTINGS = ("counter", "base_depth", "wall_bottom", "wall_height", "wall_depth", "max_width",
+                   "sink_width", "hob_width", "fridge_width", "corner_width")
+CABINET_KINDS = {"cabinet", "sink", "hob", "corner", "filler", "fridge", "hood"}
+_UNIT_NUM = ("x", "width", "bottom", "height", "depth")
+
+
+def clean_layout(lay: Any, n_walls: int) -> dict[str, Any]:
+    """The cabinets placed on the walls (layout.js): the salesperson's options
+    and the placed cabinets, so a quote can use them later."""
+    if not isinstance(lay, dict):
+        raise HTTPException(status_code=400, detail="Cabinet layout must be an object.")
+    settings = lay.get("settings") or {}
+    walls = lay.get("walls") or []
+    if not isinstance(settings, dict) or not isinstance(walls, list):
+        raise HTTPException(status_code=400, detail="Cabinet layout is not readable.")
+    out: dict[str, Any] = {
+        "settings": {k: _mm(settings[k], f"cabinet {k}") for k in LAYOUT_SETTINGS if settings.get(k) not in (None, "")},
+        "walls": [],
+    }
+    for w in walls[:n_walls]:
+        w = w if isinstance(w, dict) else {}
+        o: dict[str, Any] = {}
+        for k in ("base", "upper"):
+            if w.get(k) is False:
+                o[k] = False
+        if w.get("fridge") in ("left", "right"):
+            o["fridge"] = w["fridge"]
+        out["walls"].append(o)
+    result = lay.get("result")
+    if isinstance(result, dict) and isinstance(result.get("walls"), list):
+        rw = []
+        for w in result["walls"][:n_walls]:
+            w = w if isinstance(w, dict) else {}
+            rows = {}
+            for row in ("base", "upper"):
+                units = w.get(row) or []
+                if not isinstance(units, list) or len(units) > 60:
+                    raise HTTPException(status_code=400, detail="Too many cabinets on one wall.")
+                rows[row] = []
+                for u in units:
+                    u = u if isinstance(u, dict) else {}
+                    if u.get("kind") not in CABINET_KINDS:
+                        raise HTTPException(status_code=400, detail="Unknown cabinet kind.")
+                    rows[row].append({"kind": u["kind"], **{k: _mm(u.get(k), f"cabinet {k}") for k in _UNIT_NUM}})
+            rw.append({"name": _clean(str(w.get("name") or ""), 40), **rows})
+        summary = result.get("summary") if isinstance(result.get("summary"), dict) else {}
+        out["result"] = {"walls": rw, "summary": {k: v for k, v in summary.items()
+                                                  if isinstance(k, str) and len(k) < 20 and isinstance(v, (int, float))}}
+    return out
 
 
 @router.put("/{pid}/measure")
