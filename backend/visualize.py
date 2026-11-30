@@ -38,7 +38,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, Response, Upl
 from PIL import Image, ImageFilter, ImageOps, UnidentifiedImageError
 
 try:
-    from backend.visualize_auth import check_quota, count_picture, current_user, router as auth_router
+    from backend.visualize_auth import check_quota, count_picture, current_user, engine_for, router as auth_router
     from backend.visualize_projects import own_project, router as projects_router, save_version, share_router
 except ImportError:  # run from inside backend/
     from visualize_auth import check_quota, count_picture, current_user, engine_for, router as auth_router
