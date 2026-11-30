@@ -9,6 +9,7 @@
   <script src="/studio/three.min.js"></script>
   <script src="/studio/OrbitControls.global.js"></script>
   <script src="/visualize/layout.js"></script>
+  <script src="/visualize/kitchen_parts.js"></script>
   <style>
     body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #FAF7F2; color: #2C2724; }
     .num { width: 100%; min-width: 0; font-size: 16px; border: 1px solid #DDD5CA; border-radius: .5rem; padding: .45rem .6rem; background: #fff; }
@@ -56,6 +57,7 @@
         </div>
         <p class="text-[11px] text-[#7A6A5C]">Placed for you from the measurements: the sink goes on the drain, the hob under the hood vent, and nothing goes over doors, low windows or columns.</p>
         <div id="cabSettings" class="grid grid-cols-3 gap-2 items-end"></div>
+        <div id="cabLook" class="grid grid-cols-2 gap-2"></div>
         <div id="cabWalls" class="space-y-2"></div>
         <p id="cabSummary" class="text-[12px] font-bold"></p>
         <p id="cabWarn" class="text-[12px] text-[#8A3F22] space-y-1"></p>
@@ -247,15 +249,18 @@ function checks() {
 const view = $('view');
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
 view.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color('#F4EFE8');
+scene.environment = KitchenParts.studioEnvironment(THREE, renderer);
 const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 200);
 const controls = new THREE.OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
-scene.add(new THREE.HemisphereLight('#ffffff', '#b8ad9f', 2.2));
-const sun = new THREE.DirectionalLight('#ffffff', 1.4); sun.position.set(3, 6, 5); scene.add(sun);
-const fill = new THREE.DirectionalLight('#ffffff', 0.8); camera.add(fill); scene.add(camera);  // light follows the view
+scene.add(new THREE.HemisphereLight('#ffffff', '#b8ad9f', 1.3));
+const sun = new THREE.DirectionalLight('#ffffff', 1.6); sun.position.set(3, 6, 5); scene.add(sun);
+const fill = new THREE.DirectionalLight('#ffffff', 0.6); camera.add(fill); scene.add(camera);  // light follows the view
 let group = new THREE.Group(); scene.add(group);
 let fitBox = null;
 
@@ -360,40 +365,52 @@ function cabinets() {
   $('cabWarn').innerHTML = plan.warnings.map(t => `<span class="block">⚠ ${esc(t)}</span>`).join('');
   return plan;
 }
-const CAB = '#C8A27A', TOP = '#E7E3DC', PLINTH = '#6F5B49';
-function block(w, h, d, color, x, y, z) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(Math.max(w, 0.002), Math.max(h, 0.002), Math.max(d, 0.002)), mat(color));
-  m.position.set(x, y, z); return m;
+// The look of the cabinets: the client's last AI picture, unless changed here.
+const LOOK_OPTS = {
+  style: ['Doors', { flat_modern: 'Flat modern', shaker: 'Shaker', fluted: 'Fluted', glass_display: 'Glass uppers' }],
+  finish: ['Colour', { white_matte: 'Pure white', sage_green: 'Sage green', navy: 'Navy blue', light_oak: 'Light oak', walnut: 'Walnut', charcoal: 'Charcoal' }],
+  countertop: ['Worktop', { white_quartz: 'White quartz', black_granite: 'Black granite', oak_butcher: 'Oak block', concrete: 'Concrete' }],
+  hardware: ['Handles', { stainless: 'Stainless', matte_black: 'Matte black', brushed_brass: 'Brushed brass', none: 'Handleless' }],
+};
+function currentLook() {
+  const from = Object.assign({}, KitchenParts.DEFAULT_LOOK, project?.options || {}, layoutOf().look || {});
+  return Object.fromEntries(Object.keys(LOOK_OPTS).map(k => [k, LOOK_OPTS[k][1][from[k]] ? from[k] : KitchenParts.DEFAULT_LOOK[k]]));
 }
-function cabinetMeshes(res) {
-  const out = [];
-  if (!res) return out;
-  res.base.forEach(u => {
-    const w = M(u.width), d = M(u.depth), H = M(u.height), cx = M(u.x) + w / 2, seam = u.kind === 'filler' ? 0 : 0.003;
-    if (u.kind === 'fridge') { out.push(block(w - 0.02, H, d - 0.05, '#C9CED4', cx, H / 2, d / 2)); return; }
-    out.push(block(w - seam, 0.1, d - 0.06, PLINTH, cx, 0.05, (d - 0.06) / 2));                   // kick plate
-    out.push(block(w - seam, H - 0.13, d - 0.02, CAB, cx, 0.1 + (H - 0.13) / 2, (d - 0.02) / 2));  // cabinet
-    out.push(block(w, 0.03, d + 0.02, TOP, cx, H - 0.015, (d + 0.02) / 2));                        // worktop
-    if (u.kind === 'sink') out.push(block(Math.min(0.75, w - 0.15), 0.006, 0.42, '#9AA3AB', cx, H + 0.003, d / 2));
-    if (u.kind === 'hob') out.push(block(Math.min(0.75, w - 0.1), 0.008, 0.5, '#222222', cx, H + 0.004, d / 2));
+function renderLook() {
+  const look = currentLook(), box = $('cabLook');
+  box.innerHTML = '';
+  Object.entries(LOOK_OPTS).forEach(([k, [label, opts]]) => {
+    const l = document.createElement('label');
+    l.className = 'block text-[11px] font-bold text-[#7A6A5C]';
+    l.innerHTML = `<span>${label}</span><select class="num mt-1">${Object.entries(opts).map(([v, t]) => `<option value="${v}" ${look[k] === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+    l.querySelector('select').onchange = e => { const lay = layoutOf(); lay.look = Object.assign(currentLook(), { [k]: e.target.value }); changed(); };
+    box.appendChild(l);
   });
-  res.upper.forEach(u => {
-    const w = M(u.width), d = M(u.depth), y = M(u.bottom), h = M(u.height), cx = M(u.x) + w / 2;
-    if (u.kind === 'hood') {
-      out.push(block(w * 0.9, 0.08, d, '#8E959C', cx, y + 0.04, d / 2));
-      out.push(block(0.3, h - 0.08, 0.25, '#8E959C', cx, y + 0.08 + (h - 0.08) / 2, 0.125));
-      return;
-    }
-    out.push(block(w - (u.kind === 'filler' ? 0 : 0.003), h, d, CAB, cx, y + h / 2, d / 2));
+}
+let partsKey = '', partsKit = null;
+function parts() {
+  const look = currentLook(), key = JSON.stringify(look);
+  if (key !== partsKey) { partsKit = KitchenParts.create(THREE, look); partsKey = key; }
+  return partsKit;
+}
+function cabinetGroup(res, counter, ceiling) {
+  const g = new THREE.Group();
+  if (res) parts().wall(g, res, counter, ceiling);
+  return g;
+}
+function disposeGroup(g) {
+  g.traverse(o => {
+    if (o.geometry) o.geometry.dispose();
+    const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+    ms.forEach(m => { if (!m.userData.keep) m.dispose(); });
   });
-  return out;
 }
 $('showCabs').onchange = () => draw();
 
 function draw() {
   checks();
   const plan = cabinets();
-  scene.remove(group); group = new THREE.Group(); scene.add(group);
+  scene.remove(group); disposeGroup(group); group = new THREE.Group(); scene.add(group);
   let px = 0, pz = 0;
   data.walls.forEach((w, i) => {
     const [dx, dz] = DIRS[i % 4];
@@ -402,7 +419,7 @@ function draw() {
     wg.add(wallMesh(w));
     w.windows.forEach(win => val(win.width) && val(win.height) && wg.add(windowGlass(win)));
     w.items.forEach(it => { const m = itemMesh(it, L, H); if (m) wg.add(m); });
-    if (plan && $('showCabs').checked) cabinetMeshes(plan.walls[i]).forEach(m => wg.add(m));
+    if (plan && $('showCabs').checked) wg.add(cabinetGroup(plan.walls[i], plan.settings.counter, val(w.height) || 2700));
     // Wall-local x runs along the wall, z points into the room.
     wg.rotation.y = -Math.atan2(dz, dx);
     wg.position.set(px, 0, pz);
@@ -410,6 +427,8 @@ function draw() {
       const edge = new THREE.Mesh(new THREE.BoxGeometry(L, 0.02, 0.02), mat('#2C2724'));
       edge.position.set(L / 2, 0.01, 0.01); wg.add(edge);
     }
+    wg.userData.wall = i;
+    wg.visible = viewMode !== 'front' || i === cur;  // front view: just the wall being faced
     group.add(wg);
     px += dx * L; pz += dz * L;
   });
@@ -422,7 +441,10 @@ function draw() {
     if (firstFit) look('angle');
   }
 }
+let viewMode = 'angle';
 function look(kind) {
+  viewMode = kind;
+  group.children.forEach(c => { if (c.userData.wall !== undefined) c.visible = kind !== 'front' || c.userData.wall === cur; });
   if (!fitBox) return;
   const w = data.walls[cur], i = cur;
   const size = fitBox.getSize(new THREE.Vector3()), c = fitBox.getCenter(new THREE.Vector3());
@@ -466,6 +488,7 @@ $('legend').innerHTML = Object.values(TYPES).map(t => `<span><span class="inline
     $('client').textContent = `Site measure · ${p.client}`;
     data = p.measure && p.measure.walls?.length ? p.measure : { walls: [blankWall(0)] };
     renderCabPanel();
+    renderLook();
     render();
     $('saveState').textContent = p.measure ? 'Saved' : '';
   } catch (err) { showError(err.message); }

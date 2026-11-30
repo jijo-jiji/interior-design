@@ -274,6 +274,11 @@ def clean_layout(lay: Any, n_walls: int) -> dict[str, Any]:
         if w.get("fridge") in ("left", "right"):
             o["fridge"] = w["fridge"]
         out["walls"].append(o)
+    look = lay.get("look")
+    if isinstance(look, dict):
+        from visualize import COUNTERTOPS, FINISHES, HARDWARE, STYLES  # the visualizer's own choices
+        allowed = {"style": STYLES, "finish": FINISHES, "countertop": COUNTERTOPS, "hardware": HARDWARE}
+        out["look"] = {k: look[k] for k in allowed if look.get(k) in allowed[k]}
     result = lay.get("result")
     if isinstance(result, dict) and isinstance(result.get("walls"), list):
         rw = []

@@ -147,7 +147,11 @@
         const heat = items.find(r => r.it.type === 'hood_vent') || items.find(r => r.it.type === 'gas');
         if (heat) {
           const p = placeFixed(centre(heat.it), S.hob_width, pieces, 150);
-          if (p) { hob = unit('hob', p[0], p[1]); fixed.push(hob); blocked.push([p[0], p[0] + p[1]]); pieces = freePieces(start, end, blocked); }
+          if (p) {
+            hob = unit('hob', p[0], p[1]); fixed.push(hob); blocked.push([p[0], p[0] + p[1]]); pieces = freePieces(start, end, blocked);
+            const off = Math.abs(p[0] + p[1] / 2 - centre(heat.it));
+            if (heat.it.type === 'hood_vent' && off > 150) warnings.push(`${name}: the hob had to sit ${round(off)} mm off the hood vent to fit, so the hood duct needs a bend.`);
+          }
           else warnings.push(`${name}: no room for the hob cabinet at the ${NAMES[heat.it.type].toLowerCase()} (${at(centre(heat.it))}).`);
         }
         pieces.forEach(([a, b]) => fixed.push(...fill(a, b, S.max_width, unit)));
