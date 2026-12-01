@@ -727,6 +727,7 @@ async def visualize(
     recipe: str = Form(DEFAULT_RECIPE),
     seed: int | None = Form(None),
     project_id: str = Form(""),
+    background: bool = Form(False),
 ):
     if local_model not in COMFYUI_WORKFLOWS:
         raise HTTPException(status_code=400, detail="local_model must be flux_kontext or qwen_edit.")
@@ -753,22 +754,71 @@ async def visualize(
     check_quota(company)
     prompt = build_prompt(style, finish, countertop, hardware, notes, mode, RECIPES[recipe]["wording"])
     filename = os.path.basename(photo.filename or "room.png")
-    if provider == "comfyui":
-        result = await _comfyui_edit(data, filename, photo.content_type, prompt, quality, local_model,
-                                     mask_bytes or None, recipe, seed)
-    elif provider == "gemini":
-        result = await _gemini_edit(data, prompt, quality, mask_bytes or None)
-    else:
-        result = await _openai_edit(data, filename, photo.content_type, prompt, quality)
-    out = {"prompt": prompt, "provider": provider, "recipe": recipe, "seed": seed, **result}
-    if project_id and result.get("mode") != "demo":
-        meta = {"style": style, "finish": finish, "countertop": countertop, "hardware": hardware, "notes": notes,
-                "mode": mode, "quality": quality, "provider": provider, "local_model": local_model,
-                "recipe": recipe, "seed": seed, "prompt": prompt}
-        out["version"] = save_version(project_id, result, meta, mask_bytes or None)
-    if result.get("mode") != "demo":
-        count_picture(company)
-    return out
+    content_type = photo.content_type
+
+    async def render() -> dict[str, Any]:
+        if provider == "comfyui":
+            result = await _comfyui_edit(data, filename, content_type, prompt, quality, local_model,
+                                         mask_bytes or None, recipe, seed)
+        elif provider == "gemini":
+            result = await _gemini_edit(data, prompt, quality, mask_bytes or None)
+        else:
+            result = await _openai_edit(data, filename, content_type, prompt, quality)
+        out = {"prompt": prompt, "provider": provider, "recipe": recipe, "seed": seed, **result}
+        if project_id and result.get("mode") != "demo":
+            meta = {"style": style, "finish": finish, "countertop": countertop, "hardware": hardware, "notes": notes,
+                    "mode": mode, "quality": quality, "provider": provider, "local_model": local_model,
+                    "recipe": recipe, "seed": seed, "prompt": prompt}
+            out["version"] = save_version(project_id, result, meta, mask_bytes or None)
+        if result.get("mode") != "demo":
+            count_picture(company)
+        return out
+
+    if background:
+        return {"job": _start_job(render(), company)}
+    return await render()
+
+
+# ─── Background pictures ─────────────────────────────────────────────────────
+# A picture can take minutes. Behind a tunnel or proxy that cuts requests off
+# (Cloudflare: about 100 s), the page starts it as a job and asks for the result
+# every few seconds instead of waiting on one long request.
+JOB_KEEP_SECONDS = 3600
+_jobs: dict[str, dict[str, Any]] = {}
+
+
+def _start_job(work, company: str) -> str:
+    now = time.time()
+    for jid in [j for j, v in _jobs.items() if now - v["created"] > JOB_KEEP_SECONDS]:
+        _jobs.pop(jid, None)
+    jid = uuid.uuid4().hex
+    job: dict[str, Any] = {"status": "running", "created": now, "company": company}
+    _jobs[jid] = job
+
+    async def run():
+        try:
+            job["result"] = await work
+            job["status"] = "done"
+        except HTTPException as e:
+            job.update(status="error", code=e.status_code, detail=e.detail)
+        except Exception as e:  # noqa: BLE001 - reported to the page, logged here
+            print(f"[visualize job {jid}] failed: {e!r}")
+            job.update(status="error", code=500, detail="The picture could not be made. Try again.")
+    job["task"] = asyncio.create_task(run())
+    return jid
+
+
+@router.get("/jobs/{jid}")
+def job_status(jid: str, request: Request):
+    """Where a background picture is: running, done (with the picture) or error."""
+    job = _jobs.get(jid)
+    if not job or job["company"] != current_user(request)["company"]:
+        raise HTTPException(status_code=404, detail="This picture job is not known (the server may have restarted).")
+    if job["status"] == "running":
+        return {"status": "running", "seconds": round(time.time() - job["created"])}
+    if job["status"] == "error":
+        return {"status": "error", "code": job["code"], "detail": job["detail"]}
+    return {"status": "done", "result": job["result"]}
 
 
 @router.post("/auto-mask")

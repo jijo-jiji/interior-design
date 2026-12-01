@@ -425,6 +425,33 @@ function addVersion(v) {
   markPicked();
 }
 
+// A reply that isn't the app's own data (a proxy's error page) becomes a plain message.
+async function readJson(res) {
+  const text = await res.text();
+  try { return JSON.parse(text); }
+  catch { return { detail: res.status === 524 || res.status === 504 ? I18N.t('The connection timed out. Try again.') : I18N.t('The server could not be reached. Check the connection and try again.') }; }
+}
+// Start the picture as a job, then ask for it every few seconds: a tunnel or
+// proxy may cut off a single request that waits minutes for the picture.
+async function makePicture(fd) {
+  const res = await fetch('/api/visualize', { method: 'POST', body: fd });
+  const start = await readJson(res);
+  if (!res.ok) throw new Error(start.detail || I18N.t('Generation failed.'));
+  if (!start.job) return start;
+  let misses = 0;
+  for (;;) {
+    await new Promise(r => setTimeout(r, 3000));
+    let r, d;
+    try { r = await fetch(`/api/visualize/jobs/${start.job}`); d = await readJson(r); }
+    catch { if (++misses > 20) throw new Error(I18N.t('The server could not be reached. Check the connection and try again.')); continue; }
+    if (r.status === 404) throw new Error(d.detail || I18N.t('Generation failed.'));
+    if (!r.ok) { if (++misses > 20) throw new Error(d.detail || I18N.t('Generation failed.')); continue; }
+    misses = 0;
+    if (d.status === 'done') return d.result;
+    if (d.status === 'error') throw new Error(d.detail || I18N.t('Generation failed.'));
+  }
+}
+
 let busy = false;
 async function generate(count = 1, quality = null) {
   if (!file || busy) return;
@@ -454,9 +481,8 @@ async function generate(count = 1, quality = null) {
       fd.append('local_model', $('localModel').value);
       if (mask) fd.append('mask', mask, 'mask.png');
       if (project) fd.append('project_id', project.id);
-      const res = await fetch('/api/visualize', { method: 'POST', body: fd });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || 'Generation failed.');
+      fd.append('background', 'true');  // the picture is made as a job; we ask for it below
+      const data = await makePicture(fd);
       if (data.version) { project.versions.push(data.version); setProject(project); ensureLink().catch(() => {}); }
       addVersion(data);
       if (k === 1) showVersion(data);
@@ -551,7 +577,7 @@ function setProject(p) {
 }
 async function api(url, opts) {
   const res = await fetch(url, opts);
-  const data = await res.json();
+  const data = await readJson(res);
   if (!res.ok) throw new Error(data.detail || 'Server error.');
   return data;
 }

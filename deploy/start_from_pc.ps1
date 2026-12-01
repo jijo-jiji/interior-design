@@ -14,7 +14,9 @@ param(
   [string]$Data = "$env:USERPROFILE\StaticTraceData",
   [string]$Cloudflared = "$env:USERPROFILE\cloudflared\cloudflared.exe",
   [string]$ComfyUI = "$env:USERPROFILE\ComfyUI\ComfyUI_windows_portable",
-  [switch]$AllowPaidEngines
+  [switch]$AllowPaidEngines,
+  # Restart only the app (after an update), keeping the tunnel and its address.
+  [switch]$AppOnly
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
@@ -22,6 +24,12 @@ $logs = Join-Path $Data 'logs'
 New-Item -ItemType Directory -Force $logs, (Join-Path $Data 'visualizer') | Out-Null
 $pids = Join-Path $Data 'running.json'
 $running = @{}
+if ($AppOnly) {
+  if (-not (Test-Path $pids)) { throw 'Nothing is running yet: start without -AppOnly.' }
+  $old = Get-Content $pids -Raw | ConvertFrom-Json
+  foreach ($p in $old.PSObject.Properties) { $running[$p.Name] = $p.Value }
+  if ($running.app) { Stop-Process -Id $running.app -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 1 }
+}
 
 function Test-Up($url) { try { Invoke-WebRequest $url -UseBasicParsing -TimeoutSec 2 | Out-Null; $true } catch { $false } }
 
@@ -34,7 +42,9 @@ if (-not (Test-Path (Join-Path $Data 'accounts.json'))) {
 }
 
 # 1. ComfyUI (free pictures on the graphics card)
-if (Test-Up 'http://127.0.0.1:8188/system_stats') {
+if ($AppOnly) {
+  # keep ComfyUI as it is
+} elseif (Test-Up 'http://127.0.0.1:8188/system_stats') {
   Write-Host 'ComfyUI is already running.'
 } elseif (Test-Path (Join-Path $ComfyUI 'python_embeded\python.exe')) {
   Write-Host 'Starting ComfyUI (takes about a minute)...'
@@ -62,6 +72,12 @@ $running.app = $a.Id
 foreach ($i in 1..60) { if (Test-Up "http://127.0.0.1:$Port/health") { break }; Start-Sleep -Milliseconds 500 }
 if (-not (Test-Up "http://127.0.0.1:$Port/health")) { $running | ConvertTo-Json | Set-Content $pids; throw "The app did not start. See $logs\app.err.log" }
 Write-Host "App running on http://127.0.0.1:$Port"
+if ($AppOnly) {
+  $running | ConvertTo-Json | Set-Content $pids
+  $url = Get-Content (Join-Path $Data 'public_url.txt') -ErrorAction SilentlyContinue
+  Write-Host "App restarted. Same address: $url/visualize/"
+  exit 0
+}
 
 # 3. The public address
 $tlog = Join-Path $logs 'tunnel.log'
