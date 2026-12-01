@@ -46,6 +46,75 @@ void main() {
     });
   });
 
+  group('how far it may slide (moveRange)', () {
+    // a | b | c . . . . . . . . . . . . (wall end at 1800)
+    final choices = CabinetChoices(catalog: catalog, cabinets: [
+      unit('a', 'base_600', -1800, 600),
+      unit('b', 'base_400', -1200, 400, kind: 'base'),
+      unit('c', 'base_drawer_600', -800, 600, kind: 'drawer'),
+      unit('w', 'wall_600', -1800, 600, height: 700, depth: 320, mount: 1400),
+    ], wall: wall, obstacles: const [
+      // A window from 1200 to 2400 from the left (-600 to 600 from the
+      // centre), above the counter: it blocks wall units, not base units.
+      {'type': 'window', 'distance_from_left_mm': 1200.0, 'distance_from_floor_mm': 1000.0, 'width_mm': 1200.0, 'height_mm': 1100.0},
+    ]);
+
+    test('stops at its neighbours', () {
+      final b = choices.moveRange('b')!;
+      expect(b.minMm, -1000);
+      expect(b.maxMm, -1000);
+      expect(b.leftBy, choices.nameOf(choices.find('a')!));
+      expect(b.rightBy, choices.nameOf(choices.find('c')!));
+      expect(b.canMove(-1000, -1), isFalse);
+      expect(b.canMove(-1000, 1), isFalse);
+    });
+
+    test('a base unit slides under the window up to the wall end', () {
+      final c = choices.moveRange('c')!;
+      expect(c.minMm, -500);
+      expect(c.maxMm, 1500);
+      expect(c.rightBy, 'the wall');
+      expect(c.clamp(1700), 1500);
+      expect(c.clamp(-900), -500);
+      expect(c.canMove(-500, 1), isTrue);
+    });
+
+    test('a wall unit stops at the window, with the clearance', () {
+      final w = choices.moveRange('w')!;
+      expect(w.rightBy, 'the window');
+      expect(w.maxMm, -650 - 300);
+    });
+
+    test('a neighbour overlapping it by a hair pins it rather than freeing it', () {
+      // a ends where b starts; b ends at -800 and c starts at -800.25.
+      final squeezed = CabinetChoices(catalog: catalog, cabinets: [
+        unit('a', 'base_600', -1800, 600),
+        unit('b', 'base_400', -1200, 400, kind: 'base'),
+        unit('c', 'base_drawer_600', -800.25, 600, kind: 'drawer'),
+      ], wall: wall);
+      final b = squeezed.moveRange('b')!;
+      expect(b.minMm, -1000);
+      expect(b.maxMm, -1000);
+      expect(b.canMove(-1000, 1), isFalse);
+      expect(b.clamp(-700), -1000);
+    });
+
+    test('under 2 mm of room counts as none', () {
+      final tight = CabinetChoices(catalog: catalog, cabinets: [
+        unit('b', 'base_400', -1200, 400, kind: 'base'),
+        unit('c', 'base_drawer_600', -799, 600, kind: 'drawer'),
+      ], wall: wall);
+      expect(tight.moveRange('b')!.canMove(-1000, 1), isFalse);
+    });
+
+    test('a side-wall unit has none', () {
+      final l = CabinetChoices(catalog: catalog, cabinets: [
+        unit('s', 'base_600', 600, 600, run: 'return'),
+      ], wall: const {'width_mm': 3600.0, 'height_mm': 2700.0, 'shape': 'lShape', 'return_mm': 2400.0});
+      expect(l.moveRange('s'), isNull);
+    });
+  });
+
   group('its other sizes', () {
     test('are the catalogue widths of the same unit, the current one marked', () {
       final choices = CabinetChoices(

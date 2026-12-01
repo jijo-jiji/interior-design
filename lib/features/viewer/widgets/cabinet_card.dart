@@ -28,6 +28,7 @@ class CabinetCard extends StatelessWidget {
     required this.movable,
     required this.onPick,
     required this.onMove,
+    this.canMove,
     required this.onRemove,
     required this.onClose,
   });
@@ -53,6 +54,9 @@ class CabinetCard extends StatelessWidget {
 
   /// -1 or +1: one step left or right.
   final ValueChanged<int> onMove;
+
+  /// Whether a step that way is possible; the arrow is greyed out if not.
+  final bool Function(int direction)? canMove;
   final VoidCallback onRemove;
   final VoidCallback onClose;
 
@@ -134,6 +138,8 @@ class CabinetCard extends StatelessWidget {
                   NudgeButtons(
                     vertical: false,
                     onNudge: (dx, _) => onMove(dx),
+                    canNudge:
+                        canMove == null ? null : (dx, _) => canMove!(dx),
                   ),
                 OutlinedButton.icon(
                   onPressed: onRemove,

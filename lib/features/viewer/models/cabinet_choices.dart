@@ -356,6 +356,57 @@ class CabinetChoices {
     return null;
   }
 
+  /// How far [c] can slide along its wall without meeting a neighbour, a
+  /// door or window (with the catalogue's clearance) or the wall's end:
+  /// the lowest and highest its centre may go. Null for a side-wall unit
+  /// (those don't slide yet). A neighbour it already overlaps doesn't
+  /// hold it, so an old design that overlaps can still be pulled apart.
+  MoveRange? moveRange(String id) {
+    final c = find(id);
+    if (c == null || c['run'] == 'return') return null;
+    final bands = _bandsOf(c);
+    final (start, end) = _span(c);
+    final (lo, hi) = _bounds(c);
+    var left = lo, right = hi;
+    String? leftBy, rightBy;
+    for (final o in cabinets) {
+      if (o['id'] == c['id'] || o['run'] == 'return') continue;
+      if (_bandsOf(o).intersection(bands).isEmpty) continue;
+      final (s, e) = _span(o);
+      if (e <= start + _slackMm && e > left) {
+        left = e;
+        leftBy = nameOf(o);
+      }
+      if (s >= end - _slackMm && s < right) {
+        right = s;
+        rightBy = nameOf(o);
+      }
+    }
+    for (final (s, e, what) in _openingBlockers(bands)) {
+      if (e <= start + _slackMm && e > left) {
+        left = e;
+        leftBy = what;
+      }
+      if (s >= end - _slackMm && s < right) {
+        right = s;
+        rightBy = what;
+      }
+    }
+    final half = (end - start) / 2;
+    var minMm = left + half, maxMm = right - half;
+    if (maxMm < minMm) {
+      // Squeezed by a neighbour overlapping it a hair (rounding): it stays
+      // where it is, rather than being free to go anywhere.
+      minMm = maxMm = (start + end) / 2;
+    }
+    return MoveRange(
+      minMm: minMm,
+      maxMm: maxMm,
+      leftBy: leftBy ?? 'the wall',
+      rightBy: rightBy ?? 'the wall',
+    );
+  }
+
   /// The width of the free space [c] stands in, wall to neighbour.
   double _roomAround(Map<String, dynamic> c, Set<_Band> bands) {
     final (start, end) = _span(c);
@@ -393,27 +444,37 @@ class CabinetChoices {
       out.add(_span(o));
     }
     if (!isReturn) {
-      final rules = catalog.layout.rules;
-      for (final o in _obstacles) {
-        if (o is! Map) continue;
-        final from = _num(o['distance_from_left_mm']) - _wallMm / 2;
-        final width = _num(o['width_mm']);
-        final bottom = _num(o['distance_from_floor_mm']);
-        final top = bottom + _num(o['height_mm']);
-        final isDoor = o['type'] == 'door';
-        final clear = _num(
-            rules[isDoor ? 'door_clearance_mm' : 'window_clearance_mm'], 50);
-        final layout = catalog.layout;
-        final blocked = <_Band>{
-          if (isDoor || bottom < layout.counterHeightMm) _Band.floor,
-          if (isDoor ||
-              (top > layout.wallMountMm &&
-                  bottom < layout.wallMountMm + layout.wallHeightMm))
-            _Band.wall,
-        };
-        if (blocked.intersection(bands).isEmpty) continue;
-        out.add((from - clear, from + width + clear));
+      for (final (s, e, _) in _openingBlockers(bands)) {
+        out.add((s, e));
       }
+    }
+    return out;
+  }
+
+  /// The main wall's doors and windows that take [bands], with the
+  /// catalogue's clearance, and what each is ("the door").
+  List<(double, double, String)> _openingBlockers(Set<_Band> bands) {
+    final rules = catalog.layout.rules;
+    final layout = catalog.layout;
+    final out = <(double, double, String)>[];
+    for (final o in _obstacles) {
+      if (o is! Map) continue;
+      final from = _num(o['distance_from_left_mm']) - _wallMm / 2;
+      final width = _num(o['width_mm']);
+      final bottom = _num(o['distance_from_floor_mm']);
+      final top = bottom + _num(o['height_mm']);
+      final isDoor = o['type'] == 'door';
+      final clear = _num(
+          rules[isDoor ? 'door_clearance_mm' : 'window_clearance_mm'], 50);
+      final blocked = <_Band>{
+        if (isDoor || bottom < layout.counterHeightMm) _Band.floor,
+        if (isDoor ||
+            (top > layout.wallMountMm &&
+                bottom < layout.wallMountMm + layout.wallHeightMm))
+          _Band.wall,
+      };
+      if (blocked.intersection(bands).isEmpty) continue;
+      out.add((from - clear, from + width + clear, isDoor ? 'the door' : 'the window'));
     }
     return out;
   }
@@ -572,6 +633,31 @@ class Placement {
 
   @override
   int get hashCode => Object.hash(run, startMm.round());
+}
+
+/// How far a cabinet's centre can slide along the main wall, and what stops
+/// it at each end ("Sink 800", "the window", "the wall").
+class MoveRange {
+  const MoveRange({
+    required this.minMm,
+    required this.maxMm,
+    required this.leftBy,
+    required this.rightBy,
+  });
+
+  final double minMm;
+  final double maxMm;
+  final String leftBy;
+  final String rightBy;
+
+  /// The centre [xMm] kept inside the range (a cabinet already past an end
+  /// stays where it is: the range is then empty).
+  double clamp(double xMm) =>
+      maxMm < minMm ? xMm : xMm.clamp(minMm, maxMm).toDouble();
+
+  /// Room under 2 mm (rounding between the app and the 3D page) is none.
+  bool canMove(double xMm, int direction) =>
+      direction < 0 ? xMm > minMm + 2 : xMm < maxMm - 2;
 }
 
 enum _Band { floor, wall }

@@ -28,9 +28,13 @@ class NudgeButtons extends StatelessWidget {
     this.horizontal = true,
     this.vertical = true,
     this.labels = const NudgeLabels(),
+    this.canNudge,
   });
 
   final void Function(int dx, int dy) onNudge;
+
+  /// Whether a step is possible; a button for one that isn't is greyed out.
+  final bool Function(int dx, int dy)? canNudge;
   final bool horizontal;
   final bool vertical;
   final NudgeLabels labels;
@@ -41,7 +45,8 @@ class NudgeButtons extends StatelessWidget {
         IconButton.outlined(
           tooltip: label,
           icon: Icon(icon),
-          onPressed: () => onNudge(dx, dy),
+          onPressed:
+              canNudge?.call(dx, dy) == false ? null : () => onNudge(dx, dy),
         );
 
     return Wrap(

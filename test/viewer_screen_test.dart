@@ -81,6 +81,109 @@ void main() {
   Future<void> finish(WidgetTester tester) =>
       tester.pump(const Duration(seconds: 1));
 
+  group('the view above the panels', () {
+    /// The last framePanel call: (inset, reframe).
+    (double, bool) lastFrame() {
+      final call = page().javaScript.lastWhere((c) => c.startsWith('framePanel('));
+      final args = call.substring('framePanel('.length, call.length - 1).split(', ');
+      return (double.parse(args[0]), args[1] == 'true');
+    }
+
+    testWidgets('the wall is fitted above the layouts bar on load, and again for Edit',
+        (tester) async {
+      await pumpViewer(tester);
+      await tester.pump();
+      final (inset, reframe) = lastFrame();
+      expect(inset, inInclusiveRange(0.1, 0.7), reason: 'the bar covers part of the view');
+      expect(reframe, isTrue, reason: 'the camera moves so the cabinets show');
+
+      await tester.tap(find.text('Edit'));
+      await tester.pump();
+      await tester.pump();
+      final (editInset, editReframe) = lastFrame();
+      expect(editReframe, isTrue);
+      expect(editInset, greaterThan(inset), reason: 'the Edit panel is taller');
+
+      await tester.tap(find.text('Done'));
+      await tester.pump();
+      await tester.pump();
+      expect(lastFrame(), (inset, true));
+      await finish(tester);
+    });
+
+    testWidgets('Full view gives the whole screen back', (tester) async {
+      await pumpViewer(tester);
+      await tester.tap(find.byTooltip('Full view'));
+      await tester.pump();
+      await tester.pump();
+      expect(lastFrame(), (0.0, false));
+      await tester.tap(find.text('Show controls'));
+      await tester.pump();
+      await tester.pump();
+      expect(lastFrame().$1, greaterThan(0.1));
+      await finish(tester);
+    });
+  });
+
+  group('how far a cabinet may slide', () {
+    Map<String, List<double>> lastRanges() {
+      final call = page().javaScript.lastWhere((c) => c.startsWith('setMoveRanges('));
+      final inner = jsonDecode(call.substring('setMoveRanges('.length, call.length - 1)) as String;
+      return (jsonDecode(inner) as Map<String, dynamic>)
+          .map((k, v) => MapEntry(k, (v as List).cast<num>().map((n) => n.toDouble()).toList()));
+    }
+
+    testWidgets('goes to the page with the layout: every main-wall cabinet, inside the wall',
+        (tester) async {
+      await pumpViewer(tester);
+      final cabinets = jsonDecode((jsonDecode(page()
+              .javaScript
+              .lastWhere((c) => c.startsWith('replaceCabinets('))
+              .replaceFirst('replaceCabinets(', '')
+              .replaceFirst(RegExp(r'\)$'), '')) as String)) as List;
+      final ranges = lastRanges();
+      for (final c in cabinets.cast<Map<String, dynamic>>()) {
+        if (c['run'] == 'return') continue;
+        final range = ranges[c['id']];
+        expect(range, isNotNull, reason: '${c['id']} has a range');
+        expect(range![0], lessThanOrEqualTo(range[1] + 0.001));
+        final half = (c['width_mm'] as num) / 2;
+        expect(range[0], greaterThanOrEqualTo(-1800 + half - 0.001));
+        expect(range[1], lessThanOrEqualTo(1800 - half + 0.001));
+      }
+      await finish(tester);
+    });
+
+    testWidgets('a reopened design gets its limits too', (tester) async {
+      final saved = jsonDecode(payload) as Map<String, dynamic>
+        ..['placed_cabinets'] = [
+          {'id': 'K-1', 'cabinet_type': 'base_600', 'kind': 'base', 'run': 'main', 'x_mm': -1500.0, 'width_mm': 600.0, 'height_mm': 850.0, 'depth_mm': 600.0, 'mount_mm': 0.0},
+          {'id': 'K-2', 'cabinet_type': 'base_600', 'kind': 'base', 'run': 'main', 'x_mm': -900.0, 'width_mm': 600.0, 'height_mm': 850.0, 'depth_mm': 600.0, 'mount_mm': 0.0},
+        ];
+      await pumpViewer(tester, json: jsonEncode(saved));
+      final ranges = lastRanges();
+      expect(ranges['K-1'], [-1500.0, -1500.0], reason: 'wall end on the left, K-2 on the right');
+      expect(ranges['K-2']![0], -900.0);
+      await finish(tester);
+    });
+
+    testWidgets('a Move that is blocked says what is in the way', (tester) async {
+      await pumpViewer(tester);
+      final cabinets = jsonDecode((jsonDecode(page()
+              .javaScript
+              .lastWhere((c) => c.startsWith('replaceCabinets('))
+              .replaceFirst('replaceCabinets(', '')
+              .replaceFirst(RegExp(r'\)$'), '')) as String)) as List;
+      final main = cabinets.cast<Map<String, dynamic>>().where((c) => c['run'] != 'return').toList()
+        ..sort((a, b) => (a['x_mm'] as num).compareTo(b['x_mm'] as num));
+      final leftmost = main.first;
+      fromPage({'event': 'cabinet_blocked', 'id': leftmost['id'], 'direction': -1});
+      await tester.pump();
+      expect(find.textContaining('is at the end of the wall'), findsOneWidget);
+      await finish(tester);
+    });
+  });
+
   testWidgets('one Quote button, layouts showing, price hidden',
       (tester) async {
     await pumpViewer(tester);
@@ -198,10 +301,37 @@ void main() {
     });
     await tester.pump();
 
+    // B-01 sits against the wall end and its neighbour: both arrows greyed.
+    IconButton arrow(String tooltip) => tester.widget<IconButton>(
+        find.ancestor(of: find.byTooltip(tooltip), matching: find.byType(IconButton)));
+    expect(arrow('Move right').onPressed, isNull);
+    expect(arrow('Move left').onPressed, isNull);
+
+    // A cabinet with room beside it can be moved.
+    final call = page().javaScript.lastWhere((c) => c.startsWith('replaceCabinets('));
+    final cabinets = [
+      for (final c in jsonDecode(jsonDecode(
+          call.substring('replaceCabinets('.length, call.length - 1)) as String) as List)
+        c as Map<String, dynamic>,
+    ];
+    final choices = CabinetChoices(
+        catalog: PriceCatalog.current,
+        cabinets: cabinets,
+        wall: (jsonDecode(payload) as Map)['wall'] as Map<String, dynamic>,
+        obstacles: (jsonDecode(payload) as Map)['obstacles'] as List);
+    final roomy = cabinets.firstWhere((c) {
+      final r = choices.moveRange(c['id'] as String);
+      return r != null && r.canMove((c['x_mm'] as num).toDouble(), 1);
+    });
+    fromPage({
+      'event': 'cabinet_selected',
+      'id': roomy['id'],
+      'label': roomy['label'],
+      'movable': true,
+    });
+    await tester.pump();
     await tester.tap(find.byTooltip('Move right'));
     expect(page().javaScript, contains('nudgeSelectedCabinet(50)'));
-    await tester.tap(find.byTooltip('Move left'));
-    expect(page().javaScript, contains('nudgeSelectedCabinet(-50)'));
     await tester.tap(find.byTooltip('Previous cabinet'));
     expect(page().javaScript, contains('selectAdjacentCabinet(-1)'));
 
@@ -436,7 +566,9 @@ void main() {
 
       await tester.tap(find.byTooltip('Close'));
       await tester.pump();
-      expect(page().javaScript.last, 'deselectCabinet(); unfocusCabinet()');
+      expect(page().javaScript, contains('deselectCabinet(); unfocusCabinet()'));
+      // Then the view is fitted above the layouts bar again.
+      expect(page().javaScript.last, startsWith('framePanel('));
       expect(find.text('Size'), findsNothing);
       expect(find.text('Sample layouts'), findsOneWidget);
       await finish(tester);
@@ -523,12 +655,38 @@ void main() {
       await finish(tester);
     });
 
-    testWidgets('moving from the card works outside Edit mode', (tester) async {
+    testWidgets('moving from the card works outside Edit mode, once there is room', (tester) async {
       await pumpViewer(tester);
-      await openFirstBase(tester);
+      final base = await openFirstBase(tester);
+      // The layouts come packed edge to edge: nowhere to go yet.
+      VoidCallback? moveRight() => tester
+          .widget<IconButton>(find.ancestor(
+              of: find.byTooltip('Move right'), matching: find.byType(IconButton)))
+          .onPressed;
+      final range = choicesNow().moveRange(base['id'] as String)!;
+      expect(range.canMove((base['x_mm'] as num).toDouble(), 1), isFalse);
+      expect(moveRight(), isNull, reason: 'greyed out: against ${range.rightBy}');
+
+      // Its right-hand neighbour goes: now it can slide.
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pump();
+      final neighbour = lastLayout().firstWhere((c) =>
+          c['run'] != 'return' && choicesNow().nameOf(c) == range.rightBy);
+      fromPage({'event': 'cabinet_opened', 'id': neighbour['id'], 'label': neighbour['label'], 'movable': true});
+      await tester.pump();
+      await tester.pump();
+      await tester.tap(find.text('Remove'));
+      fromPage({'event': 'cabinet_removed', 'id': neighbour['id'], 'label': neighbour['label']});
+      await tester.pump();
+      await tester.pump();
+
+      fromPage({'event': 'cabinet_opened', 'id': base['id'], 'label': base['label'], 'movable': true});
+      await tester.pump();
+      await tester.pump();
+      expect(moveRight(), isNotNull);
       await tester.tap(find.byTooltip('Move right'));
       await tester.pump();
-      expect(page().javaScript.last, 'nudgeSelectedCabinet(50, true)');
+      expect(page().javaScript, contains('nudgeSelectedCabinet(50, true)'));
       await finish(tester);
     });
 
@@ -667,7 +825,8 @@ void main() {
 
       await tester.tap(find.byTooltip('Cancel'));
       await tester.pump();
-      expect(page().javaScript.last, 'clearPreview(); unfocusCabinet()');
+      expect(page().javaScript, contains('clearPreview(); unfocusCabinet()'));
+      expect(page().javaScript.last, startsWith('framePanel('));
       expect(find.text('Add Base 450'), findsNothing);
       expect(find.text('Edit cabinets'), findsOneWidget);
       expect(lastLayout(), isEmpty, reason: 'nothing was pushed');
@@ -787,7 +946,8 @@ void main() {
 
       await tester.tap(find.byTooltip('Close'));
       await tester.pump();
-      expect(page().javaScript.last, 'highlightOpening(null); unfocusCabinet()');
+      expect(page().javaScript, contains('highlightOpening(null); unfocusCabinet()'));
+      expect(page().javaScript.last, startsWith('framePanel('));
       expect(find.text('Main wall'), findsNothing);
       await finish(tester);
     });
@@ -1071,13 +1231,13 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Calacatta Engineered Quartz'));
       await tester.pumpAndSettle();
-      expect(page().javaScript.last, 'setBenchtop("quartz_calacatta")');
+      expect(page().javaScript, contains('setBenchtop("quartz_calacatta")'));
 
       await tester.tap(find.textContaining('Benchtop:'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('No benchtop in this quote'));
       await tester.pumpAndSettle();
-      expect(page().javaScript.last, 'setBenchtop(null)');
+      expect(page().javaScript, contains('setBenchtop(null)'));
       await finish(tester);
     });
 

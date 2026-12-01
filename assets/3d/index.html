@@ -2413,6 +2413,27 @@ window.removeSelectedCabinet = function() {
   showToast(`${label} removed`);
 };
 
+// ── How far a cabinet may slide ──────────────────────────────────────────────
+// The app works out, for every main-wall cabinet, the lowest and highest its
+// centre may go (mm from the wall's centre): up to its neighbours at the same
+// height, the doors and windows with their clearance, and the wall's ends
+// (CabinetChoices.moveRange). A drag or a Move stops there. A cabinet with no
+// range (not sent yet, or already overlapping) only stays inside the wall.
+let moveRanges = {};
+window.setMoveRanges = function(json) {
+  try { moveRanges = typeof json === 'string' ? JSON.parse(json) : (json || {}); }
+  catch (e) { moveRanges = {}; }
+};
+
+function clampX(cab, x) {
+  const r = moveRanges[cab.userData.id];
+  if (r && r.length === 2 && r[1] >= r[0]) return Math.min(r[1] * MM, Math.max(r[0] * MM, x));
+  const spec = cab.userData.spec;
+  const halfCabW = (spec ? spec.w : 0.6) / 2;
+  const halfWallW = currentWallW / 2;
+  return Math.min(halfWallW - halfCabW, Math.max(-halfWallW + halfCabW, x));
+}
+
 // ── Moving and choosing without dragging (WCAG 2.5.7 and 2.1.1) ────────────
 // Flutter's Move left / Move right buttons. The same rules as a drag: a
 // main-wall cabinet slides along the wall and stays inside it.
@@ -2420,12 +2441,13 @@ window.nudgeSelectedCabinet = function(dxMm, fromCard) {
   const cab = selectedCabinet;
   // The cabinet card moves the cabinet it is open on, in any mode.
   if (!cab || (!editMode && !fromCard) || cab.userData.run === 'return') return;
-  const spec = cab.userData.spec;
-  const halfCabW = (spec ? spec.w : 0.6) / 2;
-  const halfWallW = currentWallW / 2;
-  const x = Math.min(halfWallW - halfCabW,
-    Math.max(-halfWallW + halfCabW, cab.position.x + dxMm * MM));
-  if (Math.abs(x - cab.position.x) < 0.0005) return; // already at the wall end
+  const x = clampX(cab, cab.position.x + dxMm * MM);
+  if (Math.abs(x - cab.position.x) < 0.002) { // under 2 mm of room is none
+    // Against a neighbour, a door or window, or the wall's end: the app
+    // says which.
+    notifyFlutter({ event: 'cabinet_blocked', id: cab.userData.id, direction: dxMm < 0 ? -1 : 1 });
+    return;
+  }
   cab.position.x = x;
   if (selectionBox) selectionBox.setFromObject(cab);
   invalidate();
@@ -2573,6 +2595,52 @@ function applyViewInset() {
 window.setViewInset = function(fraction) {
   viewInset = Math.max(0, Math.min(0.7, Number(fraction) || 0));
   applyViewInset();
+};
+
+// ── The app's panels over the bottom of the view ─────────────────────────────
+// The layouts bar and the Edit panel cover the lower part of the view, where
+// the base cabinets are. The view is kept above them, and on request the
+// camera is moved so everything on the wall fits there. A card (a cabinet,
+// a unit being added, the wall) frames its own subject; when it closes, the
+// view goes back to the panel's.
+let panelInset = 0;
+
+/** The camera pose that fits the wall and what's on it in the part of the
+ *  view above the panel, seen from where the view is now (or head-on, when
+ *  the view is behind the wall or looking down on it). */
+function wallPose(inset) {
+  const W = currentWallW;
+  let top = currentWallH;
+  if (placedCabinets.length) {
+    const box = new THREE.Box3();
+    placedCabinets.forEach(c => box.expandByObject(c));
+    top = Math.max(1.5, box.max.y);
+  }
+  const target = new THREE.Vector3(0, top / 2, currentWallDepth);
+  const vHalf = camera.fov / 2 * Math.PI / 180;
+  const shownHalf = Math.atan(Math.tan(vHalf) * (1 - inset));
+  const hHalf = Math.atan(Math.tan(vHalf) * camera.aspect);
+  const dist = Math.min(controls.maxDistance * 0.98,
+    Math.max((W / 2 + 0.2) / Math.tan(hHalf), (top / 2 + 0.15) / Math.tan(shownHalf)) + 0.6);
+  let dir = camera.position.clone().sub(controls.target);
+  const len = dir.length();
+  if (len < 0.01 || dir.z < 0.3 * len || dir.y > 0.6 * len) dir = new THREE.Vector3(0, 0.12, 1);
+  return { pos: target.clone().addScaledVector(dir.normalize(), dist), target };
+}
+
+/** The panel covers [fraction] (0 to 0.7) of the view's height. With
+ *  [reframe], the camera also moves to fit the wall above it. */
+window.framePanel = function(fraction, reframe) {
+  if (!camera || !controls) return false;
+  panelInset = Math.max(0, Math.min(0.7, Number(fraction) || 0));
+  if (focusReturn) return false; // a card has the camera; it comes back to this
+  window.setViewInset(panelInset);
+  if (reframe) {
+    stopInertia();
+    const { pos, target } = wallPose(panelInset);
+    moveCamera(pos, target);
+  }
+  return true;
 };
 
 const reducedMotion = () =>
@@ -2746,10 +2814,11 @@ window.selectCabinetById = function(id) {
   return !!cab;
 };
 
-/** The card closed: the camera goes back to where it was, and the view to full height. */
+/** The card closed: the camera goes back to where it was, and the view to
+ *  the panel's part of the screen (framePanel). */
 window.unfocusCabinet = function() {
   stopInertia();
-  window.setViewInset(0);
+  window.setViewInset(panelInset);
   if (focusReturn) moveCamera(focusReturn.pos, focusReturn.target);
   focusReturn = null;
 };
@@ -2840,6 +2909,14 @@ function setupCabinetDrag() {
         didSnap = true;
         snapGuideX = halfWallW;
       }
+    }
+
+    // Never through a neighbour, a door or window, or past the wall's end.
+    const clamped = clampX(dragCabinet, targetX);
+    if (clamped !== targetX) {
+      targetX = clamped;
+      didSnap = true;
+      snapGuideX = null;
     }
 
     // Update snap guide line

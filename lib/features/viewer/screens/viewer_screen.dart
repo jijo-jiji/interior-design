@@ -474,7 +474,61 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
           _variants.firstWhere((v) => v.key == _activeVariantKey));
       _scheduleSave();
     }
+    // A reopened design's cabinets came with the scene: their limits too.
+    await _pushMoveRanges();
     if (mounted) setState(() => _sceneLoaded = true);
+    _framePanel(reframe: true);
+  }
+
+  /// Keeps the wall in the part of the view above the layouts or Edit panel
+  /// (a card frames its own subject instead). With [reframe], the camera
+  /// also moves so everything on the wall fits there. Runs after the frame,
+  /// when the panel has its size.
+  void _framePanel({bool reframe = false}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_sceneLoaded) return;
+      if (_openId != null || _adding != null || _wallOpen) return;
+      final inset = _controlsHidden ? 0.0 : _cardInset();
+      _scene.runJavaScript(
+          'framePanel(${inset.toStringAsFixed(3)}, $reframe)');
+    });
+  }
+
+  /// How far each main-wall cabinet may slide (CabinetChoices.moveRange),
+  /// so a drag or Move in the 3D view stops at a neighbour, a door or
+  /// window, or the wall's end.
+  Future<void> _pushMoveRanges() {
+    final choices = _choices;
+    final ranges = <String, List<double>>{};
+    for (final c in _placedCabinets) {
+      final id = c['id'];
+      if (id is! String) continue;
+      final r = choices.moveRange(id);
+      if (r != null) ranges[id] = [r.minMm, r.maxMm];
+    }
+    return _scene
+        .runJavaScript('setMoveRanges(${jsonEncode(jsonEncode(ranges))})');
+  }
+
+  /// Whether the selected cabinet can take a step [direction] (-1 left,
+  /// 1 right); false greys the Move button out.
+  bool _canMove(int direction) {
+    final id = _selectedId;
+    final record = id == null ? null : _cabinet(id);
+    final range = record == null ? null : _choices.moveRange(id!);
+    // Unknown to the app (or a side-wall unit): the page decides.
+    if (record == null || range == null) return true;
+    return range.canMove((record['x_mm'] as num? ?? 0).toDouble(), direction);
+  }
+
+  void _say(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(message),
+        duration: const Duration(seconds: 3),
+      ));
   }
 
   // In the browser the 3D view would take clicks meant for anything drawn
@@ -509,6 +563,9 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
     _designRevision++;
     _saveTimer?.cancel();
     _saveTimer = Timer(const Duration(milliseconds: 800), _saveNow);
+    // Every change to the cabinets or the wall comes through here: how far
+    // each cabinet may now slide goes to the 3D view with it.
+    _pushMoveRanges();
   }
 
   Future<void> _saveNow() async {
@@ -620,6 +677,7 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
       _wallSelected = null;
     });
     _scene.runJavaScript('highlightOpening(null); unfocusCabinet()');
+    _framePanel();
   }
 
   /// The wall as the app has it, to the 3D page.
@@ -875,6 +933,7 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
   void _cancelAdding() {
     setState(() => _adding = null);
     _scene.runJavaScript('clearPreview(); unfocusCabinet()');
+    _framePanel();
   }
 
   /// How much of the 3D view (0 to 0.7) the panel over its bottom covers.
@@ -996,6 +1055,7 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
         _focusOpen();
       } else if (!_wallOpen) {
         _scene.runJavaScript('unfocusCabinet()');
+        _framePanel();
       }
     });
     HapticFeedback.selectionClick();
@@ -1055,6 +1115,7 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
       _selectedLabel = null;
     });
     _scene.runJavaScript('deselectCabinet(); unfocusCabinet()');
+    _framePanel();
   }
 
   /// Turns the open cabinet into [choice], in its place.
@@ -1129,6 +1190,7 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
         _scene.runJavaScript('nudgeSelectedCabinet(${dx * 50}, true)');
         HapticFeedback.selectionClick();
       },
+      canMove: _canMove,
       onRemove: () {
         _scene.runJavaScript('removeSelectedCabinet()');
         HapticFeedback.lightImpact();
@@ -1207,6 +1269,9 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
     });
     _scene.runJavaScript('setEditMode($editing)');
     HapticFeedback.selectionClick();
+    // The Edit panel is taller than the layouts bar: the wall is fitted
+    // above whichever shows.
+    _framePanel(reframe: true);
   }
 
   void _removeSelected() {
@@ -1277,6 +1342,7 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
           if (_openId != null && _openId == data['id']) {
             _openId = null;
             _scene.runJavaScript('unfocusCabinet()');
+            _framePanel();
           }
           setState(() {
             _placedCabinets.removeWhere((c) => c['id'] == data['id']);
@@ -1309,6 +1375,23 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
             _selectedLabel = data['label'] as String?;
             _selectedMovable = data['movable'] as bool? ?? true;
           });
+          _framePanel(); // the Edit panel grows a Move row
+        case 'cabinet_blocked':
+          // A Move that couldn't go: what's in the way.
+          final id = data['id'];
+          final record = id is String ? _cabinet(id) : null;
+          if (record == null) break;
+          final range = _choices.moveRange(id as String);
+          final right = (data['direction'] as num? ?? 1) > 0;
+          final by = range == null
+              ? 'the wall'
+              : right
+                  ? range.rightBy
+                  : range.leftBy;
+          final name = _choices.nameOf(record);
+          _say(by == 'the wall'
+              ? '$name is at the end of the wall.'
+              : '$name is against $by. Remove or shrink a cabinet to make room.');
         case 'cabinet_opened':
           final id = data['id'];
           if (id is String) _openCard(id);
@@ -1322,6 +1405,7 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
             _selectedId = null;
             _selectedLabel = null;
           });
+          _framePanel();
         case 'cabinet_snapped':
           HapticFeedback.selectionClick();
         case 'style_applied':
@@ -2107,7 +2191,10 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
           ),
           IconButton(
             tooltip: _controlsHidden ? 'Show controls' : 'Full view',
-            onPressed: () => setState(() => _controlsHidden = !_controlsHidden),
+            onPressed: () {
+              setState(() => _controlsHidden = !_controlsHidden);
+              _framePanel();
+            },
             icon: Icon(
               _controlsHidden
                   ? Icons.fullscreen_exit_rounded
@@ -2129,7 +2216,10 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
               bottom: 14,
               child: PointerShield(
                 child: FloatingActionButton.extended(
-                  onPressed: () => setState(() => _controlsHidden = false),
+                  onPressed: () {
+                    setState(() => _controlsHidden = false);
+                    _framePanel();
+                  },
                   backgroundColor: AppTheme.surface,
                   foregroundColor: AppTheme.textPrimary,
                   icon: const Icon(Icons.tune_rounded),
@@ -2239,6 +2329,7 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
                         onAdd: _openAdding,
                         onSelectAdjacent: _selectAdjacent,
                         onMove: _nudgeSelected,
+                        canMove: _canMove,
                         onRemoveSelected: _removeSelected,
                         onOpenSelected: () {
                           final id = _selectedId;
@@ -2515,6 +2606,9 @@ class _EditPanel extends StatelessWidget {
   final void Function(String type) onAdd;
   final ValueChanged<int> onSelectAdjacent;
   final ValueChanged<int> onMove;
+
+  /// Whether the selected cabinet can step that way (-1 left, 1 right).
+  final bool Function(int direction) canMove;
   final VoidCallback onRemoveSelected;
 
   /// Opens the selected cabinet's card (as a double tap on it does).
@@ -2543,6 +2637,7 @@ class _EditPanel extends StatelessWidget {
     required this.onAdd,
     required this.onSelectAdjacent,
     required this.onMove,
+    required this.canMove,
     required this.onRemoveSelected,
     required this.onOpenSelected,
     required this.onClearAll,
@@ -2626,6 +2721,7 @@ class _EditPanel extends StatelessWidget {
                       NudgeButtons(
                         vertical: false,
                         onNudge: (dx, _) => onMove(dx),
+                        canNudge: (dx, _) => canMove(dx),
                       ),
                     ],
                   ),
