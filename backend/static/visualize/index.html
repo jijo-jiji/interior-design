@@ -42,6 +42,7 @@
     <div class="shrink-0 flex items-center gap-2">
       <span id="modeBadge" class="hidden sm:inline text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#EDE6DC] text-[#7A6A5C]">…</span>
       <span id="who" class="hidden text-[11px] text-[#7A6A5C] max-w-[14rem] truncate"></span>
+      <a id="creditsLink" href="/visualize/credits.html" class="hidden text-xs font-bold text-[#7A6A5C] px-2 py-1.5 hover:text-[#2C2724]">Credits</a>
       <button id="logout" type="button" class="hidden text-xs font-bold text-[#7A6A5C] px-2 py-1.5 hover:text-[#2C2724]">Log out</button>
       <button id="openProjects" type="button" class="text-sm font-bold bg-[#2C2724] text-[#FAF7F2] rounded-lg px-3 py-1.5">Clients</button>
     </div>
@@ -179,6 +180,7 @@
 
       <div class="sticky bottom-0 z-10 -mx-5 px-5 py-3 bg-white border-t border-[#EDE6DC] space-y-2">
         <p id="error" class="hidden text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg p-2"></p>
+        <p id="limitNote" class="hidden text-[12px] text-[#7A6A5C]"></p>
         <button id="go" type="submit" disabled class="w-full flex items-center justify-center gap-2 bg-[#2C2724] text-[#FAF7F2] font-bold rounded-xl py-3 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-black transition">
           <span id="goText">Add a room photo first</span>
         </button>
@@ -186,7 +188,7 @@
       <button id="goMany" type="button" disabled class="w-full text-sm font-bold bg-white border border-[#2C2724] rounded-xl py-2 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-[#F7F3ED] transition">
         Make 3 versions at Best (~9 min), pick one
       </button>
-      <p class="text-[11px] text-[#7A6A5C] -mt-3">Each version is a different try. They appear one by one; tap one to show it.</p>
+      <p id="goManyNote" class="text-[11px] text-[#7A6A5C] -mt-3">Each version is a different try. They appear one by one; tap one to show it.</p>
     </form>
 
     <!-- Result -->
@@ -263,7 +265,8 @@ fetch('/api/visualize/auth/me').then(r => r.ok ? r.json() : null).then(m => {
   if (!m) return;
   me = m;
   if (!m.auth) return;
-  $('who').textContent = `${m.name || m.email} · ${m.company_name}` + (m.quota ? ` · ${m.used}/${m.quota} pictures` : '');
+  $('who').textContent = `${m.name || m.email} · ${m.company_name}`;
+  $('creditsLink').classList.toggle('hidden', !m.owner);
   $('who').classList.add('md:inline'); $('logout').classList.remove('hidden');
   if (!$('company').value) { $('company').value = m.company_name; updateWhatsApp(); }
 }).finally(() => applyRole());
@@ -289,6 +292,37 @@ const ENGINE_NAME = { comfyui: 'the local GPU', openai: 'OpenAI', gemini: 'Googl
 const OFF_TEXT = 'Pictures are off · ask your boss';
 // A salesperson whose engine isn't ready gets a clear message, not a fake demo picture.
 const salesOff = () => !isOwner() && Object.keys(providers).length > 0 && !providers[choice.provider]?.ready;
+// What this person may still make (the owner's limits), asked again after every picture.
+let mine = null;
+const limitOff = () => !!(mine && mine.paid && mine.off);
+async function loadMine() {
+  if (!me.auth || !choice.provider) return;
+  try {
+    const res = await fetch('/api/visualize/mine?engine=' + choice.provider);
+    if (res.ok) { mine = await res.json(); showMine(); }
+  } catch {}
+}
+function showMine() {
+  if (!mine) return;
+  const paid = mine.paid, left = paid && mine.left_today !== null;
+  $('who').textContent = `${me.name || me.email} · ${me.company_name}`
+    + (mine.quota ? I18N.t(' · {0}/{1} pictures', mine.used, mine.quota) : '') + (left ? I18N.t(' · {0} left today', mine.left_today) : '');
+  const note = !paid ? '' : mine.off ? I18N.tr(mine.off) : left ? I18N.t('{0} of your {1} pictures left today', mine.left_today, mine.per_day) : '';
+  $('limitNote').textContent = note;
+  $('limitNote').classList.toggle('hidden', !note);
+  // On a paid engine: one picture at a time, at most at the quality the owner allows.
+  $('goMany').classList.toggle('hidden', paid); $('goManyNote').classList.toggle('hidden', paid);
+  const order = ['low', 'medium', 'high'], best = paid ? order.indexOf(mine.quality) : 2;
+  [...$('quality').options].forEach(o => { o.disabled = order.indexOf(o.value) > best; });
+  if (order.indexOf($('quality').value) > best) $('quality').value = order[best];
+  if (!busy) setGo();
+}
+// The Generate button: what it says, and whether it can be used.
+function setGo() {
+  const off = salesOff() || limitOff();
+  $('go').disabled = $('goMany').disabled = !file || off;
+  $('goText').textContent = salesOff() ? OFF_TEXT : limitOff() ? 'No pictures for now' : file ? 'Generate visual' : 'Add a room photo first';
+}
 // The owner of the server pays for the paid engines and switches them on per company.
 const mayUse = p => !me.auth || !me.engines || me.engines.includes(p);
 function applyEngines() {
@@ -345,6 +379,7 @@ function selectProvider(p) {
   try { localStorage.setItem('viz-provider', p); } catch {}
   if (typeof updateMaskState === 'function') updateMaskState();
   setBadge();
+  loadMine();
 }
 [...$('provider').children].forEach(b => b.onclick = () => selectProvider(b.dataset.p));
 $('localModel').onchange = () => selectProvider(choice.provider);
@@ -389,8 +424,7 @@ function setFile(f, reopened = false) {
   $('thumb').src = URL.createObjectURL(f);
   $('paintBox').classList.remove('hidden');
   $('dropText').textContent = f.name + ' · tap to change';
-  $('go').disabled = $('goMany').disabled = salesOff();
-  $('goText').textContent = salesOff() ? OFF_TEXT : 'Generate visual';
+  setGo();
   $('versions').innerHTML = '';
   $('versions').classList.add('hidden');
   $('result').classList.add('hidden');
@@ -469,6 +503,7 @@ async function makePicture(fd) {
 let busy = false;
 async function generate(count = 1, quality = null) {
   if (!file || busy) return;
+  if (limitOff()) return showError(I18N.tr(mine.off));
   busy = true;
   hideError();
   $('go').disabled = $('goMany').disabled = true;
@@ -506,9 +541,9 @@ async function generate(count = 1, quality = null) {
   } finally {
     clearInterval(timer);
     $('spin')?.remove();
-    $('goText').textContent = 'Generate visual';
-    $('go').disabled = $('goMany').disabled = false;
     busy = false;
+    setGo();
+    loadMine();
   }
 }
 $('form').onsubmit = e => { e.preventDefault(); generate(1); };
@@ -621,7 +656,7 @@ $('clientLang').onchange = async () => {
   try { const p = await api(`/api/visualize/projects/${project.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lang: clientLang() }) }); project.lang = p.lang; }
   catch (err) { showError(err.message); }
 };
-window.onLangChange = () => { setProject(project); };
+window.onLangChange = () => { setProject(project); showMine(); };
 // Measuring can come first: make the client now (no photo needed) and go.
 $('measure').onclick = async e => {
   e.preventDefault();

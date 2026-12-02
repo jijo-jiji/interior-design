@@ -105,7 +105,7 @@ def openai(web, monkeypatch):
 
 
 def run_openai(data=None, quality="medium", mask=None, charged=None, prompt="Replace the cabinets"):
-    return asyncio.run(V._openai_edit(data or photo(), "image/jpeg", prompt, quality, mask, charged or (lambda: None)))
+    return asyncio.run(V._openai_edit(data or photo(), "image/jpeg", prompt, quality, mask, charged or (lambda usd: None)))
 
 
 def image(result) -> tuple[str, Image.Image]:
@@ -294,7 +294,7 @@ def test_refusals_are_plain_and_never_show_the_key(openai, answer, says):
     openai.answer = answer
     paid = []
     with pytest.raises(HTTPException) as e:
-        run_openai(charged=lambda: paid.append(1))
+        run_openai(charged=lambda usd: paid.append(1))
     assert e.value.status_code == 502 and says in e.value.detail, e.value.detail
     assert "sk-" not in e.value.detail and len(e.value.detail) < 330
     assert paid == []  # refused: not charged
@@ -305,14 +305,14 @@ def test_an_answer_without_a_picture_counts_as_charged(openai, body):
     openai.answer = lambda request: httpx.Response(200, content=body)
     paid = []
     with pytest.raises(HTTPException) as e:
-        run_openai(charged=lambda: paid.append(1))
+        run_openai(charged=lambda usd: paid.append(1))
     assert e.value.detail == "OpenAI answered without a picture." and paid
 
 
 @paste_back
 def test_charged_once_for_a_picture(openai):
     paid = []
-    run_openai(mask=painted(), charged=lambda: paid.append(1))
+    run_openai(mask=painted(), charged=lambda usd: paid.append(1))
     assert paid == [1]
 
 
@@ -323,8 +323,17 @@ def test_a_timeout_may_have_been_charged_and_no_connection_was_not(openai, error
     openai.answer = answer
     paid = []
     with pytest.raises(HTTPException) as e:
-        run_openai(charged=lambda: paid.append(1))
+        run_openai(charged=lambda usd: paid.append(1))
     assert e.value.detail == "OpenAI can't be reached. Try again." and bool(paid) is counts
+
+
+def test_openais_real_cost_is_passed_on(openai):
+    usage = {"input_tokens_details": {"text_tokens": 155, "image_tokens": 1452}, "output_tokens": 1294}
+    for said, cost in ((usage, 0.05121), (None, None), ("odd", None)):
+        openai.answer = lambda request: httpx.Response(200, json={"data": [{"b64_json": picture((16, 16))}], "usage": said})
+        paid = []
+        run_openai(charged=paid.append)
+        assert paid == [cost]
 
 
 # ─── Gemini: the same care ───────────────────────────────────────────────────
@@ -359,11 +368,18 @@ def test_gemini_holds_to_the_painted_part(gemini):
 
 def test_gemini_is_charged_for_a_picture_only(gemini):
     paid = []
-    asyncio.run(V._gemini_edit(photo(), "x", "low", None, lambda: paid.append(1)))
+    asyncio.run(V._gemini_edit(photo(), "x", "low", None, lambda usd: paid.append(1)))
     assert paid == [1]
     for answer in (lambda r: httpx.Response(429, json={"error": {"message": "Your prepayment credits are depleted."}}),
                    lambda r: httpx.Response(200, json={"steps": [{"type": "model_output", "content": [{"type": "text", "text": "no"}]}]})):
         gemini.answer = answer
         with pytest.raises(HTTPException):
-            asyncio.run(V._gemini_edit(photo(), "x", "low", None, lambda: paid.append(1)))
+            asyncio.run(V._gemini_edit(photo(), "x", "low", None, lambda usd: paid.append(1)))
     assert paid == [1]
+
+
+@pytest.mark.parametrize("quality,usd", [("low", 0.0346), ("medium", 0.0346), ("high", 0.0514)])
+def test_geminis_price_is_passed_on(gemini, quality, usd):
+    paid = []
+    asyncio.run(V._gemini_edit(photo(), "x", quality, None, paid.append))
+    assert paid == [pytest.approx(usd)]

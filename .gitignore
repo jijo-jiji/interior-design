@@ -77,3 +77,8 @@ backend/data/
 
 # Server bundle made by deploy/make_bundle.ps1
 visualizer-bundle.tgz
+
+# Keys: never in git
+.env
+*.key
+backend/.venv/

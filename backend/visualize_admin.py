@@ -6,7 +6,11 @@
     python backend/visualize_admin.py disable ali@kayu.my      (or enable)
     python backend/visualize_admin.py quota kayu 300             (0 = no limit)
     python backend/visualize_admin.py allow kayu gemini          (or disallow)
+    python backend/visualize_admin.py make-owner you@example.com   (or not-owner)
     python backend/visualize_admin.py list
+
+The owner of the server sees the Credits page: what is left, what everyone
+spends, and the limits. Make yourself one; nobody can do it from the page.
 
 Every company may use the free local engine. A paid engine (openai, gemini)
 works for a company only after you switch it on with allow, because you pay for
@@ -49,7 +53,7 @@ def main() -> None:
     u = sub.add_parser("add-user"); u.add_argument("company"); u.add_argument("email"); u.add_argument("--name", default="")
     u.add_argument("--admin", action="store_true")
     p = sub.add_parser("password"); p.add_argument("email")
-    for name in ("disable", "enable"):
+    for name in ("disable", "enable", "make-owner", "not-owner"):
         sub.add_parser(name).add_argument("email")
     q = sub.add_parser("quota"); q.add_argument("company"); q.add_argument("pictures", type=int)
     e = sub.add_parser("engine", help="picture engine for the company's salespeople")
@@ -89,6 +93,9 @@ def main() -> None:
     elif args.cmd in ("disable", "enable"):
         user = data["users"].get(args.email.lower()) or sys.exit("No such user.")
         user["disabled"] = args.cmd == "disable"
+    elif args.cmd in ("make-owner", "not-owner"):
+        user = data["users"].get(args.email.lower()) or sys.exit("No such user.")
+        user["owner"] = args.cmd == "make-owner"
     elif args.cmd == "quota":
         comp = data["companies"].get(args.company) or sys.exit("No such company.")
         comp["quota"] = args.pictures or None
@@ -114,7 +121,8 @@ def main() -> None:
                   f"  |  paid engines on: {', '.join(comp.get('engines') or []) or 'none'}")
             for email, user in data["users"].items():
                 if user["company"] == cid:
-                    print(f"    {email}  {user.get('name', '')}  {user.get('role')}{'  (disabled)' if user.get('disabled') else ''}")
+                    print(f"    {email}  {user.get('name', '')}  {user.get('role')}{'  (owner of this server)' if user.get('owner') else ''}"
+                          f"{'  (disabled)' if user.get('disabled') else ''}")
         return
     A.save(data)
     print("Saved.")

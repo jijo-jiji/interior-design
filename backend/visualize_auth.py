@@ -124,6 +124,12 @@ def reserve_picture(company: str, engine: str) -> str | None:
     return this_month
 
 
+def pictures_this_month(company: str) -> tuple[int, int | None]:
+    """How many a company has made this month, and its limit (None: no limit)."""
+    c = load()["companies"].get(company) or {}
+    return (c.get("usage") or {}).get(month(), 0), c.get("quota")
+
+
 def give_back(company: str, counted_in: str | None) -> None:
     """Undo reserve_picture for a picture that wasn't made."""
     if not counted_in:
@@ -219,13 +225,14 @@ def read_session(token: str | None) -> dict[str, Any] | None:
     if company.get("disabled"):
         return None
     return {"email": email, "name": user.get("name", ""), "company": user["company"],
-            "company_name": company.get("name", user["company"]), "role": user.get("role", "sales")}
+            "company_name": company.get("name", user["company"]), "role": user.get("role", "sales"),
+            "owner": bool(user.get("owner"))}  # of this server: sees what everyone spends, sets the limits
 
 
 def current_user(request: Request) -> dict[str, Any]:
     """The user for this request. With login off, a stand-in for the local company."""
     if not auth_on():
-        return {"email": "", "name": "", "company": LOCAL_COMPANY, "company_name": "", "role": "admin"}
+        return {"email": "", "name": "", "company": LOCAL_COMPANY, "company_name": "", "role": "admin", "owner": False}
     user = getattr(request.state, "user", None) or read_session(request.cookies.get(COOKIE))
     if not user:
         raise HTTPException(status_code=401, detail="Please log in.")

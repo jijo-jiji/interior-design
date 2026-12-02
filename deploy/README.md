@@ -39,16 +39,24 @@ powershell -ExecutionPolicy Bypass -File deploy\admin_from_pc.ps1 add-user mine 
 Add salespeople the same way, without `--admin`. For a cabinet company, make a
 company for them first, for example `add-company lovely "Lovely Cabinet" --quota 50`.
 
-**2. Go online.** This starts ComfyUI, the app (logins on) and the tunnel, then
+**2. Try it on this PC first** (nobody else can open it):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File deploy\start_from_pc.ps1 -LocalOnly -AllowPaidEngines
+```
+
+**3. Go online.** This starts ComfyUI, the app (logins on) and the tunnel, then
 prints the public address and copies it:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File deploy\start_from_pc.ps1
 ```
 
-Paid engines stay off. Add `-AllowPaidEngines` only if you want OpenAI or Gemini,
-and switch the engine on for each company that may use it (see
-[Paid engines](#paid-engines-who-may-use-them)).
+Paid engines stay off. Add `-AllowPaidEngines` only if you want OpenAI or Gemini.
+Their keys come from `openai.key` and `gemini.key` in the data folder, saved by you
+and locked to your Windows account (the script's first lines show how). Set the limits
+on the Credits page first (see [Your credit and its
+limits](#paid-engines-your-credit-and-its-limits)).
 
 Running it again while it's online changes nothing and shows the address.
 
@@ -63,7 +71,7 @@ python -m pip install -r backend\requirements.txt
 powershell -ExecutionPolicy Bypass -File deploy\start_from_pc.ps1 -AppOnly
 ```
 
-**3. Go offline:**
+**4. Go offline:**
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File deploy\stop_from_pc.ps1
@@ -158,6 +166,34 @@ sudo viz-admin add-user lovely boss@example.com --name "Boss" --admin
 
 It asks you to type a password (at least 10 characters). Use `sudo viz-admin list`
 to see everyone. Use `sudo viz-admin password <email>` to reset a password.
+
+### Paid engines: your credit and its limits
+
+The credit at OpenAI or Google is yours and everyone's pictures use it, so the app
+stops a picture **before** it's made when it would go past a limit:
+
+| Limit | Starts at |
+|---|---|
+| Credit left on the engine | you type it in; until then no paid pictures are made |
+| Stop when this much credit is left | US$0.25 |
+| Most to spend a day, all companies together | US$1 (about RM4.50) |
+| Pictures per person a day | 5, one at a time |
+| Best quality | Medium |
+| Pictures per company a month | its `quota` |
+
+Set them on the **Credits** page, where you also see what each company spends and can
+pause all paid pictures. Only the owner of the server sees it. Make yourself one:
+
+```bash
+sudo viz-admin make-owner boss@example.com
+```
+
+(On your own PC: `deploy\admin_from_pc.ps1 make-owner you@example.com`.)
+
+After a top-up, type the new balance on that page. Every paid picture is also a line
+in `pictures.jsonl` in the data folder, to check against the engine's own bill. Keep
+auto-reload **off** at OpenAI and Google: then the credit you bought is the most that
+can ever be spent.
 
 ### Paid engines: who may use them
 

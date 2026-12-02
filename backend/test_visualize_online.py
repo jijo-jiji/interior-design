@@ -27,7 +27,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 os.environ.pop("VIZ_AUTH", None)  # logins on, as on a real server
 
-from backend import main, visualize as V, visualize_app, visualize_auth as A, visualize_projects as P  # noqa: E402
+from backend import main, visualize as V, visualize_app, visualize_auth as A, visualize_credits as C, visualize_projects as P  # noqa: E402
 
 PASSWORD = "a-test-password"
 HASH = A.hash_password(PASSWORD)  # slow on purpose, so once
@@ -68,11 +68,11 @@ def engines(monkeypatch):
     """Stand-in engines. Each makes a picture after a moment, or does what `does` says."""
     does = {"result": PICTURE, "wait": 0.0, "charge": False, "fail": None, "made": []}
 
-    async def make(engine, charged=lambda: None):
+    async def make(engine, charged=lambda usd: None):
         await asyncio.sleep(does["wait"])
         does["made"].append(engine)
         if does["charge"]:
-            charged()
+            charged(None)
         if does["fail"]:
             raise does["fail"]
         return dict(does["result"])
@@ -80,7 +80,7 @@ def engines(monkeypatch):
     async def comfy(*args, **kwargs):
         return await make("comfyui")
 
-    async def gemini(data, prompt, quality, mask, charged=lambda: None):
+    async def gemini(data, prompt, quality, mask, charged=lambda usd: None):
         return await make("gemini", charged)
 
     monkeypatch.setattr(V, "_comfyui_edit", comfy)
@@ -291,9 +291,14 @@ def test_a_demo_picture_is_not_counted(online, engines):
 
 
 def allow(company, *engine_names):
+    """Switched on, with plenty of credit (the credit's own limits: test_visualize_credits.py)."""
     data = A.load()
     data["companies"][company]["engines"] = list(engine_names)
     A.save(data)
+    state = C._read()
+    state["engines"] = {e: {"left": 100} for e in engine_names}
+    state["limits"].update(per_day_usd=100, per_person_per_day=100)
+    C._save(state)
 
 
 def test_a_picture_that_was_charged_counts_even_if_it_is_lost(online, engines, monkeypatch):

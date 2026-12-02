@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex" />
+  <title>AI credits — AI Room Visualizer</title>
+  <script src="https://cdn.tailwindcss.com/3.4.5"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #FAF7F2; color: #2C2724; }
+    .num { min-width: 0; font-size: 16px; border: 1px solid #DDD5CA; border-radius: .5rem; padding: .4rem .6rem; background: #fff; }
+    .num:focus { outline: none; border-color: #2C2724; }
+    .btn { font-size: 14px; font-weight: 700; border-radius: .6rem; padding: .45rem .9rem; border: 1px solid #2C2724; background: #fff; }
+    .btn.dark { background: #2C2724; color: #FAF7F2; }
+    .btn:disabled { opacity: .5; }
+    .bar { height: 8px; border-radius: 99px; background: #EDE6DC; overflow: hidden; } .bar > i { display: block; height: 100%; background: #2C2724; }
+  </style>
+</head>
+<body class="min-h-screen antialiased">
+  <header class="h-14 border-b border-[#DDD5CA] bg-white/90 px-4 md:px-8 flex items-center gap-3">
+    <a href="/visualize/" class="text-sm font-bold text-[#7A6A5C] hover:text-[#2C2724]">← Back</a>
+    <div class="min-w-0">
+      <div class="font-extrabold text-sm">AI credits</div>
+      <p class="text-[11px] text-[#7A6A5C]">Only the owner of this server sees this page</p>
+    </div>
+    <span id="state" class="ml-auto text-[12px] font-bold text-[#7A6A5C]" role="status"></span>
+  </header>
+
+  <main class="max-w-5xl mx-auto p-4 md:p-8 space-y-5">
+    <p id="error" class="hidden text-sm bg-[#FFF4EF] border border-[#E9C2B0] text-[#8A3F22] rounded-lg p-3" role="alert"></p>
+    <div id="all" class="hidden space-y-5">
+      <section id="switch" class="bg-white border border-[#DDD5CA] rounded-2xl p-4 flex flex-wrap items-center gap-3">
+        <div class="min-w-0">
+          <div id="switchText" class="font-extrabold"></div>
+          <p id="todayText" class="text-sm text-[#7A6A5C]"></p>
+        </div>
+        <button id="stop" type="button" class="btn ml-auto"></button>
+      </section>
+
+      <section class="grid gap-4 md:grid-cols-2" id="engines"></section>
+
+      <section class="bg-white border border-[#DDD5CA] rounded-2xl p-4 space-y-3">
+        <h2 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C]">Limits for everyone</h2>
+        <form id="limits" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <label class="block text-xs font-bold text-[#7A6A5C]">Most to spend a day (US$)
+            <input id="per_day_usd" class="num w-full mt-1" type="number" min="0.01" max="1000" step="0.01" required />
+            <span id="per_day_rm" class="font-normal"></span></label>
+          <label class="block text-xs font-bold text-[#7A6A5C]">Pictures per person a day
+            <input id="per_person_per_day" class="num w-full mt-1" type="number" min="1" max="1000" step="1" required /></label>
+          <label class="block text-xs font-bold text-[#7A6A5C]">Best quality
+            <select id="quality" class="num w-full mt-1"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+          <label class="block text-xs font-bold text-[#7A6A5C]">Stop when this much credit is left (US$)
+            <input id="reserve_usd" class="num w-full mt-1" type="number" min="0" max="1000" step="0.01" required />
+            <span id="reserve_rm" class="font-normal"></span></label>
+          <div class="sm:col-span-2 lg:col-span-4"><button class="btn dark">Save limits</button></div>
+        </form>
+      </section>
+
+      <section class="bg-white border border-[#DDD5CA] rounded-2xl p-4 space-y-3">
+        <h2 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C]">Companies</h2>
+        <p class="text-sm text-[#7A6A5C]">A paid engine works for a company only when it's ticked here and the company has a monthly limit.</p>
+        <div id="companies" class="space-y-2"></div>
+      </section>
+    </div>
+  </main>
+
+<script>
+const $ = id => document.getElementById(id);
+const NAME = { openai: 'OpenAI', gemini: 'Google Gemini', comfyui: 'Local GPU (free)' };
+const WHERE = { openai: 'platform.openai.com (Billing)', gemini: 'aistudio.google.com (Billing)' };
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+let S = null;
+const rm = usd => `RM${(usd * S.rm).toFixed(2)}`;
+const money = usd => `US$${usd.toFixed(2)} (${rm(usd)})`;
+
+function showError(t) { $('error').textContent = t; $('error').classList.toggle('hidden', !t); }
+async function call(url, body) {
+  const res = await fetch(url, body ? { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined);
+  if (res.status === 401) { location.href = '/visualize/login.html'; throw new Error('Please log in.'); }
+  let d = {};
+  try { d = await res.json(); } catch { throw new Error('The server could not be reached. Check the connection and try again.'); }
+  if (!res.ok) throw new Error(typeof d.detail === 'string' ? d.detail : 'That could not be saved. Check the numbers.');
+  return d;
+}
+async function save(url, body) {
+  $('state').textContent = 'Saving…';
+  try { S = await call(url, body); showError(''); $('state').textContent = 'Saved'; draw(); }
+  catch (err) { $('state').textContent = 'Not saved'; showError(err.message); draw(); }
+}
+
+function draw() {
+  const L = S.limits;
+  $('all').classList.remove('hidden');
+  $('switchText').textContent = L.stopped ? 'Paid pictures are paused' : 'Paid pictures are on';
+  $('switch').style.borderColor = L.stopped ? '#B0623F' : '#DDD5CA';
+  $('todayText').textContent = `Today: ${money(S.today.usd)} of ${money(L.per_day_usd)} · ${S.today.pictures} picture${S.today.pictures === 1 ? '' : 's'}` + (S.being_made ? ` · ${S.being_made} being made` : '');
+  $('stop').textContent = L.stopped ? 'Turn back on' : 'Pause all paid pictures';
+  $('stop').classList.toggle('dark', L.stopped);
+
+  $('engines').innerHTML = '';
+  S.engines.forEach(e => {
+    const usable = e.left === null ? 0 : Math.max(0, Math.floor((e.left - L.reserve_usd) / e.about + 1e-9));
+    const c = document.createElement('div');
+    c.className = 'bg-white border border-[#DDD5CA] rounded-2xl p-4 space-y-2';
+    c.innerHTML = `<div class="flex items-center gap-2"><h2 class="font-extrabold">${NAME[e.engine]}</h2>
+        <span class="ml-auto text-[11px] font-bold ${e.key ? 'text-green-700' : 'text-[#B0623F]'}">${e.key ? '● Key set' : '○ No key on the server'}</span></div>
+      <div class="text-2xl font-extrabold">${e.left === null ? 'Not set yet' : money(e.left)}</div>
+      <p class="text-sm text-[#7A6A5C]">${e.left === null ? 'No pictures are made on this engine until you type its credit below.' : `About ${usable} more pictures (about ${rm(e.about)} each at most)`}</p>
+      <p class="text-sm text-[#7A6A5C]">This month: ${money(e.usd)} · ${e.pictures} picture${e.pictures === 1 ? '' : 's'}</p>
+      <form class="flex flex-wrap items-end gap-2">
+        <label class="text-xs font-bold text-[#7A6A5C]">Credit now<input class="num block mt-1 w-28" type="number" min="0" step="0.01" required aria-label="${NAME[e.engine]} credit now" /></label>
+        <select class="num" aria-label="Currency"><option value="usd">US$</option><option value="rm">RM</option></select>
+        <button class="btn">Save</button>
+      </form>
+      <p class="text-[11px] text-[#7A6A5C]">After a top-up, or to correct it, type the balance shown at ${WHERE[e.engine]}.</p>`;
+    c.querySelector('form').onsubmit = ev => {
+      ev.preventDefault();
+      const n = Number(c.querySelector('input').value);
+      save('/api/visualize/owner/credit', { engine: e.engine, left_usd: c.querySelector('select').value === 'rm' ? n / S.rm : n });
+    };
+    $('engines').appendChild(c);
+  });
+
+  for (const k of ['per_day_usd', 'per_person_per_day', 'quality', 'reserve_usd']) if (document.activeElement !== $(k)) $(k).value = L[k];
+  hints();
+
+  $('companies').innerHTML = '';
+  S.companies.forEach(c => {
+    const row = document.createElement('form');
+    row.className = 'border border-[#EDE6DC] rounded-xl p-3 flex flex-wrap items-end gap-x-4 gap-y-2';
+    const part = c.quota ? Math.min(100, Math.round(100 * c.used / c.quota)) : 0;
+    row.innerHTML = `<div class="min-w-[10rem] flex-1"><div class="font-bold text-sm">${esc(c.name)}</div>
+        <p class="text-[12px] text-[#7A6A5C]">${c.used} of ${c.quota ?? 'no limit'} pictures this month · ${money(c.usd)} spent</p>
+        <div class="bar mt-1"><i style="width:${part}%"></i></div></div>
+      <label class="text-xs font-bold text-[#7A6A5C]">Pictures a month<input name="quota" class="num block mt-1 w-24" type="number" min="0" max="100000" step="1" value="${c.quota ?? ''}" placeholder="none" /></label>
+      <fieldset class="text-sm"><legend class="text-xs font-bold text-[#7A6A5C]">Paid engines</legend>
+        ${['openai', 'gemini'].map(e => `<label class="mr-3"><input type="checkbox" name="${e}" ${c.engines.includes(e) ? 'checked' : ''} class="accent-[#2C2724]" /> ${NAME[e]}</label>`).join('')}</fieldset>
+      <label class="text-xs font-bold text-[#7A6A5C]">Salespeople use<select name="sales_engine" class="num block mt-1">
+        ${['comfyui', 'openai', 'gemini'].map(e => `<option value="${e}" ${c.sales_engine === e ? 'selected' : ''}>${NAME[e]}</option>`).join('')}</select></label>
+      <button class="btn">Save</button>`;
+    row.onsubmit = ev => {
+      ev.preventDefault();
+      const f = new FormData(row);
+      save('/api/visualize/owner/company/' + encodeURIComponent(c.id), { quota: Number(f.get('quota') || 0), engines: ['openai', 'gemini'].filter(e => f.get(e)), sales_engine: f.get('sales_engine') });
+    };
+    $('companies').appendChild(row);
+  });
+  if (!S.companies.length) $('companies').textContent = 'No companies yet.';
+}
+function hints() { $('per_day_rm').textContent = rm(Number($('per_day_usd').value) || 0); $('reserve_rm').textContent = rm(Number($('reserve_usd').value) || 0); }
+$('per_day_usd').oninput = $('reserve_usd').oninput = hints;
+$('limits').onsubmit = ev => {
+  ev.preventDefault();
+  save('/api/visualize/owner/limits', { per_day_usd: Number($('per_day_usd').value), per_person_per_day: Number($('per_person_per_day').value), quality: $('quality').value, reserve_usd: Number($('reserve_usd').value) });
+};
+$('stop').onclick = () => save('/api/visualize/owner/limits', { stopped: !S.limits.stopped });
+async function load() { try { S = await call('/api/visualize/owner/credits'); showError(''); draw(); } catch (err) { showError(err.message); } }
+load();
+// Kept fresh while it's open, but not while something is being typed.
+setInterval(() => { if (!document.hidden && !['INPUT', 'SELECT'].includes(document.activeElement?.tagName)) load(); }, 15000);
+</script>
+</body>
+</html>
