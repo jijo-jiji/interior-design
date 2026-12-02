@@ -91,6 +91,30 @@ Notes for the browser:
 - **The 3D view:** runs in an iframe.
 
 
+## One login for everything
+
+Normally the office server's login covers only the AI visualizer: on the office
+network the tablets, the Studio and the quotes work without one. Started with
+`STATIC_TRACE_LOGIN=everything`, the login covers everything, with the same
+companies and people as the visualizer (`deploydmin_from_pc.ps1`, or the
+Credits page):
+
+- Every page and the API need a login. A page sends you to the login page and
+  back to where you were.
+- Each company sees only its own quotes, and has its own price list: it starts
+  as the sample, and only the company's admin changes it (no admin key in this
+  mode). Quotes made before the logins, and the office's price list, are the
+  server owner's company's.
+- A client opens their proposal from their own link, `/c/<link>` (each quote's
+  `client_url`), without a login: the 3D proposal, the PDF, the pictures and
+  the deposit. The office's links by quote number (`/view/…`, `/pdf/…`,
+  `/pictures/…`) need a login in this mode.
+- Open without a login: the login and invite pages, a client's link, a
+  tablet's set-up (`/setup`) and the app's download.
+
+The sales app can't log in yet, so the tablets stop working in this mode. Use
+it for the server put online until the app has its login screen.
+
 ## The price list (catalogue)
 
 Every price, size, finish multiplier, benchtop rate, tax rate and layout rule

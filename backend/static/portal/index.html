@@ -220,6 +220,9 @@
     let currentStyle = 'japandi';
     const urlParams = new URLSearchParams(window.location.search);
     const quoteId = urlParams.get('quote_id') || urlParams.get('id') || 'QT-992AC14B';
+    // The client's own link (/c/<token>) opens without a login; ?id= is the office's.
+    const clientToken = urlParams.get('c');
+    const API = clientToken ? `/api/client/${encodeURIComponent(clientToken)}` : `/api/projects/${quoteId}`;
 
     const STYLE_PRESETS = {
       japandi: { name: 'Japandi Natural', mult: 1.0, wall: 0xf5f3ed, base: 0xc4a47c, top: 0xf8f7f2, wallCab: 0xeeebe2, handle: 0xd4af37 },
@@ -481,7 +484,7 @@
 
     async function loadProposal() {
       try {
-        const res = await fetch(`/api/projects/${quoteId}`);
+        const res = await fetch(API);
         if (!res.ok) throw new Error('Proposal not found');
         project = await res.json();
 
@@ -606,7 +609,7 @@
       }
 
       try {
-        const res = await fetch(`/api/projects/${quoteId}/deposit`, { method: 'POST' });
+        const res = await fetch(`${API}/deposit`, { method: 'POST' });
         if (!res.ok) throw new Error('Payment processing failed');
         const data = await res.json();
         project.deposit_paid = 250.0;
@@ -630,7 +633,7 @@
 
     function downloadClientPdf() {
       if (!project) return;
-      window.open(`/pdf/${project.quote_id}`, '_blank');
+      window.open(clientToken ? `${API}/pdf` : `/pdf/${project.quote_id}`, '_blank');
     }
 
     function copyShareLink() {

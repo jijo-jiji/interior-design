@@ -17,6 +17,10 @@ running on your own PC). What it covers depends on which server runs:
 Either way the login page, the client view links (/share) and /health are open.
 
     VIZ_AUTH=off            no login (local use only; never put this online)
+    STATIC_TRACE_LOGIN=everything
+                            main.py: the login covers everything, not just the
+                            visualizer, and each company sees only its own quotes
+                            and price list (for putting the whole system online)
     VIZ_SECURE_COOKIE=1     send the session cookie over HTTPS only (set this online)
 """
 
@@ -32,6 +36,7 @@ import secrets
 import threading
 import time
 from datetime import datetime, timedelta, timezone
+from urllib.parse import quote as url_quote
 from typing import Any, Callable
 
 from fastapi import APIRouter, Body, HTTPException, Request
@@ -49,11 +54,29 @@ _lock = threading.Lock()
 _OPEN = re.compile(r"/(health|visualize/login\.html|visualize/view\.html|visualize/join\.html|visualize/i18n\.js"
                    r"|api/visualize/auth/(login|logout|me|invite|join)|api/visualize/share/.*)")
 
+# With the login on everything: what a client opens from their link (and the static
+# proposal page that shows it), a tablet's first set-up, and the app's download.
+_OPEN_EVERYWHERE = re.compile(r"/(c/[A-Za-z0-9_-]{16,64}|api/client/[A-Za-z0-9_-]{16,64}(/[a-z0-9/]*)?"
+                              r"|portal(/.*)?|setup(/[A-Za-z0-9._-]*)?|download/apk|favicon\.ico)")
+
 router = APIRouter(prefix="/auth")
 
 
 def auth_on() -> bool:
     return os.environ.get("VIZ_AUTH", "on").lower() not in {"off", "0", "false", "no"}
+
+
+def login_everywhere() -> bool:
+    """STATIC_TRACE_LOGIN=everything: the office server's login covers the Studio, the
+    sales app, the quotes and the price list too, and each company sees only its own.
+    Without it, only the visualizer: the tablets on the office network work as before."""
+    return auth_on() and os.environ.get("STATIC_TRACE_LOGIN", "").strip().lower() == "everything"
+
+
+def home_company() -> str:
+    """The company of the server's owner. Quotes made before there were logins are its."""
+    owners = sorted(u["company"] for u in load()["users"].values() if u.get("owner"))
+    return owners[0] if owners else LOCAL_COMPANY
 
 
 def _now() -> str:
@@ -321,12 +344,24 @@ def _is_visualizer(path: str) -> bool:
 
 
 async def gate(request: Request, call_next):
-    """Middleware for the office server (main.py): the login covers the
-    visualizer. The tablets' quotes, the Studio and the clients' quote pages
-    have no login of their own and keep working."""
-    if not _is_visualizer(request.scope["path"]):
+    """Middleware for the office server (main.py). Normally the login covers the
+    visualizer, and the tablets' quotes, the Studio and the clients' quote pages work
+    as before. With STATIC_TRACE_LOGIN=everything it covers everything but a client's
+    own links, a tablet's set-up and the app download."""
+    path = request.scope["path"]
+    if login_everywhere():
+        if _OPEN_EVERYWHERE.fullmatch(path):
+            return await call_next(request)
+    elif not _is_visualizer(path):
         return await call_next(request)
     return await gate_everything(request, call_next)
+
+
+def _login_page(request: Request) -> str:
+    """The login page, coming back here afterwards."""
+    query = request.scope.get("query_string", b"").decode("latin-1")
+    here = request.scope["path"] + (f"?{query}" if query else "")
+    return "/visualize/login.html?next=" + url_quote(here, safe="")
 
 
 async def gate_everything(request: Request, call_next):
@@ -341,7 +376,7 @@ async def gate_everything(request: Request, call_next):
         if not user:
             if path.startswith("/api/") or request.method != "GET":
                 return JSONResponse({"detail": "Please log in."}, status_code=401)
-            return RedirectResponse(url="/visualize/login.html")
+            return RedirectResponse(url=_login_page(request))
         request.state.user = user
     return await call_next(request)
 

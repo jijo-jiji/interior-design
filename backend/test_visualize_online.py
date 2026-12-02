@@ -18,6 +18,8 @@ import subprocess
 import sys
 import time
 
+from urllib.parse import quote
+
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
@@ -88,6 +90,11 @@ def engines(monkeypatch):
     return does  # OpenAI's is left real: without a key it only makes the demo picture
 
 
+def login_page(back_to: str) -> str:
+    """The login page, coming back to back_to afterwards."""
+    return "/visualize/login.html?next=" + quote(back_to, safe="")
+
+
 def login(client: TestClient, email: str) -> TestClient:
     r = client.post("/api/visualize/auth/login", json={"email": email, "password": PASSWORD})
     assert r.status_code == 200, r.text
@@ -133,7 +140,7 @@ def test_the_tablets_and_clients_need_no_login_on_the_office_server(office, meth
 def test_the_visualizers_pages_ask_for_a_login(office, online, path):
     for client in (office, online):
         r = client.get(path)
-        assert r.status_code == 307 and r.headers["location"] == "/visualize/login.html", (path, r.status_code)
+        assert r.status_code == 307 and r.headers["location"] == login_page(path), (path, r.status_code)
 
 
 @pytest.mark.parametrize("method,path", [
@@ -229,7 +236,7 @@ def test_a_made_up_host_header_opens_nothing(app, monkeypatch):
     monkeypatch.setattr(starlette.requests.HTTPConnection, "url", property(lambda self: URL("http://x/health?/api/visualize")))
     c = TestClient(app, follow_redirects=False)
     assert c.get("/api/visualize/projects", headers={"Host": "x/health?"}).status_code == 401
-    assert c.get("/visualize/measure.html", headers={"Host": "x/health?"}).headers["location"] == "/visualize/login.html"
+    assert c.get("/visualize/measure.html", headers={"Host": "x/health?"}).headers["location"] == login_page("/visualize/measure.html")
     login(c, "sales@bravo.test")
     assert c.get("/api/visualize/projects").status_code == 200
 
@@ -255,7 +262,7 @@ def test_logged_out_the_credits_page_asks_for_a_login(office, online):
     for client in (office, online):
         for path in CREDITS_PAGE[:3]:
             r = client.get(path)
-            assert r.status_code == 307 and r.headers["location"] == "/visualize/login.html", path
+            assert r.status_code == 307 and r.headers["location"] == login_page(path), path
 
 
 def test_the_owner_gets_the_credits_page(office, online):

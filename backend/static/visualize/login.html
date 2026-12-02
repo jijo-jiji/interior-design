@@ -38,7 +38,10 @@ $('form').onsubmit = async e => {
       body: JSON.stringify({ email: $('email').value, password: $('password').value }) });
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || 'Could not log in.');
-    location.href = '/visualize/';
+    // Back to the page that asked for the login: only an address on this server
+    // (no "//", no backslash, no spaces or tabs, which browsers would drop).
+    const next = new URLSearchParams(location.search).get('next') || '';
+    location.href = /^\/(?![\/\\])[^\s\\\u0000-\u001f]*$/.test(next) ? next : '/visualize/';
   } catch (err) {
     $('error').textContent = err.message; $('error').classList.remove('hidden');
   } finally { $('go').disabled = false; }

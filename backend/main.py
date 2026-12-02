@@ -35,21 +35,23 @@ from reportlab.platypus import (
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 import os
 import re
+import secrets
 import tempfile
 import base64
+from pathlib import Path
 
 try:
     from backend.dxf_exporter import generate_dxf
     from backend.cutlist_generator import generate_cutlist_csv
     from backend import catalog as catalog_lib
     from backend.visualize import owner_pages, router as visualize_router
-    from backend.visualize_auth import gate as login_gate
+    from backend.visualize_auth import current_user, gate as login_gate, home_company, login_everywhere
 except ImportError:
     from dxf_exporter import generate_dxf
     from cutlist_generator import generate_cutlist_csv
     import catalog as catalog_lib
     from visualize import owner_pages, router as visualize_router
-    from visualize_auth import gate as login_gate
+    from visualize_auth import current_user, gate as login_gate, home_company, login_everywhere
 
 # HTTPS for the browser sales app (needs the `cryptography` package; without
 # it the server still runs, over http only).
@@ -75,9 +77,10 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-# Login for the visualizer's pages and API (see visualize_auth.py; VIZ_AUTH=off for
-# local use only). Quotes, prices and the Studio have no login: keep this server on
-# the office network, and put visualize_app.py online instead.
+# Login (see visualize_auth.py; VIZ_AUTH=off for local use only). Normally it covers
+# the visualizer, and quotes, prices and the Studio have none: keep this server on the
+# office network. With STATIC_TRACE_LOGIN=everything it covers everything, and each
+# company sees only its own quotes and price list.
 app.middleware("http")(login_gate)
 
 # Set by `python main.py` when the secure (https) server is running.
@@ -106,6 +109,39 @@ async def sales_app_over_https(request: Request, call_next):
 # Prices, sizes, finishes, tax and the pricing rules are data, not code: see
 # catalog.py. The store keeps the current catalogue and every earlier version.
 catalogs = catalog_lib.CatalogStore()
+_company_catalogs: dict[tuple[str, str], "catalog_lib.CatalogStore"] = {}
+
+
+# ─── Whose quotes and prices (STATIC_TRACE_LOGIN=everything) ──────────────────
+
+def _viewer_company(request: Request | None) -> str | None:
+    """With the login on everything, the company of whoever asks. Otherwise None:
+    the office network sees every quote and the one price list, as before."""
+    if request is None or not login_everywhere():
+        return None
+    return current_user(request)["company"]
+
+
+def _own(project: dict[str, Any] | None, request: Request, home: str | None = None) -> dict[str, Any]:
+    """The quote if it is the asker's company's; else 404, as if there were none.
+    Quotes from before the logins belong to the server owner's company."""
+    company = _viewer_company(request)
+    if not project or (company is not None and (project.get("company") or home or home_company()) != company):
+        raise HTTPException(status_code=404, detail="Project not found")
+    return project
+
+
+def _catalogs(request: Request | None = None) -> "catalog_lib.CatalogStore":
+    """The price list of whoever asks: each company its own (it starts as the sample),
+    the owner's company the one the office had. Without the login on everything,
+    the office's one."""
+    company = _viewer_company(request)
+    if company is None or company == home_company():
+        return catalogs
+    key = (str(catalogs.directory), company)
+    if key not in _company_catalogs:
+        _company_catalogs[key] = catalog_lib.CatalogStore(Path(catalogs.directory) / "companies" / company)
+    return _company_catalogs[key]
 
 # ─── Schemas ─────────────────────────────────────────────────────────────────
 
@@ -202,6 +238,7 @@ class LineItem(BaseModel):
     total: float
 
 class QuoteResponse(BaseModel):
+    client_url: str | None = None  # the link for the client: /c/<token>, opens without a login
     quote_id: str
     salesperson_id: str
     created_at: str
@@ -218,13 +255,14 @@ def health():
     return {"status": "ok", "service": "static-trace-api"}
 
 
-def _catalog_for(request: "QuoteRequest") -> "catalog_lib.Catalog":
+def _catalog_for(request: "QuoteRequest", store: "catalog_lib.CatalogStore | None" = None) -> "catalog_lib.Catalog":
     """The catalogue version the app priced with, else the current one."""
+    store = store or catalogs
     if request.catalog_version is not None:
-        found = catalogs.get_version(request.catalog_version)
+        found = store.get_version(request.catalog_version)
         if found is not None:
             return found
-    return catalogs.current()
+    return store.current()
 
 
 def price_quote(
@@ -252,10 +290,17 @@ def price_quote(
 
 
 @app.post("/quote", response_model=QuoteResponse)
-def create_quote(request: QuoteRequest):
+def create_quote(request: QuoteRequest, http: Request):
     quote_id = request.quote_id if (request.quote_id and request.quote_id.startswith("QT-")) else f"QT-{uuid.uuid4().hex[:8].upper()}"
 
-    catalog = _catalog_for(request)
+    # A quote sent again keeps its company and client link; another company's
+    # quote number can't be taken over.
+    company = _viewer_company(http)
+    before = _load_projects_db().get(quote_id)
+    if before is not None and company is not None and (before.get("company") or home_company()) != company:
+        raise HTTPException(status_code=409, detail="That quote number belongs to someone else.")
+
+    catalog = _catalog_for(request, _catalogs(http))
     line_items, subtotal, gst, total_price = price_quote(request, catalog)
 
     # Pictures first, so the PDF can print them. A quote sent again without
@@ -307,7 +352,13 @@ def create_quote(request: QuoteRequest):
         "pdf_path": pdf_path,
         "pdf_url": f"/pdf/{quote_id}",
         "has_signature": bool(request.signature_base64),
+        "client_token": (before or {}).get("client_token") or secrets.token_urlsafe(16),
     }
+    if company is not None:
+        record["company"] = company
+        record["made_by"] = current_user(http)["email"]
+    elif (before or {}).get("company"):
+        record["company"] = before["company"]
     if request.floor_plan:
         record["floor_plan"] = _store_floor_plan(quote_id, request.floor_plan)
     if capture:
@@ -335,6 +386,7 @@ def create_quote(request: QuoteRequest):
         gst=gst,
         total_price=total_price,
         pdf_url=f"/pdf/{quote_id}",
+        client_url=f"/c/{record['client_token']}",
     )
 
 
@@ -689,28 +741,45 @@ def _normalize_project(project: dict[str, Any]) -> dict[str, Any]:
 
 # ─── Studio Web Workbench REST Endpoints ─────────────────────────────────────
 
+def _with_link(project: dict[str, Any]) -> dict[str, Any]:
+    p = _normalize_project(project)
+    p["client_url"] = f"/c/{p['client_token']}" if p.get("client_token") else None
+    return p
+
+
 @app.get("/api/projects")
-def list_projects():
-    """Returns all projects / quotes submitted by mobile sales reps or studio."""
+def list_projects(request: Request):
+    """Returns the projects / quotes submitted by mobile sales reps or studio
+    (with the login on everything, the asker's company's only)."""
     db = _load_projects_db()
-    items = [_normalize_project(item) for item in db.values()]
+    company, home = _viewer_company(request), home_company()
+    items = [_with_link(item) for item in db.values()
+             if not item.get("draft") and (company is None or (item.get("company") or home) == company)]
     items.sort(key=lambda x: x.get("created_at", ""), reverse=True)
     return items
 
 
 @app.get("/api/projects/{quote_id}")
-def get_project(quote_id: str):
+def get_project(quote_id: str, request: Request):
     """Retrieves full project JSON for 3D Studio inspection and editing."""
+    return _with_link(_own(_load_projects_db().get(quote_id), request))
+
+
+@app.post("/api/projects/{quote_id}/client-link")
+def make_client_link(quote_id: str, request: Request):
+    """The client's link for a quote made before there were links."""
     db = _load_projects_db()
-    project = db.get(quote_id)
-    if not project:
-        raise HTTPException(status_code=404, detail="Project not found")
-    return _normalize_project(project)
+    project = _own(db.get(quote_id), request)
+    if not project.get("client_token"):
+        project["client_token"] = secrets.token_urlsafe(16)
+        _save_projects_db(db)
+    return {"client_url": f"/c/{project['client_token']}"}
 
 
 @app.get("/api/projects/{quote_id}/plan.png")
-def get_project_plan(quote_id: str):
+def get_project_plan(quote_id: str, request: Request):
     """The floor plan picture a project's room was read from."""
+    _own(_load_projects_db().get(quote_id), request)
     path = os.path.join(PLAN_DIR, f"{quote_id}.png")
     if not _QUOTE_ID.match(quote_id) or not os.path.exists(path):
         raise HTTPException(status_code=404, detail="No floor plan for this project")
@@ -718,8 +787,14 @@ def get_project_plan(quote_id: str):
 
 
 @app.get("/api/projects/{quote_id}/picture/{n}")
-def get_project_picture(quote_id: str, n: int):
+def get_project_picture(quote_id: str, n: int, request: Request):
     """One picture of a project's design (1 is the first)."""
+    if login_everywhere():
+        _own(_load_projects_db().get(quote_id), request)
+    return _picture_response(quote_id, n)
+
+
+def _picture_response(quote_id: str, n: int):
     files = _picture_files(quote_id)
     if n < 1 or n > len(files):
         raise HTTPException(status_code=404, detail="No such picture for this project")
@@ -732,12 +807,17 @@ class PicturesUpload(BaseModel):
 
 
 @app.post("/api/projects/{quote_id}/pictures")
-def upload_pictures(quote_id: str, body: PicturesUpload):
+def upload_pictures(quote_id: str, body: PicturesUpload, request: Request):
     """Pictures of a design taken before the quote is sent (the app's
     "Pictures" button), stored so the client can open them from a link. A
     quote sent later brings its own and replaces these."""
     if not _QUOTE_ID.match(quote_id):
         raise HTTPException(status_code=404, detail="Unknown quote")
+    company = _viewer_company(request)
+    if company is not None:  # its own company's quote, or one not sent yet
+        before = _load_projects_db().get(quote_id)
+        if before is not None:
+            _own(before, request)
     accepted = _accept_pictures(body.images)
     if not accepted:
         raise HTTPException(status_code=422, detail="No usable pictures (JPEG or PNG, within the size limit)")
@@ -746,15 +826,29 @@ def upload_pictures(quote_id: str, body: PicturesUpload):
     db = _load_projects_db()
     if quote_id in db:
         db[quote_id]["pictures"] = urls
+    elif company is not None:
+        # Not sent yet: a draft that is this company's, so the pictures have an owner
+        # and a client link. The Studio doesn't list drafts; sending the quote takes it over.
+        db[quote_id] = {"quote_id": quote_id, "draft": True, "company": company, "made_by": current_user(request)["email"],
+                        "client_name": "", "created_at": datetime.utcnow().isoformat() + "Z", "pictures": urls,
+                        "client_token": secrets.token_urlsafe(16)}
+    if quote_id in db:
         _save_projects_db(db)
-    return {"count": len(urls), "urls": urls, "page_url": f"/pictures/{quote_id}"}
+    page = f"/api/client/{db[quote_id]['client_token']}/pictures" if company is not None else f"/pictures/{quote_id}"
+    return {"count": len(urls), "urls": urls, "page_url": page}
 
 
 @app.get("/pictures/{quote_id}", response_class=HTMLResponse)
-def pictures_page(quote_id: str):
+def pictures_page(quote_id: str, request: Request):
     """What the client opens from the message: the pictures of their design,
     big on a phone, each with a Save link. The quote id is checked, so the
     page only ever holds file addresses the server made."""
+    if login_everywhere():
+        _own(_load_projects_db().get(quote_id), request)
+    return _pictures_html(quote_id, f"/api/projects/{quote_id}/picture")
+
+
+def _pictures_html(quote_id: str, base: str) -> HTMLResponse:
     files = _picture_files(quote_id)
     if not files:
         raise HTTPException(status_code=404, detail="No pictures for this project")
@@ -763,8 +857,8 @@ def pictures_page(quote_id: str):
     heading = f"Your kitchen design" + (f", {name}" if name else "")
     note = _scene_note((db.get(quote_id) or {}).get("scene"))
     figures = "".join(
-        f'<figure><img src="/api/projects/{quote_id}/picture/{n}" alt="Picture {n} of your kitchen design">'
-        f'<figcaption><a href="/api/projects/{quote_id}/picture/{n}" download="kitchen-{quote_id}-{n}.jpg">Save picture {n}</a></figcaption></figure>'
+        f'<figure><img src="{base}/{n}" alt="Picture {n} of your kitchen design">'
+        f'<figcaption><a href="{base}/{n}" download="kitchen-{quote_id}-{n}.jpg">Save picture {n}</a></figcaption></figure>'
         for n in range(1, len(files) + 1)
     )
     return HTMLResponse(
@@ -783,13 +877,10 @@ def pictures_page(quote_id: str):
 
 
 @app.put("/api/projects/{quote_id}")
-def update_project(quote_id: str, updated: dict[str, Any]):
+def update_project(quote_id: str, updated: dict[str, Any], request: Request):
     """Saves studio modifications (repositioned cabinets, style changes)."""
     db = _load_projects_db()
-    if quote_id not in db:
-        raise HTTPException(status_code=404, detail="Project not found")
-    
-    project = db[quote_id]
+    project = _own(db.get(quote_id), request)
     
     # Handle cabinets update from either web or mobile schema
     if "cabinets" in updated or "placed_cabinets" in updated:
@@ -828,11 +919,14 @@ def update_project(quote_id: str, updated: dict[str, Any]):
 
 
 @app.post("/api/projects/{quote_id}/deposit")
-def pay_project_deposit(quote_id: str):
+def pay_project_deposit(quote_id: str, request: Request):
     """Processes customer online slot deposit reservation (RM250)."""
+    _own(_load_projects_db().get(quote_id), request)
+    return _deposit(quote_id)
+
+
+def _deposit(quote_id: str):
     db = _load_projects_db()
-    if quote_id not in db:
-        raise HTTPException(status_code=404, detail="Project not found")
     project = db[quote_id]
     project["deposit_paid"] = 250.0
     project["deposit_paid_at"] = datetime.utcnow().isoformat() + "Z"
@@ -851,26 +945,30 @@ def _require_admin(supplied: str | None) -> None:
 
 
 @app.get("/api/catalog")
-def get_catalog(version: int | None = None):
+def get_catalog(request: Request, version: int | None = None):
     """The catalogue: modules and prices, pricing rules, finishes, benchtops,
     labour, tax and the layout generator's sizes. ``?version=N`` returns an
-    earlier version (the one a quote was priced with)."""
-    found = catalogs.current() if version is None else catalogs.get_version(version)
+    earlier version (the one a quote was priced with). With the login on
+    everything, the asker's company's own."""
+    store = _catalogs(request)
+    found = store.current() if version is None else store.get_version(version)
     if found is None:
         raise HTTPException(status_code=404, detail=f"Catalogue version {version} not found")
     doc = found.api_dict()
-    doc["requires_admin_key"] = bool(os.environ.get("CATALOG_ADMIN_KEY"))
+    doc["requires_admin_key"] = bool(os.environ.get("CATALOG_ADMIN_KEY")) and not login_everywhere()
     return doc
 
 
 @app.get("/api/catalog/versions")
-def list_catalog_versions():
-    return {"current": catalogs.current().version, "versions": catalogs.versions()}
+def list_catalog_versions(request: Request):
+    store = _catalogs(request)
+    return {"current": store.current().version, "versions": store.versions()}
 
 
 @app.put("/api/catalog")
 def update_catalog(
     payload: dict[str, Any],
+    request: Request,
     x_admin_key: str | None = Header(default=None),
 ):
     """Saves a new catalogue version.
@@ -881,13 +979,18 @@ def update_catalog(
     (``{"cabinets": {type: price}, "styles": {...}, "labour_rate_per_cabinet": n}``)
     still works.
     """
-    _require_admin(x_admin_key)
+    if login_everywhere():  # the company's admin, instead of a shared key
+        if current_user(request).get("role") != "admin":
+            raise HTTPException(status_code=403, detail="Only your company's admin can change the price list.")
+    else:
+        _require_admin(x_admin_key)
+    store = _catalogs(request)
     try:
         if "modules" in payload or "families" in payload:
             document = {k: v for k, v in payload.items() if k != "base_version"}
-            new = catalogs.save(document, payload.get("base_version"))
+            new = store.save(document, payload.get("base_version"))
         else:
-            new = catalogs.update_legacy(payload)
+            new = store.update_legacy(payload)
     except catalog_lib.CatalogConflict as err:
         raise HTTPException(status_code=409, detail=str(err))
     except catalog_lib.ValidationError as err:
@@ -902,12 +1005,9 @@ def update_catalog(
 
 
 @app.get("/api/export/{quote_id}/dxf")
-def export_dxf(quote_id: str):
+def export_dxf(quote_id: str, request: Request):
     """Exports project geometry to AutoCAD R12 ASCII DXF for factory cutting."""
-    db = _load_projects_db()
-    project = db.get(quote_id)
-    if not project:
-        raise HTTPException(status_code=404, detail="Project not found")
+    project = _own(_load_projects_db().get(quote_id), request)
 
     dxf_content = generate_dxf(project)
     return Response(
@@ -920,12 +1020,9 @@ def export_dxf(quote_id: str):
 
 
 @app.get("/api/export/{quote_id}/cutlist")
-def export_cutlist(quote_id: str):
+def export_cutlist(quote_id: str, request: Request):
     """Exports CNC precision cutting schedule CSV for factory nesting & beam saws."""
-    db = _load_projects_db()
-    project = db.get(quote_id)
-    if not project:
-        raise HTTPException(status_code=404, detail="Project not found")
+    project = _own(_load_projects_db().get(quote_id), request)
 
     cutlist_csv = generate_cutlist_csv(project)
     return Response(
@@ -938,7 +1035,13 @@ def export_cutlist(quote_id: str):
 
 
 @app.get("/pdf/{quote_id}")
-def get_pdf(quote_id: str):
+def get_pdf(quote_id: str, request: Request):
+    if login_everywhere():
+        _own(_load_projects_db().get(quote_id), request)
+    return _pdf_response(quote_id)
+
+
+def _pdf_response(quote_id: str):
     path = _pdf_store.get(quote_id)
     if not path or not os.path.exists(path):
         # _pdf_store is in-memory, so after a restart fall back to the stored
@@ -1299,6 +1402,55 @@ app.include_router(owner_pages)  # the owner's Credits page, before /visualize b
 VISUALIZE_DIR = os.path.join(os.path.dirname(__file__), "static", "visualize")
 os.makedirs(VISUALIZE_DIR, exist_ok=True)
 app.mount("/visualize", StaticFiles(directory=VISUALIZE_DIR, html=True), name="visualize")
+
+# ─── The client's link (opens without a login) ────────────────────────────────
+_CLIENT_TOKEN = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
+_NOT_FOR_CLIENTS = ("pdf_path", "client_token", "company", "made_by", "capture")
+
+
+def _by_client_token(token: str) -> dict[str, Any]:
+    if _CLIENT_TOKEN.match(token or ""):
+        for project in _load_projects_db().values():
+            known = project.get("client_token")
+            if known and secrets.compare_digest(known, token):
+                return project
+    raise HTTPException(status_code=404, detail="This link is not active any more.")
+
+
+@app.get("/c/{token}")
+def client_link(token: str):
+    """What the client opens from the message: their proposal."""
+    _by_client_token(token)
+    return RedirectResponse(url=f"/portal/?c={token}")
+
+
+@app.get("/api/client/{token}")
+def client_proposal(token: str):
+    project = _normalize_project(_by_client_token(token))
+    for key in _NOT_FOR_CLIENTS:
+        project.pop(key, None)
+    return project
+
+
+@app.post("/api/client/{token}/deposit")
+def client_deposit(token: str):
+    return _deposit(_by_client_token(token)["quote_id"])
+
+
+@app.get("/api/client/{token}/pdf")
+def client_pdf(token: str):
+    return _pdf_response(_by_client_token(token)["quote_id"])
+
+
+@app.get("/api/client/{token}/picture/{n}")
+def client_picture(token: str, n: int):
+    return _picture_response(_by_client_token(token)["quote_id"], n)
+
+
+@app.get("/api/client/{token}/pictures", response_class=HTMLResponse)
+def client_pictures(token: str):
+    return _pictures_html(_by_client_token(token)["quote_id"], f"/api/client/{token}/picture")
+
 
 @app.get("/view/{quote_id}")
 def view_customer_proposal(quote_id: str):
