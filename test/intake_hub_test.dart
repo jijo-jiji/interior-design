@@ -158,4 +158,35 @@ void main() {
     expect(find.text('AI pictures (2)'), findsOneWidget);
     expect(find.byKey(const Key('ai-picture-QT-WITHOUT')), findsNothing);
   });
+
+  testWidgets("a client who'd like to go ahead is marked in the list",
+      (tester) async {
+    final office = MockClient((request) async {
+      if (request.url.path == '/api/projects') {
+        return http.Response(
+            jsonEncode([
+              {'quote_id': 'QT-KEEN', 'client_name': 'Puan Aminah', 'status': 'quote', 'total_price': 1000,
+               'client_go_ahead_at': '2026-12-03T09:00:00Z'},
+              {'quote_id': 'QT-PAID', 'client_name': 'Encik Lim', 'status': 'deposit', 'total_price': 900,
+               'deposit_paid': 250, 'client_go_ahead_at': '2026-12-01T09:00:00Z'},
+              {'quote_id': 'QT-QUIET', 'client_name': 'Siti', 'status': 'quote', 'total_price': 800},
+            ]),
+            200);
+      }
+      return http.Response('{}', 404);
+    });
+    await http.runWithClient(() async {
+      await pumpHome(tester);
+      await tester.tap(find.textContaining('Clients').first);
+      for (var i = 0; i < 5; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pump(const Duration(seconds: 1));
+      }
+    }, () => office);
+
+    // Once the deposit is in, it's an order: the tag has done its job.
+    expect(find.text('Wants to go ahead'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

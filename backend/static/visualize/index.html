@@ -97,6 +97,7 @@
         <p id="projectState" class="text-[11px] text-[#7A6A5C] mt-1">Every picture is saved under this client. Open old clients from <b>Clients</b> at the top.</p>
         <div id="quoteBox" class="hidden mt-2 border border-[#EDE6DC] bg-[#F7F3ED] rounded-xl p-3 space-y-2">
           <p id="quoteRow" class="text-xs"><b id="quoteLine" data-no-i18n></b> <a id="toQuote" href="/studio/" target="_blank" rel="noopener" class="ml-1 font-bold underline">Open in Studio</a></p>
+          <p id="goAhead" class="hidden text-xs font-bold text-[#3D6B69]"></p>
           <div id="planRow" class="space-y-1">
             <label class="flex items-start gap-2 text-[12px]"><input id="followPlan" type="checkbox" checked class="mt-0.5 accent-[#2C2724]" /> <span>The picture follows the cabinet plan:</span></label>
             <p id="planText" data-no-i18n class="text-[11px] text-[#7A6A5C]"></p>
@@ -162,6 +163,24 @@
         <h2 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] mb-2">Extra notes (optional)</h2>
         <textarea id="notes" rows="2" maxlength="500" placeholder="e.g. tall pantry on the left, open shelf above the sink" class="w-full text-sm border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]"></textarea>
       </div>
+
+      <details id="companyBox" class="hidden border border-[#EDE6DC] rounded-xl p-3 space-y-2">
+        <summary class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] cursor-pointer">Your company on quotes</summary>
+        <p class="text-[11px] text-[#7A6A5C]">Shown on every quote PDF and on your clients' links, so they know who the quote is from and how to reach you.</p>
+        <input id="coName" maxlength="80" placeholder="Company name, as on quotes" class="w-full min-w-0 text-sm border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]" />
+        <textarea id="coAddress" rows="2" maxlength="300" placeholder="Address" class="w-full min-w-0 text-sm border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]"></textarea>
+        <div class="grid grid-cols-2 gap-2">
+          <input id="coPhone" maxlength="40" inputmode="tel" placeholder="Phone" class="w-full min-w-0 text-sm border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]" />
+          <input id="coEmail" maxlength="120" type="email" placeholder="Email" class="w-full min-w-0 text-sm border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]" />
+          <input id="coWebsite" maxlength="120" placeholder="Website" class="w-full min-w-0 text-sm border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]" />
+          <input id="coValid" type="number" min="1" max="365" placeholder="Quote valid (days)" class="w-full min-w-0 text-sm border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]" />
+          <input id="coReg" maxlength="60" placeholder="Company reg. no." class="w-full min-w-0 text-sm border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]" />
+          <input id="coSst" maxlength="60" placeholder="SST no." class="w-full min-w-0 text-sm border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]" />
+        </div>
+        <textarea id="coTerms" rows="3" maxlength="1500" placeholder="Your terms, e.g. deposit and payment (optional)" class="w-full min-w-0 text-sm border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]"></textarea>
+        <button id="coSave" type="button" class="w-full text-sm font-bold border border-[#2C2724] rounded-lg py-2">Save</button>
+        <p id="coState" class="hidden text-[12px]" role="status"></p>
+      </details>
 
       <details id="teamBox" class="hidden border border-[#EDE6DC] rounded-xl p-3 space-y-2">
         <summary class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] cursor-pointer">Invite a salesperson</summary>
@@ -318,6 +337,8 @@ fetch('/api/visualize/auth/me').then(r => r.ok ? r.json() : null).then(m => {
   showTrial();
   if (!m.auth) return;
   $('teamBox').classList.toggle('hidden', m.role !== 'admin');
+  $('companyBox').classList.toggle('hidden', m.role !== 'admin');
+  if (m.role === 'admin') loadCompany();
   $('who').textContent = `${m.name || m.email} · ${m.company_name}`;
   // The name the client sees in the message: the company's own, until someone types another.
   if (!$('company').value.trim() && m.company_name) $('company').value = m.company_name;
@@ -472,6 +493,7 @@ function setFile(f, reopened = false) {
   sample = false;
   if (!reopened) resetConsent(null);
   if (!reopened && project && !project.photo) attachPhoto(f);  // measured first, photo now
+  else if (!reopened && project?.quote) attachPhoto(f, true);  // a client with a quote stays one client
   else if (!reopened) setProject(null);  // a new photo is a new project (same client name kept)
   const loaded = new Promise(done => $('thumb').onload = () => {
     const im = $('thumb'), k = Math.min(1, 1600 / Math.max(im.naturalWidth, im.naturalHeight));
@@ -647,6 +669,24 @@ $('feedbackForm').onsubmit = async e => {
 };
 
 // ─── The company's admin invites a salesperson ───
+// ─── The company on its quotes (admins) ───
+const CO = { coName: 'name', coAddress: 'address', coPhone: 'phone', coEmail: 'email', coWebsite: 'website',
+             coReg: 'reg_no', coSst: 'sst_no', coTerms: 'terms', coValid: 'valid_days' };
+async function loadCompany() {
+  try {
+    const c = await api('/api/visualize/auth/company');
+    Object.entries(CO).forEach(([id, key]) => { $(id).value = c[key] ?? ''; });
+  } catch {}
+}
+$('coSave').onclick = async () => {
+  const st = $('coState');
+  const body = Object.fromEntries(Object.entries(CO).map(([id, key]) => [key, $(id).value]));
+  try {
+    await api('/api/visualize/auth/company', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    st.textContent = I18N.t('Saved. New quotes and your clients\' links show it.'); st.className = 'text-[12px] text-green-700';
+  } catch (err) { st.textContent = err.message; st.className = 'text-[12px] text-red-700'; }
+};
+
 $('inviteGo').onclick = async () => {
   const st = $('inviteState');
   st.classList.remove('hidden');
@@ -783,6 +823,9 @@ function showQuote(p) {
     $('quoteLine').textContent = I18N.t('Quote {0} · RM {1}', q.id, money(q.total));
     $('toQuote').href = '/studio/?quote=' + encodeURIComponent(q.id);
   }
+  $('goAhead').classList.toggle('hidden', !q?.go_ahead_at);
+  if (q?.go_ahead_at) $('goAhead').textContent = I18N.t('The client would like to go ahead ({0}). Get in touch to confirm and arrange the deposit.',
+    new Date(q.go_ahead_at).toLocaleDateString('en-MY', { day: 'numeric', month: 'short' }));
   $('planRow').classList.toggle('hidden', !plan);
   $('planText').textContent = plan;
 }
@@ -831,10 +874,10 @@ $('measure').onclick = async e => {
   catch (err) { showError(err.message); }
 };
 // A photo taken after measuring joins the same client.
-async function attachPhoto(f) {
+async function attachPhoto(f, replace = false) {
   try {
     const fd = new FormData(); fd.append('photo', f);
-    setProject(await api(`/api/visualize/projects/${project.id}/photo`, { method: 'PUT', body: fd }));
+    setProject(await api(`/api/visualize/projects/${project.id}/photo${replace ? '?replace=true' : ''}`, { method: 'PUT', body: fd }));
   } catch (err) { showError(err.message); }
 }
 $('phone').onchange = saveClient;
@@ -917,7 +960,7 @@ async function openProject(id) {
     const f = new File([blob], p.photo, { type: blob.type });
     await setFile(f, true);
     resetConsent(p.consent);
-    $('dropText').textContent = 'Saved photo · tap to change (starts a new project)';
+    $('dropText').textContent = p.quote ? 'Saved photo · tap to change' : 'Saved photo · tap to change (starts a new project)';
     if (p.mask_url) {
       const im = new Image(); im.src = p.mask_url; await im.decode();
       mctx.globalCompositeOperation = 'source-over';

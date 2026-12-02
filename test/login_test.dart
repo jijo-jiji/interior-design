@@ -143,6 +143,35 @@ void main() {
     });
   });
 
+  group('opening the browser from a tablet', () {
+    final handoff = Uri.parse(AppConfig.handoffEndpoint);
+
+    test('asks the office for a one-time code, with the login', () async {
+      await ApiClient.setSession('abc123');
+      answer = (_) => http.Response('{"code": "c0de-c0de-c0de-c0de-c0de", "seconds": 60}', 200);
+      final code = await withOffice(() => ApiClient.browserLoginCode(handoff));
+      expect(code, 'c0de-c0de-c0de-c0de-c0de');
+      expect(seen.single.method, 'POST');
+      expect(seen.single.headers['Authorization'], 'Bearer abc123');
+      expect(AppConfig.browserLoginUrl(code!, '/visualize/?p=abcdefgh23'),
+          '${AppConfig.backendBaseUrl}/api/visualize/auth/handoff/c0de-c0de-c0de-c0de-c0de'
+          '?next=%2Fvisualize%2F%3Fp%3Dabcdefgh23');
+    });
+
+    test('without a login of its own there is no code, and nothing is asked', () async {
+      expect(await withOffice(() => ApiClient.browserLoginCode(handoff)), isNull);
+      await ApiClient.setSession(ApiClient.browserCookie);
+      expect(await withOffice(() => ApiClient.browserLoginCode(handoff)), isNull);
+      expect(seen, isEmpty);
+    });
+
+    test('an office that says no gives no code', () async {
+      await ApiClient.setSession('abc123');
+      answer = (_) => http.Response('{"detail": "Please log in."}', 401);
+      expect(await withOffice(() => ApiClient.browserLoginCode(handoff)), isNull);
+    });
+  });
+
   group('please log in', () {
     test('opens the login', () async {
       var asked = 0;

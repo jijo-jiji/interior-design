@@ -40,7 +40,7 @@ from urllib.parse import quote as url_quote
 from typing import Any, Callable
 
 from fastapi import APIRouter, Body, HTTPException, Request
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 
 DATA_DIR = os.environ.get("VISUALIZE_DATA_DIR", os.path.join(os.path.dirname(__file__), "data"))
 ACCOUNTS = os.path.join(DATA_DIR, "accounts.json")
@@ -52,11 +52,12 @@ _lock = threading.Lock()
 
 # Paths anyone may open. Everything else that the login covers needs a session.
 _OPEN = re.compile(r"/(health|visualize/login\.html|visualize/view\.html|visualize/join\.html|visualize/i18n\.js"
-                   r"|api/visualize/auth/(login|logout|me|invite|join)|api/visualize/share/.*)")
+                   r"|api/visualize/auth/(login|logout|me|invite|join|handoff(/[A-Za-z0-9_-]{20,64})?)"
+                   r"|api/visualize/share/.*)")
 
 # With the login on everything: what a client opens from their link (and the static
 # proposal page that shows it), a tablet's first set-up, and the app's download.
-_OPEN_EVERYWHERE = re.compile(r"/(c/[A-Za-z0-9_-]{16,64}|api/client/[A-Za-z0-9_-]{16,64}(/[a-z0-9/]*)?"
+_OPEN_EVERYWHERE = re.compile(r"/(c/[A-Za-z0-9_-]{16,64}|api/client/[A-Za-z0-9_-]{16,64}(/[a-z0-9/-]*)?"
                               r"|portal(/.*)?|setup(/[A-Za-z0-9._-]*)?|download/apk|favicon\.ico)")
 
 router = APIRouter(prefix="/auth")
@@ -432,10 +433,14 @@ def _logged_in(email: str, user: dict[str, Any], app: bool = False) -> JSONRespo
     # "everywhere": the login covers the whole system, so the pages go to its front page after.
     resp = JSONResponse({"ok": True, "everywhere": login_everywhere(),
                          **({"session": session, "days": SESSION_DAYS} if app else {})})
+    _set_session_cookie(resp, session)
+    return resp
+
+
+def _set_session_cookie(resp: Response, session: str) -> None:
     resp.set_cookie(COOKIE, session, max_age=SESSION_DAYS * 86400,
                     httponly=True, samesite="lax", path="/",
                     secure=os.environ.get("VIZ_SECURE_COOKIE", "") == "1")
-    return resp
 
 
 @router.post("/logout")
@@ -574,3 +579,121 @@ def set_sales_engine(request: Request, body: dict[str, Any] = Body(...)):
         data["companies"].setdefault(user["company"], {"name": user["company"]})["sales_engine"] = engine
         save(data)
     return {"sales_engine": engine}
+
+
+# ─── A company's details: on its quotes and its clients' pages ───────────────
+# Typed once by the company's admin (the visualizer's "Your company on quotes"):
+# the quote PDF and the client's link show them, so a client sees who the quote
+# is from and how to reach them. Nothing here is a promise the system makes up.
+
+DETAIL_FIELDS = {"address": 300, "phone": 40, "email": 120, "website": 120, "reg_no": 60, "sst_no": 60, "terms": 1500}
+MULTILINE = {"address", "terms"}
+
+
+def company_details(company_id: str) -> dict[str, Any]:
+    """The company's name and the details its admin typed (empty when not typed)."""
+    company = load()["companies"].get(company_id) or {}
+    typed = company.get("details") or {}
+    out: dict[str, Any] = {"name": company.get("name") or "", **{k: str(typed.get(k) or "") for k in DETAIL_FIELDS}}
+    days = typed.get("valid_days")
+    out["valid_days"] = days if isinstance(days, int) and 1 <= days <= 365 else None
+    return out
+
+
+def user_name(email: str) -> str:
+    """A login's name as typed by whoever made it (the email when there is none)."""
+    if not email:
+        return ""
+    return (load()["users"].get(email) or {}).get("name") or email
+
+
+def _clean_detail(key: str, value: Any) -> str:
+    text = str(value or "")
+    if key in MULTILINE:
+        lines = [" ".join(line.split()) for line in text.replace("\r", "").split("\n")]
+        text = "\n".join(lines).strip()
+        while "\n\n\n" in text:
+            text = text.replace("\n\n\n", "\n\n")
+    else:
+        text = " ".join(text.split())
+    if len(text) > DETAIL_FIELDS[key]:
+        raise HTTPException(status_code=400, detail=f"That is too long: at most {DETAIL_FIELDS[key]} characters.")
+    if key == "email" and text and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", text):
+        raise HTTPException(status_code=400, detail="That email doesn't look right.")
+    return text
+
+
+@router.get("/company")
+def get_company(request: Request):
+    user = current_user(request)
+    return {**company_details(user["company"]), "can_edit": user.get("role") == "admin"}
+
+
+@router.put("/company")
+def set_company(request: Request, body: dict[str, Any] = Body(...)):
+    """The company's admin types the details its quotes and client pages show."""
+    user = current_user(request)
+    if user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Only the company's admin can change these.")
+    typed = {k: _clean_detail(k, body.get(k)) for k in DETAIL_FIELDS}
+    days = body.get("valid_days")
+    if days in (None, "", 0):
+        typed_days = None
+    else:
+        try:
+            typed_days = int(days)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="Valid for: a number of days.") from None
+        if not 1 <= typed_days <= 365:
+            raise HTTPException(status_code=400, detail="Valid for: between 1 and 365 days.")
+    name = " ".join(str(body.get("name") or "").split())[:80]
+    with _lock:
+        data = load()
+        company = data["companies"].setdefault(user["company"], {"name": user["company"]})
+        if name:
+            company["name"] = name
+        company["details"] = {**typed, "valid_days": typed_days}
+        save(data)
+    return {**company_details(user["company"]), "can_edit": True}
+
+
+# ─── From the sales app to the browser, without a second login ───────────────
+# The app on a tablet keeps its own login, which the tablet's browser doesn't have.
+# To open a page there (a client's AI pictures), it asks for a code that works once,
+# for a minute; the browser opens it, gets its own login and goes to the page.
+
+HANDOFF_SECONDS = 60
+_handoffs: dict[str, tuple[str, float]] = {}  # the code's hash -> (email, until when)
+_SAFE_NEXT = re.compile(r"/(?![/\\])[^\s\\\x00-\x1f]*")
+
+
+def _code_key(code: str) -> str:
+    return hashlib.sha256(code.encode()).hexdigest()
+
+
+@router.post("/handoff")
+def make_handoff(request: Request):
+    user = read_session(session_of(request)) if auth_on() else None
+    if not user:
+        raise HTTPException(status_code=401, detail="Please log in.")
+    code = secrets.token_urlsafe(24)
+    now = time.time()
+    with _lock:
+        for key in [k for k, (_, until) in _handoffs.items() if until < now]:
+            del _handoffs[key]
+        _handoffs[_code_key(code)] = (user["email"], now + HANDOFF_SECONDS)
+    return {"code": code, "seconds": HANDOFF_SECONDS}
+
+
+@router.get("/handoff/{code}")
+def use_handoff(code: str, next: str = "/"):
+    with _lock:
+        email, until = _handoffs.pop(_code_key(code), ("", 0.0))
+    goto = next if _SAFE_NEXT.fullmatch(next or "") else "/"
+    user = load()["users"].get(email) if email and until >= time.time() else None
+    if not user or not read_session(make_session(email, user["password"][-12:])):
+        # Used, too old, or the login was stopped meanwhile: the normal login, then the page.
+        return RedirectResponse(url="/visualize/login.html?next=" + url_quote(goto, safe=""), status_code=303)
+    resp = RedirectResponse(url=goto, status_code=303)
+    _set_session_cookie(resp, make_session(email, user["password"][-12:]))
+    return resp

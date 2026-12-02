@@ -37,6 +37,8 @@ export interface ProjectItem {
   client_id?: string | null;
   /** How many AI pictures that file has. */
   ai_pictures?: number;
+  /** When the client said on their link that they'd like to go ahead. */
+  client_go_ahead_at?: string | null;
 }
 
 interface ProjectPipelineDrawerProps {
@@ -211,8 +213,15 @@ export const ProjectPipelineDrawer: React.FC<ProjectPipelineDrawerProps> = ({
 
                 <div className="flex items-center justify-between gap-2 border-t border-line pt-1.5">
                   <span className="truncate font-mono text-xs text-ink-muted">{projId}</span>
-                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_STYLES[status]}`}>
-                    {STATUS_LABELS[status]}
+                  <span className="flex shrink-0 items-center gap-1.5">
+                    {p.client_go_ahead_at && status !== 'deposit' && (
+                      <span className="rounded-full bg-sage-tint px-2 py-0.5 text-xs font-medium text-sage">
+                        Wants to go ahead
+                      </span>
+                    )}
+                    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_STYLES[status]}`}>
+                      {STATUS_LABELS[status]}
+                    </span>
                   </span>
                 </div>
               </button>

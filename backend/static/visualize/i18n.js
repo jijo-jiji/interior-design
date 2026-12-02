@@ -13,6 +13,18 @@
     'Studio': 'Studio',
     'Sales app': 'Aplikasi jualan',
     'Open in Studio': 'Buka dalam Studio',
+    'Your company on quotes': 'Syarikat anda pada sebut harga',
+    "Shown on every quote PDF and on your clients' links, so they know who the quote is from and how to reach you.":
+      'Dipaparkan pada setiap PDF sebut harga dan pautan pelanggan, supaya mereka tahu sebut harga daripada siapa dan cara menghubungi anda.',
+    'Company name, as on quotes': 'Nama syarikat, seperti pada sebut harga',
+    'Address': 'Alamat', 'Phone': 'Telefon', 'Website': 'Laman web', 'Quote valid (days)': 'Sah selama (hari)',
+    'Company reg. no.': 'No. pendaftaran syarikat', 'SST no.': 'No. SST',
+    'Your terms, e.g. deposit and payment (optional)': 'Terma anda, cth. deposit dan bayaran (pilihan)',
+    'Save': 'Simpan',
+    "Saved. New quotes and your clients' links show it.": 'Disimpan. Sebut harga baharu dan pautan pelanggan akan memaparkannya.',
+    'The client would like to go ahead ({0}). Get in touch to confirm and arrange the deposit.':
+      'Pelanggan mahu teruskan ({0}). Hubungi mereka untuk sahkan dan atur deposit.',
+    'Saved photo · tap to change': 'Gambar disimpan · ketik untuk tukar',
     'Measure, design, quote and picture kitchens': 'Ukur, reka, sebut harga dan gambar dapur',
     // ─── Front page (/) ───
     'What would you like to do?': 'Apa yang anda mahu buat?',

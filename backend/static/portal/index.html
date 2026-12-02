@@ -31,10 +31,9 @@
       </div>
       <div>
         <div class="flex items-center gap-2">
-          <span class="font-extrabold text-sm tracking-tight text-[#2C2724]">STATIC TRACE</span>
-          <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-[#E6BEAE]/30 text-[#7A6A5C] uppercase tracking-wider">Client Portal</span>
+          <span id="brand-name" class="font-extrabold text-sm tracking-tight text-[#2C2724]">Your kitchen</span>
         </div>
-        <p class="text-[11px] text-[#7A6A5C]">Interactive 3D Architectural Proposal</p>
+        <p class="text-[11px] text-[#7A6A5C]">Kitchen proposal</p>
       </div>
     </div>
 
@@ -115,7 +114,7 @@
         <!-- 1. Style & Material Customizer -->
         <div>
           <div class="flex items-center justify-between mb-2.5">
-            <h3 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C]">Personalize Your Finish</h3>
+            <h3 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C]">Try other finishes</h3>
             <span id="current-style-tag" class="text-[10px] font-extrabold px-2 py-0.5 rounded bg-[#E6BEAE]/30 text-[#7A6A5C] uppercase">Japandi</span>
           </div>
           <div class="grid grid-cols-2 gap-2.5">
@@ -157,16 +156,18 @@
           </div>
         </div>
 
+        <p id="finish-note" class="-mt-3 text-[11px] text-[#7A6A5C]">This changes the 3D only. The price below is for the finish in your quote; ask us to change it.</p>
+
         <!-- 2. Transparent Pricing Summary -->
         <div class="bg-[#F7F3ED] border border-[#DDD5CA] rounded-2xl p-4 space-y-3">
           <div class="flex items-center justify-between">
-            <span class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C]">Investment Breakdown</span>
-            <span class="text-[11px] text-[#7A6A5C]">Fixed 30-Day Guarantee</span>
+            <span class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C]">Price</span>
+            <span id="valid-until" class="hidden text-[11px] text-[#7A6A5C]"></span>
           </div>
 
           <div class="space-y-1.5 text-xs">
             <div class="flex justify-between text-[#7A6A5C]">
-              <span>Precision CNC Cabinets & Hardware</span>
+              <span>Cabinets and fittings</span>
               <span id="portal-subtotal" class="font-medium text-[#2C2724]">RM4,620.00</span>
             </div>
             <div class="flex justify-between text-[#7A6A5C]">
@@ -175,48 +176,35 @@
             </div>
             <div class="pt-2.5 border-t border-[#DDD5CA] flex justify-between items-baseline">
               <div>
-                <div class="text-sm font-bold text-[#2C2724]">Total Complete Proposal</div>
-                <div class="text-[10px] text-[#7A6A5C]">Fully manufactured & delivered</div>
+                <div class="text-sm font-bold text-[#2C2724]">Total</div>
+                <div class="text-[10px] text-[#7A6A5C]">Including SST</div>
               </div>
               <div id="portal-total" class="text-xl font-extrabold text-[#2C2724]">RM5,082.00</div>
             </div>
           </div>
         </div>
 
-        <!-- 3. Slot Commitment Action Card -->
-        <div id="deposit-action-card" class="bg-gradient-to-b from-[#EEE4E1] to-[#E7D8C9] border border-[#DDD5CA] rounded-2xl p-4 space-y-3">
-          <div class="flex items-start gap-3">
-            <div class="w-8 h-8 rounded-xl bg-[#2C2724] text-[#FAF7F2] flex items-center justify-center shrink-0 shadow-sm">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-            </div>
-            <div>
-              <h4 class="text-xs font-bold text-[#2C2724]">Factory Queue Reservation</h4>
-              <p class="text-[11px] text-[#7A6A5C]">Lock your pricing and guarantee a 3-4 week manufacturing slot with a fully refundable RM250 commitment.</p>
-            </div>
+        <!-- 3. Going ahead: the client tells the company; nothing is paid here -->
+        <div id="go-ahead-card" class="bg-[#F7F3ED] border border-[#DDD5CA] rounded-2xl p-4 space-y-3">
+          <div>
+            <h4 class="text-sm font-bold text-[#2C2724]">Happy with the design?</h4>
+            <p class="text-[12px] text-[#7A6A5C]">Tell <span data-company>us</span> you'd like to go ahead. They will get in touch to confirm the details and the deposit. Nothing is paid on this page.</p>
           </div>
-
-          <div id="deposit-status-area">
-            <button onclick="handlePayDeposit()" id="btn-pay-deposit" class="w-full py-3 bg-[#2C2724] hover:bg-[#1E1A17] rounded-xl text-xs font-extrabold text-[#FAF7F2] flex items-center justify-center gap-2 shadow-md transition">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"/></svg>
-              <span>Pay RM250 Slot Deposit Now</span>
-            </button>
-          </div>
+          <div id="go-ahead-area"></div>
         </div>
 
-        <!-- 4. Download Agreement & Consultant Info -->
+        <!-- 4. The quote as a PDF, and who it is from -->
         <div class="space-y-2">
           <button onclick="downloadClientPdf()" class="w-full py-2.5 bg-[#FAF7F2] hover:bg-[#F7F3ED] border border-[#DDD5CA] rounded-xl text-xs font-semibold text-[#2C2724] flex items-center justify-center gap-2 transition">
             <svg class="w-4 h-4 text-[#7A6A5C]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-            <span>Download Signed PDF Agreement</span>
+            <span>Download the quote (PDF)</span>
           </button>
 
-          <div class="p-3 rounded-xl bg-[#F7F3ED] border border-[#DDD5CA] flex items-center justify-between text-xs text-[#7A6A5C]">
-            <span>Prepared by: <strong id="portal-salesperson" class="text-[#2C2724] font-semibold">agent_sydney_02</strong></span>
-            <span class="text-[10px] text-[#3D6B69] font-bold flex items-center gap-1">
-              <span class="w-1.5 h-1.5 rounded-full bg-[#3D6B69]"></span>
-              Verified Proposal
-            </span>
+          <div id="contact-card" class="p-3 rounded-xl bg-[#F7F3ED] border border-[#DDD5CA] text-xs text-[#7A6A5C] space-y-1">
+            <div>Prepared by <strong id="portal-salesperson" class="text-[#2C2724] font-semibold"></strong></div>
+            <div id="contact-lines" class="space-y-0.5"></div>
           </div>
+          <p id="company-terms" class="hidden text-[11px] text-[#7A6A5C] whitespace-pre-line"></p>
         </div>
 
       </div>
@@ -501,7 +489,7 @@
         // Update Header
         document.getElementById('header-client-name').textContent = `Proposal for ${project.client_name || 'Homeowner'}`;
         document.getElementById('header-quote-id').textContent = project.quote_id;
-        document.getElementById('portal-salesperson').textContent = project.company_name || project.salesperson_id || 'Static Trace Consultant';
+        showWhoFrom(project);
         showRoomPictures(project);
 
         // Update Wall Info
@@ -517,8 +505,8 @@
         // Update Financials
         refreshFinancials();
 
-        // Update Deposit State
-        updateDepositUI();
+        // Going ahead
+        updateGoAheadUI();
 
         // Render 3D
         render3DProposal();
@@ -564,81 +552,89 @@
       document.getElementById('portal-total').textContent = rm(total);
     }
 
-    function updateDepositUI() {
-      const area = document.getElementById('deposit-status-area');
+    const companyName = () => (project && (project.business?.name || project.company_name)) || 'us';
+    const niceDate = iso => {
+      const d = new Date(iso);
+      return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-MY', { day: 'numeric', month: 'short', year: 'numeric' });
+    };
+
+    // Who the quote is from: the company's name and the details it typed.
+    function showWhoFrom(p) {
+      const b = p.business || {};
+      if (b.name || p.company_name) {
+        document.getElementById('brand-name').textContent = b.name || p.company_name;
+        document.title = `Your kitchen — ${b.name || p.company_name}`;
+      }
+      document.querySelectorAll('[data-company]').forEach(el => el.textContent = companyName());
+      const who = [p.salesperson_name, b.name || p.company_name].filter(Boolean).join(', ');
+      document.getElementById('portal-salesperson').textContent = who || companyName();
+      const lines = document.getElementById('contact-lines');
+      lines.innerHTML = '';
+      const add = (text, href) => {
+        const row = document.createElement('div');
+        if (href) { const a = document.createElement('a'); a.href = href; a.textContent = text; a.className = 'font-semibold text-[#8f5238]'; row.append(a); }
+        else row.textContent = text;
+        lines.append(row);
+      };
+      if (b.phone) add(b.phone, 'tel:' + b.phone.replace(/[^+\d]/g, ''));
+      if (b.email) add(b.email, 'mailto:' + b.email);
+      if (b.website) add(b.website, /^https?:\/\//.test(b.website) ? b.website : 'https://' + b.website);
+      (b.address || '').split('\n').filter(Boolean).forEach(line => add(line));
+      if (b.terms) { const t = document.getElementById('company-terms'); t.textContent = b.terms; t.classList.remove('hidden'); }
+      if (p.valid_until) {
+        const v = document.getElementById('valid-until');
+        v.textContent = 'Valid until ' + niceDate(p.valid_until);
+        v.classList.remove('hidden');
+      }
+    }
+
+    // Going ahead: the client tells the company. Paying the deposit is arranged with them.
+    function updateGoAheadUI(asking = false) {
+      const area = document.getElementById('go-ahead-area');
+      const card = document.getElementById('go-ahead-card');
+      area.innerHTML = '';
+      const note = (text) => { const p = document.createElement('p'); p.className = 'text-[12px] font-semibold text-[#3D6B69]'; p.textContent = text; area.append(p); };
+      const button = (text, onclick, quiet = false) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.textContent = text; b.onclick = onclick;
+        b.className = quiet ? 'py-2.5 px-4 rounded-xl text-xs font-semibold text-[#2C2724] border border-[#DDD5CA] bg-[#FFFFFF]'
+          : 'flex-1 py-3 bg-[#2C2724] hover:bg-[#1E1A17] rounded-xl text-xs font-extrabold text-[#FAF7F2] shadow-md transition';
+        return b;
+      };
+      if (!clientToken) {  // the office's own page by quote number: nothing to send from here
+        card.classList.add('hidden');
+        return;
+      }
       if (project.deposit_paid > 0) {
-        area.innerHTML = `
-          <div class="p-3.5 bg-emerald-500/20 border border-emerald-500/40 rounded-xl flex items-center justify-between">
-            <div class="flex items-center gap-2 text-emerald-400">
-              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-              <div>
-                <div class="text-xs font-bold text-white">Production Slot Reserved (RM250 Paid)</div>
-                <div class="text-[10px] text-emerald-300">Priority CNC Queue #104 — Estimated Delivery: 3-4 Weeks</div>
-              </div>
-            </div>
-            <span class="px-2 py-1 rounded bg-emerald-500 text-white font-extrabold text-[10px] uppercase">Locked</span>
-          </div>
-        `;
+        note(`Deposit received. ${companyName()} is preparing your order.`);
+      } else if (project.client_go_ahead_at) {
+        note(`You told ${companyName()} on ${niceDate(project.client_go_ahead_at)} that you'd like to go ahead. They will be in touch.`);
+      } else if (asking) {
+        const row = document.createElement('div');
+        row.className = 'flex gap-2';
+        row.append(button(`Yes, tell ${companyName()}`, sayGoAhead), button('Cancel', () => updateGoAheadUI(), true));
+        area.append(row);
       } else {
-        area.innerHTML = `
-          <button onclick="handlePayDeposit()" id="btn-pay-deposit" class="w-full py-3 bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 rounded-xl text-xs font-extrabold text-white flex items-center justify-center gap-2 shadow-lg shadow-orange-500/25 transition">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"/></svg>
-            <span>Pay RM250 Slot Deposit Now</span>
-          </button>
-        `;
+        const b = button("I'd like to go ahead", () => updateGoAheadUI(true));
+        b.classList.add('w-full');
+        area.append(b);
       }
     }
 
-    function handlePayDeposit() {
-      openCheckoutModal();
-    }
-
-    function openCheckoutModal() {
-      const m = document.getElementById('checkout-modal');
-      if (m) {
-        m.classList.remove('hidden');
-        m.classList.add('flex');
-      }
-    }
-
-    function closeCheckoutModal() {
-      const m = document.getElementById('checkout-modal');
-      if (m) {
-        m.classList.add('hidden');
-        m.classList.remove('flex');
-      }
-    }
-
-    async function confirmDepositPayment() {
-      const btn = document.getElementById('btn-confirm-checkout');
-      if (btn) {
-        btn.disabled = true;
-        btn.innerHTML = `
-          <svg class="animate-spin w-4 h-4 text-white" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg>
-          Authorizing Bank Transfer...
-        `;
-      }
-
+    async function sayGoAhead() {
+      const area = document.getElementById('go-ahead-area');
+      area.querySelectorAll('button').forEach(b => b.disabled = true);
       try {
-        const res = await fetch(`${API}/deposit`, { method: 'POST' });
-        if (!res.ok) throw new Error('Payment processing failed');
-        const data = await res.json();
-        project.deposit_paid = 250.0;
-        closeCheckoutModal();
-        updateDepositUI();
-        
-        // Show celebratory toast / banner
-        const toast = document.createElement('div');
-        toast.className = 'fixed top-6 left-1/2 -translate-x-1/2 z-50 bg-emerald-600 text-white px-6 py-3 rounded-2xl shadow-2xl font-bold text-xs flex items-center gap-2 border border-emerald-400 animate-bounce';
-        toast.innerHTML = '🎉 $250 Deposit Authorized! Production Slot Guaranteed for 30 Days.';
-        document.body.appendChild(toast);
-        setTimeout(() => toast.remove(), 4000);
-      } catch (e) {
-        alert('Deposit error: ' + e.message);
-        if (btn) {
-          btn.disabled = false;
-          btn.innerHTML = '<span>Authorize $250.00 & Lock Production Slot</span>';
-        }
+        const res = await fetch(`${API}/go-ahead`, { method: 'POST' });
+        if (!res.ok) throw new Error();
+        project.client_go_ahead_at = (await res.json()).at;
+        updateGoAheadUI();
+      } catch {
+        updateGoAheadUI(true);
+        const p = document.createElement('p');
+        p.className = 'text-[12px] text-[#B0623F] mt-2';
+        p.textContent = "That didn't reach them. Check your connection and try again, or call them.";
+        area.append(p);
       }
     }
 
@@ -695,69 +691,5 @@
     }
   </script>
 
-  <!-- ── Interactive Deposit Checkout Drawer Modal ──────────────────────────── -->
-  <div id="checkout-modal" class="fixed inset-0 z-50 bg-[#2C2724]/60 backdrop-blur-sm hidden items-center justify-center p-4">
-    <div class="bg-[#FFFFFF] border border-[#DDD5CA] rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-5 text-[#2C2724]">
-      <div class="flex items-center justify-between border-b border-[#DDD5CA] pb-4">
-        <div>
-          <h3 class="text-base font-bold text-[#2C2724] flex items-center gap-2">
-            <span>Lock Production Queue Slot</span>
-            <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-[#3D6B69]/15 text-[#3D6B69]">RM250</span>
-          </h3>
-          <p class="text-xs text-[#7A6A5C]">Guarantees 30-day material price freeze & priority factory queue</p>
-        </div>
-        <button onclick="closeCheckoutModal()" class="text-[#7A6A5C] hover:text-[#2C2724] text-lg">✕</button>
-      </div>
-
-      <!-- Payment Method Selector -->
-      <div class="grid grid-cols-3 gap-2">
-        <button type="button" class="p-2.5 rounded-xl border border-[#2C2724] bg-[#F7F3ED] text-xs font-bold text-[#2C2724] flex flex-col items-center gap-1 shadow-sm">
-          <svg class="w-4 h-4 text-[#B2967D]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"/></svg>
-          Credit Card
-        </button>
-        <button type="button" class="p-2.5 rounded-xl border border-[#DDD5CA] bg-[#FAF7F2] hover:bg-[#F7F3ED] text-xs font-medium text-[#7A6A5C] flex flex-col items-center gap-1">
-          <span class="font-bold">Pay</span>
-          Apple Pay
-        </button>
-        <button type="button" class="p-2.5 rounded-xl border border-[#DDD5CA] bg-[#FAF7F2] hover:bg-[#F7F3ED] text-xs font-medium text-[#7A6A5C] flex flex-col items-center gap-1">
-          <span class="font-bold">GPay</span>
-          Google Pay
-        </button>
-      </div>
-
-      <!-- Mock Card Form -->
-      <div class="space-y-3 text-xs">
-        <div>
-          <label class="block text-[#7A6A5C] mb-1 font-medium">Card Number</label>
-          <div class="relative">
-            <input type="text" value="•••• •••• •••• 4242" class="w-full bg-[#FAF7F2] border border-[#DDD5CA] rounded-xl px-3 py-2 text-[#2C2724] font-mono focus:outline-none" readonly>
-            <span class="absolute right-3 top-2 text-[10px] text-[#3D6B69] font-bold uppercase">TEST VISA</span>
-          </div>
-        </div>
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class="block text-[#7A6A5C] mb-1 font-medium">Expires</label>
-            <input type="text" value="12 / 28" class="w-full bg-[#FAF7F2] border border-[#DDD5CA] rounded-xl px-3 py-2 text-[#2C2724] font-mono focus:outline-none" readonly>
-          </div>
-          <div>
-            <label class="block text-[#7A6A5C] mb-1 font-medium">CVC / CVV</label>
-            <input type="text" value="888" class="w-full bg-[#FAF7F2] border border-[#DDD5CA] rounded-xl px-3 py-2 text-[#2C2724] font-mono focus:outline-none" readonly>
-          </div>
-        </div>
-      </div>
-
-      <!-- Price Guarantee Notice -->
-      <div class="p-3 bg-[#3D6B69]/10 border border-[#3D6B69]/20 rounded-xl flex items-center gap-2 text-[11px] text-[#3D6B69]">
-        <svg class="w-4 h-4 shrink-0 text-[#3D6B69]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
-        <span>100% Refundable within 14 days if design is cancelled.</span>
-      </div>
-
-      <!-- Submit Button -->
-      <button onclick="confirmDepositPayment()" id="btn-confirm-checkout" class="w-full py-3 bg-[#2C2724] hover:bg-[#1E1A17] rounded-xl text-xs font-extrabold text-[#FAF7F2] flex items-center justify-center gap-2 shadow-md transition">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
-        <span>Authorize $250.00 & Lock Production Slot</span>
-      </button>
-    </div>
-  </div>
 </body>
 </html>

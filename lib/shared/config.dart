@@ -61,11 +61,18 @@ class AppConfig {
   static String get loginEndpoint => '$backendBaseUrl/api/visualize/auth/login';
   static String get logoutEndpoint => '$backendBaseUrl/api/visualize/auth/logout';
   static String get meEndpoint => '$backendBaseUrl/api/visualize/auth/me';
+  static String get handoffEndpoint => '$backendBaseUrl/api/visualize/auth/handoff';
 
   /// The client's file in the visualizer: AI pictures of their room that follow
   /// the quote's cabinets (inside the owner's picture limits and the client's consent).
   static String visualizerUrl(String clientId) =>
       '$backendBaseUrl/visualize/?p=${Uri.encodeQueryComponent(clientId)}';
+
+  /// The same page, opened in a browser that isn't logged in: [code] (from
+  /// ApiClient.browserLoginCode) logs it in once, then it goes to [next].
+  static String browserLoginUrl(String code, String next) =>
+      '$backendBaseUrl/api/visualize/auth/handoff/${Uri.encodeComponent(code)}'
+      '?next=${Uri.encodeQueryComponent(next)}';
 
   /// [path] from the server ("/c/…") as a full address.
   static String absolute(String path) =>

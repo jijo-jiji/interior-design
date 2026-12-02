@@ -11,7 +11,7 @@ import io
 import json
 import math
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 import uvicorn
@@ -46,16 +46,18 @@ try:
     from backend.cutlist_generator import generate_cutlist_csv
     from backend import catalog as catalog_lib
     from backend.visualize import owner_pages, router as visualize_router
-    from backend.visualize_auth import (LOCAL_COMPANY, auth_on, current_user, gate as login_gate, home_company,
-                                        load as load_accounts, login_everywhere, read_json, write_json)
+    from backend.visualize_auth import (LOCAL_COMPANY, auth_on, company_details, current_user, gate as login_gate,
+                                        home_company, load as load_accounts, login_everywhere, read_json, user_name,
+                                        write_json)
     from backend import visualize_projects as client_files
 except ImportError:
     from dxf_exporter import generate_dxf
     from cutlist_generator import generate_cutlist_csv
     import catalog as catalog_lib
     from visualize import owner_pages, router as visualize_router
-    from visualize_auth import (LOCAL_COMPANY, auth_on, current_user, gate as login_gate, home_company,
-                                load as load_accounts, login_everywhere, read_json, write_json)
+    from visualize_auth import (LOCAL_COMPANY, auth_on, company_details, current_user, gate as login_gate,
+                                home_company, load as load_accounts, login_everywhere, read_json, user_name,
+                                write_json)
     import visualize_projects as client_files
 
 # HTTPS for the browser sales app (needs the `cryptography` package; without
@@ -329,6 +331,11 @@ def create_quote(request: QuoteRequest, http: Request):
     wall_photo_kept = _store_wall_photo(
         quote_id, request.wall_photo if capture else None, request.keep_wall_photo)
 
+    # Who the quote is from: the company's details and the salesperson's name, for the PDF.
+    quote_company = company or (before or {}).get("company") or (home_company() if auth_on() else LOCAL_COMPANY)
+    salesperson = (user_name(current_user(http)["email"]) if company is not None
+                   else _known_salesperson(request.salesperson_id))
+
     # Generate PDF
     pdf_path = _generate_pdf(
         quote_id=quote_id,
@@ -341,6 +348,8 @@ def create_quote(request: QuoteRequest, http: Request):
         pictures=[path for path, _ in pictures],
         scene=_clean_scene(request.scene),
         wall_photo_kept=wall_photo_kept,
+        business=company_details(quote_company),
+        salesperson=salesperson,
     )
 
     # Store path for /pdf/<id> retrieval
@@ -368,6 +377,7 @@ def create_quote(request: QuoteRequest, http: Request):
         "pdf_path": pdf_path,
         "pdf_url": f"/pdf/{quote_id}",
         "has_signature": bool(request.signature_base64),
+        "salesperson_name": salesperson,
         "client_token": (before or {}).get("client_token") or secrets.token_urlsafe(16),
     }
     if company is not None:
@@ -399,7 +409,12 @@ def create_quote(request: QuoteRequest, http: Request):
         # office network nobody logs in, so a quote keeps the file it had or gets its own).
         named = request.client_id if company is not None else None
         record["client_id"] = named or (now or before or {}).get("client_id")
-        record["client_id"] = _link_client_file(record)
+        record["client_go_ahead_at"] = (now or {}).get("client_go_ahead_at")
+        # The wall photo goes to the client file when it was kept; when the client said no
+        # to keeping it (this time), a copy there goes too.
+        record["client_id"] = _link_client_file(
+            record, wall_photo=_wall_photo_path(quote_id) if wall_photo_kept else None,
+            photo_said_no=bool(capture) and not wall_photo_kept)
         db[quote_id] = record
         _save_projects_db(db)
 
@@ -677,10 +692,21 @@ def _file_company(record: dict[str, Any]) -> str:
     return record.get("company") or (home_company() if auth_on() else LOCAL_COMPANY)
 
 
-def _link_client_file(record: dict[str, Any]) -> str:
+def _link_client_file(record: dict[str, Any], wall_photo: str | None = None, photo_said_no: bool = False) -> str:
     """The quote's client file, made or brought up to date (visualize_projects.link_quote)."""
     return client_files.link_quote(record, _file_company(record), record.get("made_by") or "",
-                                   f"/c/{record['client_token']}" if record.get("client_token") else None)
+                                   f"/c/{record['client_token']}" if record.get("client_token") else None,
+                                   wall_photo=wall_photo, photo_said_no=photo_said_no)
+
+
+# What the apps send when nobody is logged in to say who made the quote.
+_PLACEHOLDER_SALESPEOPLE = {"", "demo_agent_01"}
+
+
+def _known_salesperson(salesperson_id: str | None) -> str:
+    """A salesperson's name sent by the app, or nothing for the app's placeholder."""
+    name = " ".join(str(salesperson_id or "").split())[:60]
+    return "" if name in _PLACEHOLDER_SALESPEOPLE else name
 
 
 def link_old_quotes() -> int:
@@ -701,9 +727,11 @@ def link_old_quotes() -> int:
             if not record.get("client_token"):
                 record["client_token"] = secrets.token_urlsafe(16)
             record.setdefault("quote_id", quote_id)
+            kept = (record.get("capture") or {}).get("photo_kept")
             record["client_id"] = client_files.link_quote(
                 record, _file_company(record), record.get("made_by") or "", f"/c/{record['client_token']}",
-                when=record.get("updated_at") or record.get("created_at"))
+                when=record.get("updated_at") or record.get("created_at"),
+                wall_photo=_wall_photo_path(quote_id) if kept and _QUOTE_ID.fullmatch(quote_id) else None)
             made += 1
         if made:
             _save_projects_db(db)
@@ -1251,8 +1279,14 @@ def _generate_pdf(
     pictures: list[str] | None = None,
     scene: dict[str, Any] | None = None,
     wall_photo_kept: bool = False,
+    business: dict[str, Any] | None = None,
+    salesperson: str = "",
 ) -> str:
+    """The quote as a PDF, from the company (its name and details, typed by its admin)
+    and in its own words: the system adds no guarantee or promise of its own."""
     catalog = catalog or _catalog_for(request)
+    business = business or {}
+    esc = html.escape
     # Proposals used to land in the OS temp directory, so every signed PDF was
     # gone after a cleanup or reboot and /pdf/<id> answered 404 forever. Keep
     # them beside the project database instead.
@@ -1286,11 +1320,28 @@ def _generate_pdf(
 
     story = []
 
-    story.append(Paragraph("Kitchen Cabinet Quotation & Agreement", title_style))
+    # Who it is from: the company's name and its details.
+    if business.get("name"):
+        story.append(Paragraph(f"<b>{esc(business['name'])}</b>", ParagraphStyle(
+            "company", parent=styles["Normal"], fontSize=14, leading=17, textColor=colors.HexColor("#1a1a2e"))))
+        lines = [esc(line) for line in (business.get("address") or "").split("\n") if line.strip()]
+        reach = " &nbsp;·&nbsp; ".join(esc(business[k]) for k in ("phone", "email", "website") if business.get(k))
+        numbers = " &nbsp;·&nbsp; ".join(f"{label} {esc(business[k])}" for k, label in
+                                        (("reg_no", "Reg. no."), ("sst_no", "SST no.")) if business.get(k))
+        for line in lines + [x for x in (reach, numbers) if x]:
+            story.append(Paragraph(f"<font size=9 color='#555577'>{line}</font>", styles["Normal"]))
+        story.append(Spacer(1, 5 * mm))
+
+    today = datetime.utcnow()
+    valid_days = business.get("valid_days")
+    story.append(Paragraph("Kitchen Cabinet Quotation", title_style))
     story.append(Paragraph(
-        f"Quote ID: {quote_id} &nbsp;|&nbsp; "
-        f"Salesperson: {request.salesperson_id} &nbsp;|&nbsp; "
-        f"Date: {datetime.utcnow().strftime('%d %b %Y')}",
+        " &nbsp;|&nbsp; ".join(x for x in (
+            f"Quote {quote_id}",
+            f"Date: {today.strftime('%d %b %Y')}",
+            f"Valid until {(today + timedelta(days=valid_days)).strftime('%d %b %Y')}" if valid_days else "",
+            f"Prepared by {esc(salesperson)}" if salesperson else "",
+        ) if x),
         sub_style,
     ))
 
@@ -1299,17 +1350,17 @@ def _generate_pdf(
     client_contact = f"{request.client_phone or ''} {request.client_email or ''}".strip() or "On-site Consultation"
     style_option = catalog.style_options.get(request.style_archetype)
     style_label = style_option.name if style_option else "Japandi Natural"
-    deposit_str = f"Deposit: RM{request.deposit_paid:,.2f} (Slot Locked)" if request.deposit_paid > 0 else "Quotation Only"
+    deposit_str = f"Deposit received: RM{request.deposit_paid:,.2f}" if request.deposit_paid > 0 else "No deposit yet"
 
     w = request.wall
     meta_info = [
         [
-            Paragraph(f"<b>Client:</b> {client_name_str} ({client_contact})", styles["Normal"]),
-            Paragraph(f"<b>Style Archetype:</b> {style_label}", styles["Normal"])
+            Paragraph(f"<b>Client:</b> {esc(client_name_str)} ({esc(client_contact)})", styles["Normal"]),
+            Paragraph(f"<b>Style:</b> {esc(style_label)}", styles["Normal"])
         ],
         [
             Paragraph(f"<b>Wall:</b> {w.width_mm:.0f}mm W × {w.height_mm:.0f}mm H × {w.depth_mm:.0f}mm D", styles["Normal"]),
-            Paragraph(f"<b>Slot Commitment:</b> <font color='#ff8c42'><b>{deposit_str}</b></font>", styles["Normal"])
+            Paragraph(f"<b>Deposit:</b> {deposit_str}", styles["Normal"])
         ]
     ]
     meta_table = Table(meta_info, colWidths=[95 * mm, 75 * mm])
@@ -1399,14 +1450,15 @@ def _generate_pdf(
         except Exception:
             sig_image_widget = None
 
+    for_company = f"For {esc(business['name'])}" if business.get("name") else "For the company"
     sig_data = [
         [
-            Paragraph(f"<b>Client Acceptance:</b> {client_name_str}<br/><font color='#555555'>{deposit_str}</font>", styles["Normal"]),
-            Paragraph(f"<b>Consultant Verification:</b> {request.salesperson_id}<br/><font color='#555555'>Authorised Design Consultant</font>", styles["Normal"]),
+            Paragraph(f"<b>Client:</b> {esc(client_name_str)}", styles["Normal"]),
+            Paragraph(f"<b>{for_company}:</b> {esc(salesperson)}", styles["Normal"]),
         ],
         [
-            sig_image_widget if sig_image_widget else Paragraph("<br/><font color='#888888'>[Digitally Signed On Screen]</font>", styles["Normal"]),
-            Paragraph("<br/><font color='#888888'>[System Verified & Logged]</font>", styles["Normal"]),
+            sig_image_widget if sig_image_widget else Paragraph("<br/>", styles["Normal"]),
+            Paragraph("<br/>", styles["Normal"]),
         ],
         [
             Paragraph("____________________________<br/>Client Signature & Date", styles["Normal"]),
@@ -1423,14 +1475,18 @@ def _generate_pdf(
 
     story.append(Spacer(1, 6 * mm))
     story.append(Paragraph(
-        "This proposal locks in material pricing and reserves manufacturing queue priority for 30 days. All prices in MYR including SST.",
+        f"All prices in MYR including {esc(catalog.tax.label)}. Sizes are confirmed on site before production.",
         styles["Normal"],
     ))
+    for paragraph in [x for x in (business.get("terms") or "").split("\n\n") if x.strip()]:
+        story.append(Spacer(1, 2 * mm))
+        story.append(Paragraph(esc(paragraph).replace("\n", "<br/>"), styles["Normal"]))
     if wall_photo_kept:
         story.append(Spacer(1, 2 * mm))
         story.append(Paragraph(
-            "A photo of your wall was kept on our office server to help us measure "
-            "more accurately. It is never shared, and we delete it whenever you ask.",
+            "A photo of your wall is kept on our office server to help us measure more accurately "
+            "and to picture your new kitchen. It goes to an AI picture service only if you agree, "
+            "and we delete it whenever you ask.",
             styles["Normal"],
         ))
 
@@ -1527,8 +1583,18 @@ def client_proposal(token: str):
     photo, pictures = client_files.client_pictures(found.get("client_id"))
     project["room_pictures"] = [f"/api/client/{token}/ai/{n}" for n in range(1, len(pictures) + 1)]
     project["room_photo"] = f"/api/client/{token}/before" if photo else None
-    company = load_accounts()["companies"].get(_file_company(found)) or {}
-    project["company_name"] = company.get("name") or ""
+    business = company_details(_file_company(found))
+    project["company_name"] = business["name"]
+    project["business"] = {k: business[k] for k in ("name", "address", "phone", "email", "website", "terms")}
+    project["salesperson_name"] = found.get("salesperson_name") or (user_name(found["made_by"]) if found.get("made_by") else "")
+    project["salesperson_id"] = None  # an app's id (demo_agent_01), not a name for the client
+    sent = str(found.get("created_at") or "")[:10]
+    project["valid_until"] = None
+    if business["valid_days"] and sent:
+        try:
+            project["valid_until"] = (datetime.fromisoformat(sent) + timedelta(days=business["valid_days"])).date().isoformat()
+        except ValueError:
+            pass
     return project
 
 
@@ -1550,9 +1616,22 @@ def client_room_photo(token: str):
     return client_files.client_picture_file(found["client_id"], photo)
 
 
-@app.post("/api/client/{token}/deposit")
-def client_deposit(token: str):
-    return _deposit(_by_client_token(token)["quote_id"])
+@app.post("/api/client/{token}/go-ahead")
+def client_go_ahead(token: str):
+    """The client tells the company they'd like to go ahead. Nothing is paid here: the
+    salesperson sees it in the client list, gets in touch, and records any deposit."""
+    with _db_lock:
+        db = _load_projects_db()
+        found = _by_client_token(token)
+        record = db.get(found["quote_id"])
+        if record is None:
+            raise HTTPException(status_code=404, detail="This link is not active any more.")
+        if not record.get("client_go_ahead_at"):
+            record["client_go_ahead_at"] = datetime.utcnow().isoformat(timespec="seconds") + "Z"
+            if record.get("client_token"):  # the visualizer's client file shows it too
+                record["client_id"] = _link_client_file(record)
+            _save_projects_db(db)
+    return {"ok": True, "at": record["client_go_ahead_at"]}
 
 
 @app.get("/api/client/{token}/pdf")

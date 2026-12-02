@@ -228,8 +228,13 @@ def test_the_client_opens_their_proposal_from_the_link_without_a_login():
     assert visitor.get(f"/api/client/{token}/picture/1").headers["content-type"].startswith("image/")
     page = visitor.get(f"/api/client/{token}/pictures")
     assert page.status_code == 200 and f"/api/client/{token}/picture/1" in page.text and "/api/projects/" not in page.text
-    assert visitor.post(f"/api/client/{token}/deposit").json()["deposit_paid"] == 250.0
-    assert me.get("/api/projects/QT-MINE-1").json()["deposit_paid"] == 250.0
+    # The client can't mark a deposit paid; they say they'd like to go ahead, and only that.
+    assert visitor.post(f"/api/client/{token}/deposit").status_code in (404, 405)
+    went = visitor.post(f"/api/client/{token}/go-ahead").json()
+    assert went["ok"] is True and went["at"]
+    after = me.get("/api/projects/QT-MINE-1").json()
+    assert after["deposit_paid"] == 0 and after["client_go_ahead_at"] == went["at"]
+    assert visitor.post(f"/api/client/{token}/go-ahead").json()["at"] == went["at"]  # the first time stays
     for path in (f"/api/client/{token}x", "/api/client/" + "y" * 22 + "/pdf", "/c/" + "y" * 22):
         assert visitor.get(path).status_code == 404, path
     assert visitor.get("/api/client/short").status_code == 401  # not a client link at all

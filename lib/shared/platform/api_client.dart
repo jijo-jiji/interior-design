@@ -99,6 +99,17 @@ class ApiClient {
     }
   }
 
+  /// A code that logs the device's browser in once, for a minute, as the person
+  /// logged in here (a tablet's browser doesn't share the app's login). Null when
+  /// there is no login here or the office can't give one.
+  static Future<String?> browserLoginCode(Uri handoff) async {
+    if (!hasSession || _session == browserCookie) return null;
+    final reply = await postJson(handoff, const {});
+    final json = reply != null && reply.ok ? reply.json : null;
+    final code = json is Map ? json['code'] : null;
+    return code is String && code.isNotEmpty ? code : null;
+  }
+
   static Map<String, String> get _auth => hasSession && _session != browserCookie
       ? {'Authorization': 'Bearer $_session'}
       : const {};

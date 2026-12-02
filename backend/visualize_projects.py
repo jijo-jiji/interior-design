@@ -245,17 +245,25 @@ async def _read_photo(photo: UploadFile) -> bytes:
 
 
 @router.put("/{pid}/photo")
-async def add_photo(pid: str, request: Request, photo: UploadFile = File(...)):
-    """Add the room photo to a client made without one (walls measured first)."""
+async def add_photo(pid: str, request: Request, photo: UploadFile = File(...), replace: bool = False):
+    """Add the room photo to a client made without one (walls measured first). A client
+    with a quote can have it replaced (``replace``): they stay one client, with their
+    quote; the pictures made so far stay too."""
     data = await _read_photo(photo)
     with _lock:
         p = own_project(pid, request)
-        if p.get("photo"):
+        if p.get("photo") and not (replace and p.get("quote")):
             raise HTTPException(status_code=409, detail="This client already has a photo.")
+        folder = _dir(pid)
+        for old in ([p["photo"]] if p.get("photo") else []) + (["mask.png"] if p.get("has_mask") else []):
+            try:
+                os.remove(os.path.join(folder, old))
+            except OSError:
+                pass
         name = f"photo.{_EXT[photo.content_type]}"
-        with open(os.path.join(_dir(pid), name), "wb") as f:
+        with open(os.path.join(folder, name), "wb") as f:
             f.write(data)
-        p["photo"] = name
+        p.update(photo=name, has_mask=False, photo_from_quote=False)
         p["updated"] = _now()
         _write(p)
     return _public(p)
@@ -474,7 +482,9 @@ def delete_project(pid: str, request: Request):
             return {"ok": True}
         for key in ("consent", "measure", "share", "share_made"):
             p.pop(key, None)
-        p.update(photo=None, has_mask=False, versions=[], picked=None, notes="", updated=_now())
+        # quote_photo_removed: the next quote sent doesn't bring the sales app's photo back.
+        p.update(photo=None, has_mask=False, versions=[], picked=None, notes="", updated=_now(),
+                 photo_from_quote=False, quote_photo_removed=True)
         _write(p)
     return {"ok": True, "kept": True}
 
@@ -556,11 +566,16 @@ def _valid_id(pid: Any) -> bool:
 
 
 def link_quote(quote: dict[str, Any], company: str, made_by: str = "", client_url: str | None = None,
-               when: str | None = None) -> str:
+               when: str | None = None, wall_photo: str | None = None, photo_said_no: bool = False) -> str:
     """The client file for ``quote``, kept up to date with it: its client, phone, the
-    quote's number, total and link, and the cabinet plan (for the AI picture). The file
-    named by quote["client_id"] if it is the same company's, else a new one. Returns
-    its id."""
+    quote's number, total and link, the cabinet plan and the look (for the AI picture).
+    The file named by quote["client_id"] if it is the same company's, else a new one.
+    Returns its id.
+
+    ``wall_photo``: the wall photo the sales app measured from, kept because the client
+    agreed: it becomes the room photo, when the file has none yet. ``photo_said_no``:
+    the client said no to keeping it, so a copy made here goes, with the pictures made
+    from it."""
     with _lock:
         pid = quote.get("client_id")
         p = None
@@ -591,11 +606,55 @@ def link_quote(quote: dict[str, Any], company: str, made_by: str = "", client_ur
         if phone:
             p["phone"] = phone
         p["quote"] = {"id": quote.get("quote_id"), "total": quote.get("total_price"),
-                      "at": quote.get("updated_at") or quote.get("created_at") or now, "client_url": client_url}
+                      "at": quote.get("updated_at") or quote.get("created_at") or now, "client_url": client_url,
+                      "go_ahead_at": quote.get("client_go_ahead_at")}
         p["design"] = design_of(quote)
+        # The quote's look starts the picture's options. Only when it changed, so what
+        # the salesperson picked in the visualizer since stays.
+        look = look_of(quote)
+        if look and look != p.get("quote_look"):
+            p["options"] = {**(p.get("options") or {}), **look}
+            p["quote_look"] = look
+        folder = os.path.join(PROJECTS_DIR, pid)
+        if photo_said_no and p.get("photo_from_quote"):
+            for name in os.listdir(folder):
+                if name != "project.json":
+                    os.remove(os.path.join(folder, name))
+            p.update(photo=None, has_mask=False, versions=[], picked=None, photo_from_quote=False)
+        elif wall_photo and not p.get("photo") and not p.get("quote_photo_removed") and os.path.isfile(wall_photo):
+            with open(wall_photo, "rb") as src, open(os.path.join(folder, "photo.jpg"), "wb") as dst:
+                dst.write(src.read())  # kept upright and without the phone's details already
+            p.update(photo="photo.jpg", photo_from_quote=True)
         p["updated"] = max(str(p.get("updated") or ""), now)
         _write(p)
         return pid
+
+
+# The sales app's look in the visualizer's words: its styles' colours and handles,
+# its benchtops, its doors (flat unless the salesperson chose others).
+_LOOK_FROM_STYLE = {
+    "japandi": {"finish": "light_oak", "hardware": "brushed_brass"},
+    "nordic": {"finish": "light_oak", "hardware": "stainless"},
+    "minimalist": {"finish": "white_matte", "hardware": "none"},
+    "industrial": {"finish": "charcoal", "hardware": "matte_black"},
+}
+_LOOK_FROM_BENCHTOP = {"quartz_calacatta": "white_quartz", "granite_black": "black_granite", "laminate_matte": "concrete"}
+_LOOK_FROM_DOORS = {"slab": "flat_modern", "shaker": "shaker", "raised": "shaker"}
+
+
+def look_of(quote: dict[str, Any]) -> dict[str, str]:
+    """The visualizer's options for a quote's look (style, finish, countertop, handles)."""
+    look: dict[str, str] = {}
+    style = quote.get("style_archetype") or quote.get("style")
+    if style in _LOOK_FROM_STYLE:
+        look.update(_LOOK_FROM_STYLE[style])
+    top = _LOOK_FROM_BENCHTOP.get(quote.get("benchtop_material") or "")
+    if top:
+        look["countertop"] = top
+    if look:
+        doors = (quote.get("scene") or {}).get("doors") or "slab"
+        look["style"] = _LOOK_FROM_DOORS.get(doors, "flat_modern")
+    return look
 
 
 def _num(value: Any) -> float | None:

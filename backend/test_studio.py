@@ -187,7 +187,7 @@ def test_customer_portal_and_deposit():
     # 2. Test static portal HTML exists
     portal_resp = client.get("/portal/?id=QT-992AC14B")
     assert portal_resp.status_code == 200
-    assert "Client Portal" in portal_resp.text
+    assert "Kitchen proposal" in portal_resp.text
 
     # 3. Test deposit endpoint
     dep_resp = client.post("/api/projects/QT-992AC14B/deposit")

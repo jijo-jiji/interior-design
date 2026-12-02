@@ -86,8 +86,17 @@ class _IntakeHubScreenState extends ConsumerState<IntakeHubScreen> {
   /// follows this quote. In a browser a new tab; on a tablet the browser app.
   Future<void> _openAiPicture(String clientId) async {
     var opened = false;
+    var url = AppConfig.visualizerUrl(clientId);
+    // On a tablet the browser has no login of its own: a one-time code logs it in.
+    if (!kIsWeb) {
+      final code = await ApiClient.browserLoginCode(Uri.parse(AppConfig.handoffEndpoint));
+      if (code != null) {
+        url = AppConfig.browserLoginUrl(
+            code, '/visualize/?p=${Uri.encodeQueryComponent(clientId)}');
+      }
+    }
     try {
-      opened = await launchUrl(Uri.parse(AppConfig.visualizerUrl(clientId)),
+      opened = await launchUrl(Uri.parse(url),
           mode: kIsWeb ? LaunchMode.platformDefault : LaunchMode.externalApplication,
           webOnlyWindowName: '_blank');
     } catch (_) {
@@ -845,13 +854,25 @@ class _ClientCard extends StatelessWidget {
             const SizedBox(height: 10),
             Row(
               children: [
-                tag(status.label, statusColor, AppTheme.surfaceRaised),
-                if (unsent) ...[
-                  const SizedBox(width: 6),
-                  tag('Waiting to send', AppTheme.textPrimary,
-                      AppTheme.accentTerracotta.withValues(alpha: 0.35)),
-                ],
-                const Spacer(),
+                // The tags wrap onto a second line on a phone, beside "Open".
+                Expanded(
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      tag(status.label, statusColor, AppTheme.surfaceRaised),
+                      if (unsent)
+                        tag('Waiting to send', AppTheme.textPrimary,
+                            AppTheme.accentTerracotta.withValues(alpha: 0.35)),
+                      // The client said on their link they'd like to go ahead.
+                      if (project['client_go_ahead_at'] is String &&
+                          status != ProjectStatus.deposit)
+                        tag('Wants to go ahead', AppTheme.success,
+                            AppTheme.success.withValues(alpha: 0.12)),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
                 Text(
                   'Open',
                   style: context.textTheme.labelLarge
