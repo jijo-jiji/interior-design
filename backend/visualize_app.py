@@ -18,10 +18,10 @@ from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 try:
-    from backend.visualize import router as visualize_router
+    from backend.visualize import owner_pages, router as visualize_router
     from backend.visualize_auth import auth_on, gate_everything
 except ImportError:  # run from inside backend/
-    from visualize import router as visualize_router
+    from visualize import owner_pages, router as visualize_router
     from visualize_auth import auth_on, gate_everything
 
 if not auth_on():
@@ -35,6 +35,7 @@ STUDIO_SCRIPTS = {"three.min.js", "OrbitControls.global.js"}
 app = FastAPI(title="AI Room Visualizer", docs_url=None, redoc_url=None, openapi_url=None)
 app.middleware("http")(gate_everything)
 app.include_router(visualize_router)
+app.include_router(owner_pages)  # before /visualize below, so it's this that answers
 
 
 @app.get("/health")

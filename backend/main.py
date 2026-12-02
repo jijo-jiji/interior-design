@@ -37,12 +37,12 @@ import base64
 try:
     from backend.dxf_exporter import generate_dxf
     from backend.cutlist_generator import generate_cutlist_csv
-    from backend.visualize import router as visualize_router
+    from backend.visualize import owner_pages, router as visualize_router
     from backend.visualize_auth import gate as login_gate
 except ImportError:
     from dxf_exporter import generate_dxf
     from cutlist_generator import generate_cutlist_csv
-    from visualize import router as visualize_router
+    from visualize import owner_pages, router as visualize_router
     from visualize_auth import gate as login_gate
 
 # ─── App ─────────────────────────────────────────────────────────────────────
@@ -704,6 +704,7 @@ app.mount("/portal", StaticFiles(directory=PORTAL_DIR, html=True), name="portal"
 
 # AI room visualizer: client photo + cabinet options -> photoreal render
 app.include_router(visualize_router)
+app.include_router(owner_pages)  # the owner's Credits page, before /visualize below
 VISUALIZE_DIR = os.path.join(os.path.dirname(__file__), "static", "visualize")
 os.makedirs(VISUALIZE_DIR, exist_ok=True)
 app.mount("/visualize", StaticFiles(directory=VISUALIZE_DIR, html=True), name="visualize")

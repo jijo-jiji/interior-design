@@ -15,16 +15,20 @@ backend/data/visualizer, not kept in git):
 
 from __future__ import annotations
 
+import asyncio
 import base64
+import io
 import os
 import re
 import secrets
 import threading
-from datetime import datetime, timezone
+import time
+from datetime import datetime, timezone  # noqa: F401 - timezone also for share_until
 from typing import Any
 
 from fastapi import APIRouter, Body, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 try:
     from backend.visualize_auth import LOCAL_COMPANY, current_user, load as load_accounts, read_json, write_json
@@ -47,6 +51,7 @@ _ID = re.compile(r"^[a-z0-9]{10}$")
 _FILE = re.compile(r"^(photo\.(jpg|png|webp)|mask\.png|v\d{1,4}\.(png|jpg|webp))$")
 _EXT = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
 _lock = threading.Lock()
+SHARE_DAYS = 30  # a client link works this long after it was made; sending it again later makes a new one
 
 router = APIRouter(prefix="/projects")
 share_router = APIRouter(prefix="/share")  # client view links: no login needed
@@ -89,9 +94,55 @@ def _public(project: dict[str, Any]) -> dict[str, Any]:
     out["photo_url"] = base + project["photo"] if project.get("photo") else None
     out["mask_url"] = base + "mask.png" if project.get("has_mask") else None
     out["versions"] = [{**v, "image_url": base + v["file"]} for v in project.get("versions", [])]
-    out["share_url"] = f"/visualize/view.html?t={project['share']}" if project.get("share") else None
+    out["share_url"] = f"/visualize/view.html?t={project['share']}" if _share_on(project) else None
+    out["share_until"] = (datetime.fromtimestamp(_share_made(project) + SHARE_DAYS * 86400, timezone.utc).isoformat(timespec="seconds")
+                          if out["share_url"] else None)
     out.pop("share", None)
+    out.pop("share_made", None)
     return out
+
+
+def _share_made(project: dict[str, Any]) -> float:
+    if project.get("share_made"):
+        return float(project["share_made"])
+    return datetime.fromisoformat(project["created"]).timestamp()  # made before links ran out
+
+
+def _share_on(project: dict[str, Any]) -> bool:
+    return bool(project.get("share")) and time.time() - _share_made(project) < SHARE_DAYS * 86400
+
+
+def record_consent(pid: str, request: Request, cloud: str | None, training: bool) -> None:
+    """What the client agreed to, ticked by the salesperson: their photo going to a
+    cloud engine to make the picture, and (only if ticked) our using it to train our
+    own AI. Unticking the second takes the photo out of training again."""
+    who = current_user(request)["email"] or "this PC"
+    with _lock:
+        p = own_project(pid, request)
+        consent = dict(p.get("consent") or {})
+        if cloud:
+            consent["cloud"] = {"to": cloud, "at": _now(), "by": who}
+        consent["training"] = {"at": _now(), "by": who} if training else None
+        p["consent"] = consent
+        _write(p)
+
+
+def _without_place(data: bytes, content_type: str) -> bytes:
+    """The photo as it will be kept: upright, and without what the phone wrote in
+    the file (where it was taken, the phone). The picture itself is the same."""
+    try:
+        im = Image.open(io.BytesIO(data))
+        im = ImageOps.exif_transpose(im)
+        out = io.BytesIO()
+        if content_type == "image/png":
+            im.save(out, "PNG")
+        elif content_type == "image/webp":
+            im.save(out, "WEBP", quality=95)
+        else:
+            im.convert("RGB").save(out, "JPEG", quality=95)
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as exc:
+        raise HTTPException(status_code=400, detail="Could not read the photo.") from exc
+    return out.getvalue()
 
 
 def _clean(text: str, limit: int) -> str:
@@ -178,7 +229,7 @@ async def _read_photo(photo: UploadFile) -> bytes:
     data = await photo.read()
     if len(data) > 20 * 1024 * 1024:
         raise HTTPException(status_code=400, detail="Photo is larger than 20 MB.")
-    return data
+    return await asyncio.to_thread(_without_place, data, photo.content_type)
 
 
 @router.put("/{pid}/photo")
@@ -227,6 +278,11 @@ def update_project(pid: str, request: Request, changes: dict[str, Any] = Body(..
             p["phone"] = _clean(str(changes["phone"]), 40)
         if "notes" in changes:
             p["notes"] = str(changes["notes"])[:2000]
+        if "training_consent" in changes:  # given or withdrawn later: a withdrawn photo leaves training
+            consent = dict(p.get("consent") or {})
+            consent["training"] = ({"at": _now(), "by": current_user(request)["email"] or "this PC"}
+                                   if changes["training_consent"] is True else None)
+            p["consent"] = consent
         if "picked" in changes:
             n = changes["picked"]
             if n is not None and not any(v["n"] == n for v in p["versions"]):
@@ -408,8 +464,9 @@ def make_share_link(pid: str, request: Request):
     """A link the client can open on their phone to see the before/after (no login)."""
     with _lock:
         p = own_project(pid, request)
-        if not p.get("share"):
+        if not _share_on(p):
             p["share"] = secrets.token_urlsafe(12)
+            p["share_made"] = time.time()
             _write(p)
     return _public(p)
 
@@ -420,6 +477,7 @@ def stop_share_link(pid: str, request: Request):
     with _lock:
         p = own_project(pid, request)
         p.pop("share", None)
+        p.pop("share_made", None)
         _write(p)
     return _public(p)
 
@@ -433,7 +491,7 @@ def _by_token(token: str) -> dict[str, Any]:
                 p = _read(pid)
             except (HTTPException, OSError, ValueError):
                 continue
-            if p.get("share") and secrets.compare_digest(p["share"], token):
+            if p.get("share") and secrets.compare_digest(p["share"], token) and _share_on(p):
                 return p
     raise HTTPException(status_code=404, detail="This link is not active any more.")
 

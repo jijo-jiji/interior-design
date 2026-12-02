@@ -108,7 +108,7 @@ def online():
 
 def ask(client: TestClient, **form):
     return client.post("/api/visualize", files={"photo": ("a.jpg", _photo(), "image/jpeg")},
-                       data={"local_model": "qwen_edit", "provider": "comfyui", **form})
+                       data={"local_model": "qwen_edit", "provider": "comfyui", "consent_cloud": "true", **form})
 
 
 def used(company: str) -> int:
@@ -128,7 +128,8 @@ def test_the_tablets_and_clients_need_no_login_on_the_office_server(office, meth
 
 
 @pytest.mark.parametrize("path", ["/visualize", "/visualize/", "/visualize/index.html", "/visualize/measure.html",
-                                  "/visualize/i18n.js", "/visualize/login.html/", "/visualize/view.html.bak"])
+                                  "/visualize/i18n.js.bak", "/visualize/i18n.jsx", "/visualize/join.html/x", "/visualize/samples/old-kitchen.jpg",
+                                  "/visualize/login.html/", "/visualize/view.html.bak"])
 def test_the_visualizers_pages_ask_for_a_login(office, online, path):
     for client in (office, online):
         r = client.get(path)
@@ -233,6 +234,48 @@ def test_a_made_up_host_header_opens_nothing(app, monkeypatch):
     assert c.get("/api/visualize/projects").status_code == 200
 
 
+CREDITS_PAGE = ["/visualize/credits.html", "/visualize/CREDITS.HTML", "/visualize/Credits.html", "/visualize/credits.html.",
+                "/visualize/credits.html%20", "/visualize//credits.html", "/visualize/./credits.html", "/visualize/credits.html::$DATA",
+                "/visualize/credits", "/visualize/credits.htm", "/visualize/credits.html/", "/visualize/%63redits.html"]
+
+
+@pytest.mark.parametrize("who", ["sales@bravo.test", "boss@bravo.test"])
+def test_nobody_but_the_owner_gets_the_credits_page_by_any_name(office, online, who):
+    for client in (office, online):
+        login(client, who)
+        for path in CREDITS_PAGE:
+            r = client.get(path)
+            assert r.status_code == 404 and "credit" not in r.text.lower(), (path, r.status_code)
+        assert client.get("/api/visualize/owner/credits").status_code == 403
+        page = client.get("/visualize/").text
+        assert 'id="creditsLink"' in page and client.get("/api/visualize/auth/me").json()["owner"] is False  # the link stays hidden
+
+
+def test_logged_out_the_credits_page_asks_for_a_login(office, online):
+    for client in (office, online):
+        for path in CREDITS_PAGE[:3]:
+            r = client.get(path)
+            assert r.status_code == 307 and r.headers["location"] == "/visualize/login.html", path
+
+
+def test_the_owner_gets_the_credits_page(office, online):
+    data = A.load()
+    data["users"]["boss@free.test"]["owner"] = True
+    A.save(data)
+    for client in (office, online):
+        login(client, "boss@free.test")
+        r = client.get("/visualize/credits.html")
+        assert r.status_code == 200 and "AI credits" in r.text and r.headers["cache-control"] == "no-store"
+        assert client.get("/visualize/CREDITS.HTML").status_code == 404  # only by its one name
+        assert client.get("/api/visualize/owner/credits").status_code == 200
+
+
+def test_with_logins_off_your_own_pc_has_it(monkeypatch):
+    monkeypatch.setenv("VIZ_AUTH", "off")
+    r = TestClient(main.app).get("/visualize/credits.html")
+    assert r.status_code == 200 and "AI credits" in r.text
+
+
 def test_a_damaged_login_cookie_is_just_logged_out(office, online):
     bad = base64.urlsafe_b64encode("a@b|9999999999|x|é".encode()).decode()
     for cookie in (bad, "nonsense", "", bad[:7]):
@@ -327,9 +370,11 @@ def test_a_client_deleted_while_the_picture_is_made_still_counts(online, engines
 
 def test_a_paid_engine_is_switched_on_by_the_servers_owner_only(online, engines, monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "dummy")
+    allow("alpha", "gemini")  # there is credit, and another company may use it
     login(online, "boss@bravo.test")
     assert online.get("/api/visualize/auth/me").json()["engines"] == ["comfyui", "openai"]  # openai: no key, only a demo
-    assert ask(online, provider="gemini").status_code == 403
+    r = ask(online, provider="gemini")
+    assert r.status_code == 403 and r.json()["detail"] == A.NOT_SWITCHED_ON
     assert online.put("/api/visualize/auth/sales-engine", json={"engine": "gemini"}).status_code == 403
     assert engines["made"] == [] and used("bravo") == 0
 

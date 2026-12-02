@@ -12,6 +12,10 @@ it would go past a limit:
 
 (A company's pictures per month are counted in visualize_auth.py.)
 
+None of them hold for the owner of the server, who pays: their pictures only need
+the credit to be there. They are still counted, but not in what the others may
+spend in a day.
+
 A picture's cost is held before it starts, so pictures started together can't pass
 a limit between them, and replaced by the real cost once it is known. Until the
 owner says how much credit an engine has, it makes no pictures: nothing is spent
@@ -26,12 +30,15 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import APIRouter, Body, HTTPException, Request
+from fastapi.responses import FileResponse
 
 try:
     from backend import visualize_auth as auth
@@ -63,6 +70,10 @@ TRIES = 3  # times the pictures per person per day, counting the ones that fail
 _lock = threading.RLock()
 _started: set[str] = set()  # data folders whose leftovers from an earlier run were settled
 router = APIRouter(prefix="/owner")
+# The owner's page. It isn't in static/visualize, which every logged-in person may open
+# (under any spelling of its name, on Windows), but is handed out here, to the owner only.
+pages = APIRouter()
+OWNER_PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "owner", "credits.html")
 
 
 class NoCredit(HTTPException):
@@ -136,9 +147,9 @@ def _hold_for(engine: str, quality: str) -> float:
 
 # ─── Before and after a picture ──────────────────────────────────────────────
 
-def allowed_quality(engine: str, asked: str) -> str:
+def allowed_quality(engine: str, asked: str, owner: bool = False) -> str:
     """A paid picture is made at most at the quality the owner allows."""
-    if not auth.costs_money(engine):
+    if owner or not auth.costs_money(engine):
         return asked
     with _lock:
         best = _load()["limits"]["quality"]
@@ -149,31 +160,36 @@ def _no(status: int, text: str) -> HTTPException:
     return HTTPException(status_code=status, detail=text)
 
 
-def _why_not(data: dict[str, Any], engine: str, usd: float, who: str) -> HTTPException | None:
-    """Why this picture can't be made, or None."""
+def _why_not(data: dict[str, Any], engine: str, usd: float, who: str, owner: bool = False) -> HTTPException | None:
+    """Why this picture can't be made, or None. The owner only needs the credit."""
     limits = data["limits"]
     left = (data["engines"].get(engine) or {}).get("left")
     held = [h for h in data["held"].values()]
     day = data["days"].get(today()) or {}
-    if limits["stopped"]:
+    if limits["stopped"] and not owner:
         return _no(403, "AI pictures are paused by the owner of this server.")
     if left is None:
-        return _no(403, "AI pictures aren't set up yet. Ask the owner of this server.")
+        return _no(403, OWNER_NOT_SET if owner else "AI pictures aren't set up yet. Ask the owner of this server.")
     if any(h["who"] == who for h in held):
         return _no(429, "Wait for your picture to finish first.")
     mine = (day.get("people") or {}).get(who, 0)
-    if limits["per_person_per_day"] and mine >= limits["per_person_per_day"]:
+    if limits["per_person_per_day"] and mine >= limits["per_person_per_day"] and not owner:
         return _no(429, f"You've made your {limits['per_person_per_day']} pictures for today. You can make more tomorrow.")
-    if limits["per_person_per_day"] and (day.get("tries") or {}).get(who, 0) >= TRIES * limits["per_person_per_day"]:
+    if limits["per_person_per_day"] and (day.get("tries") or {}).get(who, 0) >= TRIES * limits["per_person_per_day"] and not owner:
         return _no(429, "Too many tries failed today. Ask the owner of this server, or try again tomorrow.")
-    if left - sum(h["usd"] for h in held if h["engine"] == engine) - usd < limits["reserve_usd"]:
-        return _no(403, "The AI credit is almost used up. Ask the owner of this server to top up.")
-    if limits["per_day_usd"] and day.get("usd", 0) + sum(h["usd"] for h in held) + usd > limits["per_day_usd"]:
+    if left - sum(h["usd"] for h in held if h["engine"] == engine) - usd < (0 if owner else limits["reserve_usd"]):
+        return _no(403, OWNER_NO_CREDIT if owner else "The AI credit is almost used up. Ask the owner of this server to top up.")
+    others_spent = day.get("usd", 0) - day.get("owner_usd", 0) + sum(h["usd"] for h in held if not h.get("owner"))
+    if limits["per_day_usd"] and others_spent + usd > limits["per_day_usd"] and not owner:
         return _no(429, "Today's AI budget is used up. You can make more tomorrow.")
     return None
 
 
-def hold(engine: str, quality: str, who: str, company: str) -> str | None:
+OWNER_NOT_SET = "Type this engine's credit on the Credits page first."
+OWNER_NO_CREDIT = "There isn't enough credit left for this picture. Top up, then type the new balance on the Credits page."
+
+
+def hold(engine: str, quality: str, who: str, company: str, owner: bool = False) -> str | None:
     """Set the cost of a paid picture aside before it is made, or refuse it.
     Returns an id for settle or release; None when nothing is charged."""
     if not auth.costs_money(engine):
@@ -181,11 +197,12 @@ def hold(engine: str, quality: str, who: str, company: str) -> str | None:
     usd = _hold_for(engine, quality)
     with _lock:
         data = _load()
-        refused = _why_not(data, engine, usd, who)
+        refused = _why_not(data, engine, usd, who, owner)
         if refused:
             raise refused
         hid = uuid.uuid4().hex
-        data["held"][hid] = {"engine": engine, "usd": usd, "who": who, "company": company, "quality": quality, "day": today()}
+        data["held"][hid] = {"engine": engine, "usd": usd, "who": who, "company": company, "quality": quality, "day": today(),
+                             "owner": owner}
         day = data["days"].setdefault(today(), {})
         for count in ("people", "tries"):
             counted = day.setdefault(count, {})
@@ -207,6 +224,8 @@ def settle(hid: str | None, usd: float | None, model: str = "") -> None:
         cost = round(h["usd"] if usd is None else usd, 5)
         day = data["days"].setdefault(h["day"], {})
         day["usd"] = round(day.get("usd", 0) + cost, 5)
+        if h.get("owner"):  # not part of what the others may spend in a day
+            day["owner_usd"] = round(day.get("owner_usd", 0) + cost, 5)
         engine = data["engines"].setdefault(h["engine"], {"left": 0})
         engine["left"] = round((engine.get("left") or 0) - cost, 5)
         _save(data)
@@ -249,14 +268,15 @@ def for_user(user: dict[str, Any], engine: str) -> dict[str, Any]:
     """What this person may still make, for the page."""
     if not auth.costs_money(engine):
         return {"paid": False}
+    owner = bool(user.get("owner"))
     with _lock:
         data = _load()
         limits = data["limits"]
         mine = ((data["days"].get(today()) or {}).get("people") or {}).get(user["email"], 0)
         others = {**data, "held": {k: h for k, h in data["held"].items() if h["who"] != user["email"]}}  # not "wait for yours"
-        why = _why_not(others, engine, _hold_for(engine, "low"), user["email"])
-    per_day = limits["per_person_per_day"]
-    return {"paid": True, "quality": limits["quality"], "per_day": per_day or None,
+        why = _why_not(others, engine, _hold_for(engine, "low"), user["email"], owner)
+    per_day = None if owner else limits["per_person_per_day"]
+    return {"paid": True, "owner": owner, "quality": "high" if owner else limits["quality"], "per_day": per_day or None,
             "left_today": max(0, per_day - mine) if per_day else None, "off": why.detail if why else None}
 
 
@@ -267,6 +287,35 @@ def _owner(request: Request) -> dict[str, Any]:
     if not user.get("owner"):
         raise HTTPException(status_code=403, detail="Only the owner of this server can see this.")
     return user
+
+
+# ─── Feedback from the people using it ───────────────────────────────────────
+
+def add_feedback(user: dict[str, Any], text: str) -> None:
+    company = (auth.load()["companies"].get(user["company"]) or {}).get("name", user["company"])
+    line = {"at": datetime.now(MALAYSIA).isoformat(timespec="seconds"), "company": company, "who": user["email"] or "this PC",
+            "text": text}
+
+    def write() -> None:
+        with open(_path("feedback.jsonl"), "a", encoding="utf-8") as f:
+            f.write(json.dumps(line) + "\n")
+    with _lock:
+        auth.patient(write)
+
+
+def _feedback() -> list[dict[str, Any]]:
+    try:
+        with open(_path("feedback.jsonl"), encoding="utf-8") as f:
+            lines = f.readlines()[-50:]
+    except FileNotFoundError:
+        return []
+    out = []
+    for line in reversed(lines):
+        try:
+            out.append(json.loads(line))
+        except ValueError:
+            continue
+    return out
 
 
 def _history() -> list[dict[str, Any]]:
@@ -285,6 +334,7 @@ def _history() -> list[dict[str, Any]]:
 
 
 def _summary() -> dict[str, Any]:
+    now = time.time()
     with _lock:
         data, accounts = _load(), auth.load()
     this_month = datetime.now(MALAYSIA).strftime("%Y-%m")
@@ -305,7 +355,10 @@ def _summary() -> dict[str, Any]:
                      "about": _hold_for(e, data["limits"]["quality"]), **spent.get(f"engine:{e}", nothing)} for e in auth.PAID_ENGINE_KEYS],
         "companies": [{"id": cid, "name": c.get("name", cid), "quota": c.get("quota"), "engines": c.get("engines") or [],
                        "sales_engine": auth.sales_engine(cid), "used": (c.get("usage") or {}).get(auth.month(), 0),
+                       "trial": auth.trial_info(c), "people": sum(1 for u in accounts["users"].values() if u.get("company") == cid),
+                       "waiting": sum(1 for v in (accounts.get("invites") or {}).values() if v["company"] == cid and v["expires"] > now),
                        **spent.get(f"company:{cid}", nothing)} for cid, c in accounts["companies"].items()],
+        "feedback": _feedback(),
     }
 
 
@@ -313,6 +366,13 @@ def _number(value: Any, low: float, high: float, what: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:
         raise HTTPException(status_code=400, detail=f"{what} must be between {low:g} and {high:g}.")
     return value
+
+
+@pages.get("/visualize/credits.html", include_in_schema=False)
+def credits_page(request: Request):
+    if not auth.current_user(request).get("owner"):
+        raise HTTPException(status_code=404, detail="Not Found")  # as if there were no such page
+    return FileResponse(OWNER_PAGE, media_type="text/html", headers={"Cache-Control": "no-store"})
 
 
 @router.get("/credits")
@@ -359,15 +419,80 @@ def set_credit(request: Request, body: dict[str, Any] = Body(...)):
     return _summary()
 
 
+TRIAL_DAYS, TRIAL_PICTURES = 14, 20
+
+
+def _company_id(name: str, taken: dict[str, Any]) -> str:
+    base = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:24] or "company"
+    if len(base) < 2 or base in (auth.LOCAL_COMPANY, "mine"):
+        base = f"co-{base}"
+    cid, n = base, 2
+    while cid in taken:
+        cid, n = f"{base}-{n}", n + 1
+    return cid
+
+
+@router.post("/trial")
+def new_trial(request: Request, body: dict[str, Any] = Body(...)):
+    """A company to try it out, and the invite link for its first person (their boss)."""
+    owner = _owner(request)
+    name = " ".join(str(body.get("company") or "").split())[:60]
+    if len(name) < 2:
+        raise HTTPException(status_code=400, detail="Type the company's name.")
+    email = auth.clean_email(body.get("email"))
+    person = " ".join(str(body.get("name") or "").split())[:60]
+    pictures = int(_number(body.get("pictures", TRIAL_PICTURES), 1, 1000, "Pictures for the trial"))
+    days = int(_number(body.get("days", TRIAL_DAYS), 1, 365, "Days of the trial"))
+    engine = next((e for e in ("openai", "gemini") if auth.costs_money(e)), "openai")
+    with auth._lock:
+        accounts = auth.load()
+        cid = _company_id(name, accounts["companies"])
+        link = auth.make_invite(accounts, cid, email, person, "admin", owner["email"])
+        accounts["companies"][cid] = {"name": name, "quota": pictures, "usage": {}, "engines": [engine],
+                                      "sales_engine": engine, "created": auth._now(),
+                                      "trial": {"days": days, "pictures": pictures, "ends": None}}
+        auth.save(accounts)
+    return {"company": cid, "link": link, "summary": _summary()}
+
+
+@router.post("/invite")
+def new_invite(request: Request, body: dict[str, Any] = Body(...)):
+    """Another invite link for a company: a new person, or one whose link ran out."""
+    owner = _owner(request)
+    email = auth.clean_email(body.get("email"))
+    person = " ".join(str(body.get("name") or "").split())[:60]
+    role = "admin" if body.get("role") == "admin" else "sales"
+    with auth._lock:
+        accounts = auth.load()
+        if body.get("company") not in accounts["companies"]:
+            raise HTTPException(status_code=404, detail="No such company.")
+        link = auth.make_invite(accounts, body["company"], email, person, role, owner["email"])
+        auth.save(accounts)
+    return {"link": link, "summary": _summary()}
+
+
 @router.put("/company/{cid}")
 def set_company(cid: str, request: Request, body: dict[str, Any] = Body(...)):
-    """A company's pictures per month, and the paid engines it may use."""
+    """A company's pictures per month, the paid engines it may use, and its trial."""
     _owner(request)
     with auth._lock:
         accounts = auth.load()
         c = accounts["companies"].get(cid)
         if c is None:
             raise HTTPException(status_code=404, detail="No such company.")
+        trial = c.get("trial")
+        if trial and "trial_pictures" in body:
+            trial["pictures"] = c["quota"] = int(_number(body["trial_pictures"], 1, 1000, "Pictures for the trial"))
+        if trial and "trial_more_days" in body:
+            more = int(_number(body["trial_more_days"], 1, 365, "Days to add"))
+            if trial.get("ends"):
+                trial["ends"] = auth.day_after(max(trial["ends"], auth.day_after(auth.today(), -1)), more)
+            else:
+                trial["days"] = int(trial["days"]) + more
+        if trial and body.get("trial_end") is True:
+            trial["ends"] = auth.day_after(auth.today(), -1)
+        if trial and body.get("trial_off") is True:  # a customer now: no end, monthly limit as set
+            c.pop("trial")
         if "quota" in body:
             c["quota"] = int(_number(body["quota"], 0, 100000, "Pictures per month")) or None
         if "engines" in body:

@@ -41,21 +41,21 @@ import uuid
 from typing import Any, Callable
 
 import httpx
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from PIL import Image, ImageFilter, ImageOps, UnidentifiedImageError
 
 try:
-    from backend.visualize_auth import (ENGINES, current_user, engine_for, give_back, pictures_this_month, reserve_picture,
+    from backend.visualize_auth import (ENGINES, costs_money, current_user, engine_for, give_back, pictures_this_month, reserve_picture,
                                         sales_engine, router as auth_router)
     from backend.visualize_credits import (NoCredit, allowed_quality, for_user, gemini_cost, hold, openai_cost, out_of_credit,
-                                           release, settle, router as credits_router)
-    from backend.visualize_projects import own_project, router as projects_router, save_version, share_router
+                                           release, settle, add_feedback, pages as owner_pages, router as credits_router)
+    from backend.visualize_projects import own_project, record_consent, router as projects_router, save_version, share_router
 except ImportError:  # run from inside backend/
-    from visualize_auth import (ENGINES, current_user, engine_for, give_back, pictures_this_month, reserve_picture,
+    from visualize_auth import (ENGINES, costs_money, current_user, engine_for, give_back, pictures_this_month, reserve_picture,
                                 sales_engine, router as auth_router)
     from visualize_credits import (NoCredit, allowed_quality, for_user, gemini_cost, hold, openai_cost, out_of_credit,
-                                   release, settle, router as credits_router)
-    from visualize_projects import own_project, router as projects_router, save_version, share_router
+                                   release, settle, add_feedback, pages as owner_pages, router as credits_router)
+    from visualize_projects import own_project, record_consent, router as projects_router, save_version, share_router
 
 router = APIRouter(prefix="/api/visualize", tags=["visualize"])
 
@@ -254,6 +254,9 @@ def _openai_size(w: int, h: int) -> tuple[int, int]:
 
 
 OPENAI_NO_CREDIT = "The OpenAI account has no credit left. Ask the owner of this server."
+# The engines that get the client's photo, and the tick the salesperson gives first.
+CLOUD = {"openai": "OpenAI", "gemini": "Google"}
+NEEDS_CONSENT = "First tick that the client agreed to their photo being sent to {0}."
 OPENAI_REFUSED = "OpenAI refused this photo or note. Try another photo or other words."
 
 
@@ -268,7 +271,7 @@ def _openai_error(resp: httpx.Response, model: str) -> str:
     code, text = str(err.get("code") or ""), str(err.get("message") or "")
     if resp.status_code == 401:
         return "OpenAI didn't accept the key on the server. Ask the owner of this server."
-    if code in ("insufficient_quota", "billing_hard_limit_reached"):
+    if code in ("insufficient_quota", "billing_hard_limit_reached", "credit_balance_exhausted"):
         return OPENAI_NO_CREDIT
     if resp.status_code == 429:
         return "OpenAI is busy. Try again in a minute."
@@ -866,6 +869,8 @@ async def visualize(
     seed: int | None = Form(None),
     project_id: str = Form(""),
     background: bool = Form(False),
+    consent_cloud: bool = Form(False),
+    consent_training: bool = Form(False),
 ):
     if local_model not in COMFYUI_WORKFLOWS:
         raise HTTPException(status_code=400, detail="local_model must be flux_kontext or qwen_edit.")
@@ -888,16 +893,22 @@ async def visualize(
     if project_id:
         own_project(project_id, request)  # 404 now, not after a 3-minute render
     provider = engine_for(request, provider)  # salespeople get the engine their owner picked
-    company = current_user(request)["company"]
+    cloud = provider in CLOUD and costs_money(provider)  # the photo leaves this server
+    if cloud and not consent_cloud:
+        raise HTTPException(status_code=400, detail=NEEDS_CONSENT.format(CLOUD[provider]))
+    user = current_user(request)
+    company, owner = user["company"], bool(user.get("owner"))  # the owner of the server has no limits
     prompt = build_prompt(style, finish, countertop, hardware, notes, mode, RECIPES[recipe]["wording"])
     filename = os.path.basename(photo.filename or "room.png")
     content_type = photo.content_type
-    quality = allowed_quality(provider, quality)
+    quality = allowed_quality(provider, quality, owner)
+    if project_id:  # what the client agreed to, with who asked them and when
+        record_consent(project_id, request, CLOUD[provider] if cloud else None, consent_training)
     # Last: anything refused above isn't counted.
-    counted_in = reserve_picture(company, provider)
+    counted_in = reserve_picture(company, provider, owner)
     try:
-        held = hold(provider, quality, current_user(request)["email"], company)
-    except HTTPException:
+        held = hold(provider, quality, user["email"], company, owner)
+    except Exception:  # a limit, or the credits can't be read or saved: nothing is sent
         give_back(company, counted_in)
         raise
 
@@ -942,6 +953,16 @@ async def visualize(
     if background:
         return {"job": _start_job(render(), company)}
     return await render()
+
+
+@router.post("/feedback")
+def feedback(request: Request, body: dict[str, Any] = Body(...)):
+    """What people think: the owner of the server reads it on the Credits page."""
+    text = str(body.get("text") or "").strip()[:2000]
+    if not text:
+        raise HTTPException(status_code=400, detail="Write something first.")
+    add_feedback(current_user(request), text)
+    return {"ok": True}
 
 
 # ─── Background pictures ─────────────────────────────────────────────────────

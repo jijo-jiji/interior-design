@@ -298,6 +298,7 @@ def refuse(status, code=None, message="", raw=None):
     (refuse(401, "invalid_api_key", f"Incorrect API key provided: {KEY[:7]}*********cdef."), "didn't accept the key"),
     (refuse(429, "insufficient_quota", "You exceeded your current quota"), "no credit left"),
     (refuse(400, "billing_hard_limit_reached", "Billing hard limit has been reached"), "no credit left"),
+    (refuse(429, "credit_balance_exhausted", "Your prepaid credits are used up"), "no credit left"),
     (refuse(429, "rate_limit_exceeded", "Rate limit reached"), "busy"),
     (refuse(400, "moderation_blocked", "Your request was rejected by the safety system"), "refused this photo"),
     (refuse(404, "model_not_found", "The model does not exist"), "doesn't have the model gpt-image-2.6-sunburst"),

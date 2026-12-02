@@ -95,7 +95,8 @@ def ali():
 
 
 def ask(c: TestClient, **form):
-    return c.post("/api/visualize", files={"photo": ("a.jpg", _photo(), "image/jpeg")}, data={"local_model": "qwen_edit", "provider": "openai", **form})
+    return c.post("/api/visualize", files={"photo": ("a.jpg", _photo(), "image/jpeg")},
+                  data={"local_model": "qwen_edit", "provider": "openai", "consent_cloud": "true", **form})
 
 
 def left(engine_name="openai"):
@@ -163,6 +164,20 @@ def test_people_starting_together_cannot_pass_the_credit(owner, engine):
     assert [r.status_code for r in answers] == [200, 403, 403, 403]
     assert wait_for(people[0], answers[0].json()["job"])["status"] == "done"
     assert engine["qualities"] == ["medium"] and left() == pytest.approx(0.2688)
+    for c in people:
+        c.__exit__(None, None, None)
+
+
+def test_people_starting_together_cannot_pass_the_days_budget(owner, engine):
+    credit(owner, 50)
+    limits(owner, per_day_usd=0.10)  # room for one picture held at 0.06, not two
+    engine["wait"] = 0.4
+    people = [client(e) for e in ("ali@alpha.test", "tan@bravo.test")]
+    for c in people:
+        c.__enter__()
+    answers = [ask(c, background="true") for c in people]
+    assert [r.status_code for r in answers] == [200, 429] and "Today's AI budget" in answers[1].json()["detail"]
+    assert wait_for(people[0], answers[0].json()["job"])["status"] == "done"
     for c in people:
         c.__exit__(None, None, None)
 
@@ -376,6 +391,38 @@ def test_one_that_failed_gives_back_what_was_held_even_when_the_months_count_can
     assert r.status_code == 502 and "busy" in r.json()["detail"] and C._read()["held"] == {}
 
 
+@pytest.mark.parametrize("damage", ["", "{", "[]"])
+def test_with_damaged_credits_nothing_is_spent_or_counted(owner, engine, damage):
+    credit(owner, 4)
+    with open(os.path.join(A.DATA_DIR, "credits.json"), "w") as f:
+        f.write(damage)
+    c = TestClient(visualize_app.app, raise_server_exceptions=False)
+    assert c.post("/api/visualize/auth/login", json={"email": "ali@alpha.test", "password": PASSWORD}).status_code == 200
+    assert ask(c).status_code == 500
+    assert engine["qualities"] == [] and A.pictures_this_month("alpha")[0] == 0
+
+
+def test_when_the_cost_cant_be_set_aside_nothing_is_sent_or_counted(owner, engine, monkeypatch):
+    credit(owner, 4)
+
+    def full(*args):
+        raise OSError("disk full")
+    monkeypatch.setattr(C, "_save", full)
+    c = TestClient(visualize_app.app, raise_server_exceptions=False)
+    assert c.post("/api/visualize/auth/login", json={"email": "ali@alpha.test", "password": PASSWORD}).status_code == 200
+    assert ask(c).status_code == 500
+    assert engine["qualities"] == [] and A.pictures_this_month("alpha")[0] == 0
+
+
+def test_a_saved_file_is_on_the_disk_before_it_replaces_the_old_one(tmp_path, monkeypatch):
+    done = []
+    real_sync, real_replace = os.fsync, os.replace
+    monkeypatch.setattr(A.os, "fsync", lambda fd: (done.append("on disk"), real_sync(fd)))
+    monkeypatch.setattr(A.os, "replace", lambda *a: (done.append("replaced"), real_replace(*a)))
+    A.write_json(str(tmp_path / "x.json"), {"a": 1})
+    assert done == ["on disk", "replaced"]
+
+
 def test_saving_waits_for_whoever_has_the_file_open(tmp_path, monkeypatch):
     real, refused = os.replace, []
 
@@ -431,21 +478,91 @@ def test_people_reading_while_others_save_never_fail(tmp_path, what):
 
 # ─── Logins off: your own PC ─────────────────────────────────────────────────
 
-def test_the_limits_hold_with_logins_off_too(engine, monkeypatch):
+def test_with_logins_off_you_are_the_owner_and_the_credit_still_holds(engine, monkeypatch):
     monkeypatch.setenv("VIZ_AUTH", "off")
     app = FastAPI()
     app.include_router(V.router)
     c = TestClient(app)
     r = ask(c)
-    assert r.status_code == 403 and "aren't set up" in r.json()["detail"] and engine["qualities"] == []
+    assert r.status_code == 403 and r.json()["detail"] == C.OWNER_NOT_SET and engine["qualities"] == []
     assert c.get("/api/visualize/auth/me").json() == {"auth": False, "owner": True}
-    credit(c, 0.37)
-    assert c.get("/api/visualize/mine?engine=openai").json()["left_today"] == 5
-    assert ask(c, quality="high").status_code == 200 and engine["qualities"] == ["medium"]
-    assert left() == pytest.approx(0.37 - 0.0512)
+    d = c.get("/api/visualize/mine?engine=openai").json()
+    assert (d["paid"], d["owner"], d["off"]) == (True, True, C.OWNER_NOT_SET)  # the page says why, before anything is tried
+    credit(c, 0.13)
+    assert ask(c, quality="high").status_code == 200 and engine["qualities"] == ["high"]
     assert ask(c).status_code == 200
-    r = ask(c)
-    assert r.status_code == 403 and "almost used up" in r.json()["detail"]
+    r = ask(c)  # 0.0264 left: not enough for one more
+    assert r.status_code == 403 and r.json()["detail"] == C.OWNER_NO_CREDIT and left() == pytest.approx(0.13 - 2 * 0.0512)
+
+
+# ─── The owner of the server: no limits ──────────────────────────────────────
+
+def test_the_owner_has_no_limits_and_everyone_else_keeps_theirs(owner, ali, engine):
+    credit(owner, 50)
+    limits(owner, per_person_per_day=1, per_day_usd=0.06, quality="low", stopped=True)
+    assert [ask(owner, quality="high").status_code for _ in range(4)] == [200] * 4
+    assert engine["qualities"] == ["high"] * 4
+    r = ask(ali)
+    assert r.status_code == 403 and "paused" in r.json()["detail"]
+    limits(owner, stopped=False)
+    assert ask(ali, quality="high").status_code == 200 and engine["qualities"][-1] == "low"  # the owner's 4 don't use up the day
+    r = ask(ali)
+    assert r.status_code == 429 and "your 1 pictures" in r.json()["detail"]
+    r = ask(client("siti@alpha.test"))
+    assert r.status_code == 429 and "Today's AI budget" in r.json()["detail"]
+    assert ask(owner).status_code == 200
+    s = owner.get("/api/visualize/owner/credits").json()
+    assert s["today"]["pictures"] == 6 and s["today"]["usd"] == pytest.approx(6 * 0.0512)  # all of it shows
+
+
+def test_the_owner_may_use_the_reserve_but_not_more_than_there_is(owner, ali, engine):
+    credit(owner, 0.30)
+    assert ask(ali).status_code == 403
+    assert [ask(owner).status_code for _ in range(6)] == [200] * 5 + [403]  # 0.044 left: less than one picture
+    assert left() == pytest.approx(0.30 - 5 * 0.0512)
+    r = ask(owner)
+    assert r.json()["detail"] == C.OWNER_NO_CREDIT and len(engine["qualities"]) == 5
+
+
+def test_the_owner_needs_the_credit_typed_too(owner, engine):
+    r = ask(owner)
+    assert r.status_code == 403 and r.json()["detail"] == C.OWNER_NOT_SET and engine["qualities"] == []
+
+
+def test_the_owners_company_has_no_monthly_limit_for_them(owner, ali, engine):
+    credit(owner, 50)
+    owner.put("/api/visualize/owner/company/alpha", json={"quota": 1})
+    assert [ask(owner).status_code for _ in range(3)] == [200] * 3
+    r = ask(ali)
+    assert r.status_code == 429 and "This month's 1 pictures" in r.json()["detail"]
+    assert A.pictures_this_month("alpha")[0] == 3  # still counted
+
+
+def test_the_owner_may_fail_as_often_as_it_takes(owner, engine):
+    credit(owner, 50)
+    limits(owner, per_person_per_day=1)
+    engine["fail"] = HTTPException(status_code=502, detail="OpenAI is busy. Try again in a minute.")
+    assert [ask(owner).status_code for _ in range(5)] == [502] * 5
+    engine["fail"] = None
+    assert ask(owner).status_code == 200
+
+
+def test_one_at_a_time_holds_for_the_owner_too(owner, engine):
+    """Not a limit: two clicks in a row shouldn't pay twice."""
+    credit(owner, 50)
+    engine["wait"] = 0.4
+    with client("boss@alpha.test") as boss:
+        first = ask(boss, background="true")
+        assert ask(boss, background="true").status_code == 429
+        assert wait_for(boss, first.json()["job"])["status"] == "done"
+
+
+def test_the_owners_page_shows_no_limits(owner, ali, engine):
+    credit(owner, 50)
+    limits(owner, stopped=True)
+    d = owner.get("/api/visualize/mine?engine=openai").json()
+    assert (d["owner"], d["per_day"], d["left_today"], d["quality"], d["off"]) == (True, None, None, "high", None)
+    assert "paused" in ali.get("/api/visualize/mine").json()["off"]
 
 
 # ─── The stop switch and quality ─────────────────────────────────────────────
@@ -488,7 +605,7 @@ def test_a_salesperson_sees_what_is_left(owner, ali, engine):
     assert "aren't set up" in ali.get("/api/visualize/mine").json()["off"]
     credit(owner, 50)
     d = ali.get("/api/visualize/mine?engine=comfyui").json()  # whatever is asked: their company's engine
-    assert d == {"engine": "openai", "used": 0, "quota": 100, "paid": True, "quality": "medium", "per_day": 5, "left_today": 5, "off": None}
+    assert d == {"engine": "openai", "used": 0, "quota": 100, "paid": True, "owner": False, "quality": "medium", "per_day": 5, "left_today": 5, "off": None}
     ask(ali)
     d = ali.get("/api/visualize/mine").json()
     assert d["left_today"] == 4 and d["used"] == 1
@@ -524,6 +641,7 @@ def test_only_the_owner_sees_or_changes_the_credits(who, engine):
     out = TestClient(visualize_app.app)
     assert out.get("/api/visualize/owner/credits").status_code == 401
     assert out.get("/visualize/credits.html", follow_redirects=False).status_code == 307
+    assert c.get("/visualize/credits.html").status_code == 404
 
 
 def test_nobody_becomes_the_owner_from_the_page(owner):

@@ -65,7 +65,8 @@ spend is in [Your credit and its limits](#paid-engines-your-credit-and-its-limit
 Running it again while it's online changes nothing and shows the address.
 
 After pulling new code, install what it needs and restart just the app. The
-address stays the same:
+address stays the same. (If there is a `backend\.venv`, the app runs on that: use
+`backend\.venv\Scripts\python.exe` instead of `python`.)
 
 ```powershell
 python -m pip install -r backend\requirements.txt
@@ -84,6 +85,33 @@ powershell -ExecutionPolicy Bypass -File deploy\stop_from_pc.ps1
 It says "Offline" only when the app and every tunnel to it have really stopped.
 
 Logs are in `C:\Users\User\StaticTraceData\logs`.
+
+## Inviting companies to try it
+
+On the **Credits** page, under **Invite a company to try it**, type the company's name,
+their boss's email (that's their login) and name, and how many pictures and days. You
+get a link to paste into your email. Make it on the public address, not
+`127.0.0.1`: a link made there points at your own PC.
+
+- The link works once, for 7 days. Whoever opens it chooses their own password, so
+  nobody gets a password by email.
+- The trial's days start when they first log in. After the last day their logins stop
+  and no more pictures are made. **+7 days**, **End now** and **New link** are next to
+  the company.
+- A trial's pictures are counted over the whole trial, and the limits for everyone
+  still hold.
+- Their boss can invite their own salespeople from the main page (**Invite a
+  salesperson**).
+- What they write under **Feedback** shows at the bottom of the Credits page.
+
+Before a client's photo goes to OpenAI or Google, the salesperson ticks that the client
+agreed; without the tick no picture is made. A second, optional tick says the client also
+agreed we may use the photo to train our own AI. Both are kept with the client, with who
+ticked and when, and unticking the second takes the photo out of training. Our sample
+photos need neither.
+
+Client links work for 30 days and can be switched off (**More → Switch off client
+link**). Photos are kept without the place and phone details the camera wrote in them.
 
 ## Rented cloud server
 
@@ -185,8 +213,11 @@ stops a picture **before** it's made when it would go past a limit:
 | Best quality | Medium |
 | Pictures per company a month | its `quota` |
 
+None of them hold for you, the owner: your own pictures only need the credit to be
+there. They show in the totals but don't use up what the others may spend in a day.
+
 Set them on the **Credits** page, where you also see what each company spends and can
-pause all paid pictures. Only the owner of the server sees it. Make yourself one:
+pause everyone else's paid pictures. Only the owner of the server sees it. Make yourself one:
 
 ```bash
 sudo viz-admin make-owner boss@example.com

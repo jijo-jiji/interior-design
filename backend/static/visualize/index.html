@@ -43,10 +43,26 @@
       <span id="modeBadge" class="hidden sm:inline text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#EDE6DC] text-[#7A6A5C]">…</span>
       <span id="who" class="hidden text-[11px] text-[#7A6A5C] max-w-[14rem] truncate"></span>
       <a id="creditsLink" href="/visualize/credits.html" class="hidden text-xs font-bold text-[#7A6A5C] px-2 py-1.5 hover:text-[#2C2724]">Credits</a>
+      <button id="feedbackBtn" type="button" class="text-xs font-bold text-[#7A6A5C] px-2 py-1.5 hover:text-[#2C2724]">Feedback</button>
       <button id="logout" type="button" class="hidden text-xs font-bold text-[#7A6A5C] px-2 py-1.5 hover:text-[#2C2724]">Log out</button>
       <button id="openProjects" type="button" class="text-sm font-bold bg-[#2C2724] text-[#FAF7F2] rounded-lg px-3 py-1.5">Clients</button>
     </div>
   </header>
+
+  <div id="trialBar" class="hidden border-b border-[#EDE6DC] bg-[#F7F3ED] px-4 py-2 text-center text-[12px] text-[#5C4F45]" role="status"></div>
+
+  <dialog id="feedbackBox" class="w-[min(92vw,28rem)] rounded-2xl border border-[#DDD5CA] p-0 backdrop:bg-black/30">
+    <form id="feedbackForm" method="dialog" class="p-5 space-y-3">
+      <h2 class="font-extrabold">Tell us what you think</h2>
+      <p class="text-[12px] text-[#7A6A5C]">What works, what doesn't, what you'd want. It goes straight to us.</p>
+      <textarea id="feedbackText" rows="5" maxlength="2000" class="w-full text-sm border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]"></textarea>
+      <p id="feedbackState" class="hidden text-[12px]" role="status"></p>
+      <div class="flex justify-end gap-2">
+        <button type="button" id="feedbackClose" class="text-sm font-bold px-3 py-2">Close</button>
+        <button type="submit" id="feedbackSend" class="text-sm font-bold bg-[#2C2724] text-[#FAF7F2] rounded-lg px-4 py-2">Send</button>
+      </div>
+    </form>
+  </dialog>
 
   <!-- Clients drawer -->
   <div id="drawer" class="hidden fixed inset-0 z-40">
@@ -88,6 +104,14 @@
           <input id="photo" type="file" accept="image/jpeg,image/png,image/webp" class="hidden" />
           <span id="dropText" class="text-sm text-[#7A6A5C]">Tap to upload or drop a photo of the client's kitchen</span>
         </label>
+        <div id="samples" class="mt-2">
+          <p class="text-[11px] text-[#7A6A5C] mb-1">No photo at hand? Try one of ours:</p>
+          <div class="grid grid-cols-3 gap-2">
+            <button type="button" data-sample="old-kitchen.jpg" data-mode="renovate" class="rounded-lg overflow-hidden border border-[#DDD5CA] hover:border-[#2C2724]"><img src="/visualize/samples/old-kitchen.jpg" alt="Sample: old wooden kitchen" class="w-full h-14 object-cover" /></button>
+            <button type="button" data-sample="white-kitchen.jpg" data-mode="renovate" class="rounded-lg overflow-hidden border border-[#DDD5CA] hover:border-[#2C2724]"><img src="/visualize/samples/white-kitchen.jpg" alt="Sample: white kitchen" class="w-full h-14 object-cover" /></button>
+            <button type="button" data-sample="empty-room.jpg" data-mode="empty" class="rounded-lg overflow-hidden border border-[#DDD5CA] hover:border-[#2C2724]"><img src="/visualize/samples/empty-room.jpg" alt="Sample: empty room" class="w-full h-14 object-cover" /></button>
+          </div>
+        </div>
         <div id="paintBox" class="hidden mt-3 space-y-2">
           <p class="text-xs"><b>Paint over the cabinets and countertop</b> <span class="text-[#7A6A5C]">(optional). Paint the cabinet doors and countertop, not the appliances: only the painted parts change. Suggest cabinets can paint a first try for you to touch up. The local engine also hides the painted parts from its AI, so it draws brand-new cabinets there instead of copying the old doors.</span></p>
           <div id="paint" class="paint bg-[#EDE6DC]">
@@ -130,8 +154,17 @@
         <textarea id="notes" rows="2" maxlength="500" placeholder="e.g. tall pantry on the left, open shelf above the sink" class="w-full text-sm border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]"></textarea>
       </div>
 
+      <details id="teamBox" class="hidden border border-[#EDE6DC] rounded-xl p-3 space-y-2">
+        <summary class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] cursor-pointer">Invite a salesperson</summary>
+        <p class="text-[11px] text-[#7A6A5C]">They get a link to choose their own password. It works once, for 7 days.</p>
+        <input id="inviteEmail" type="email" placeholder="Their email" class="w-full min-w-0 text-sm border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]" />
+        <input id="inviteName" maxlength="60" placeholder="Their name" class="w-full min-w-0 text-sm border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]" />
+        <button id="inviteGo" type="button" class="w-full text-sm font-bold border border-[#2C2724] rounded-lg py-2">Make the link</button>
+        <p id="inviteState" class="hidden text-[12px] break-all" role="status"></p>
+      </details>
+
       <details id="engineBox" class="hidden border border-[#EDE6DC] rounded-xl p-3 space-y-3">
-        <summary class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] cursor-pointer">Engine settings <span class="normal-case font-normal">(owner only)</span></summary>
+        <summary class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] cursor-pointer">Engine settings <span class="normal-case font-normal">(admins only)</span></summary>
       <div id="salesEngineRow" class="hidden space-y-1">
         <label class="block text-xs font-bold text-[#7A6A5C]">Your salespeople's pictures are made with
           <select id="salesEngine" class="mt-1 w-full text-sm text-[#2C2724] border border-[#DDD5CA] rounded-lg px-2 py-1.5">
@@ -177,6 +210,13 @@
         </select>
       </div>
       </details>
+
+      <div id="consentBox" class="space-y-2 border border-[#EDE6DC] rounded-xl p-3 bg-[#FCFAF7]">
+        <p class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C]">Ask the client first</p>
+        <label id="consentCloudRow" class="flex items-start gap-2 text-[12px]"><input id="consentCloud" type="checkbox" class="mt-0.5 accent-[#2C2724]" /> <span id="consentCloudText"></span></label>
+        <label class="flex items-start gap-2 text-[12px]"><input id="consentTraining" type="checkbox" class="mt-0.5 accent-[#2C2724]" /> <span>Optional: they also agreed we may use it to train our own AI. It stays on our server, is never sold or shared, and is removed if they ask.</span></label>
+        <p id="consentSample" class="hidden text-[11px] text-[#7A6A5C]">This is our sample photo, so no client needs to agree.</p>
+      </div>
 
       <div class="sticky bottom-0 z-10 -mx-5 px-5 py-3 bg-white border-t border-[#EDE6DC] space-y-2">
         <p id="error" class="hidden text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg p-2"></p>
@@ -225,6 +265,7 @@
             <div class="flex flex-wrap gap-2 mt-2">
               <button id="share" type="button" class="text-sm font-bold bg-white border border-[#DDD5CA] rounded-lg px-3 py-2 hover:border-[#2C2724]">Share before / after</button>
               <button id="link" type="button" class="text-sm font-bold bg-white border border-[#DDD5CA] rounded-lg px-3 py-2 hover:border-[#2C2724]">Copy client link</button>
+              <button id="linkOff" type="button" class="hidden text-sm font-bold bg-white border border-[#DDD5CA] rounded-lg px-3 py-2 hover:border-[#B0623F] text-[#B0623F]">Switch off client link</button>
               <a id="download" download="cabinet-visual.png" class="text-sm font-bold bg-white border border-[#DDD5CA] rounded-lg px-3 py-2 hover:border-[#2C2724]">Download after only</a>
             </div>
           </details>
@@ -265,7 +306,9 @@ fetch('/api/visualize/auth/me').then(r => r.ok ? r.json() : null).then(m => {
   if (!m) return;
   me = m;
   $('creditsLink').classList.toggle('hidden', !m.owner);
+  showTrial();
   if (!m.auth) return;
+  $('teamBox').classList.toggle('hidden', m.role !== 'admin');
   $('who').textContent = `${m.name || m.email} · ${m.company_name}`;
   $('who').classList.add('md:inline'); $('logout').classList.remove('hidden');
   if (!$('company').value) { $('company').value = m.company_name; updateWhatsApp(); }
@@ -311,8 +354,9 @@ function showMine() {
   $('limitNote').textContent = note;
   $('limitNote').classList.toggle('hidden', !note);
   // On a paid engine: one picture at a time, at most at the quality the owner allows.
-  $('goMany').classList.toggle('hidden', paid); $('goManyNote').classList.toggle('hidden', paid);
-  const order = ['low', 'medium', 'high'], best = paid ? order.indexOf(mine.quality) : 2;
+  const capped = paid && !mine.owner;  // the owner of the server has no limits
+  $('goMany').classList.toggle('hidden', capped); $('goManyNote').classList.toggle('hidden', capped);
+  const order = ['low', 'medium', 'high'], best = capped ? order.indexOf(mine.quality) : 2;
   [...$('quality').options].forEach(o => { o.disabled = order.indexOf(o.value) > best; });
   if (order.indexOf($('quality').value) > best) $('quality').value = order[best];
   if (!busy) setGo();
@@ -320,8 +364,10 @@ function showMine() {
 // The Generate button: what it says, and whether it can be used.
 function setGo() {
   const off = salesOff() || limitOff();
-  $('go').disabled = $('goMany').disabled = !file || off;
-  $('goText').textContent = salesOff() ? OFF_TEXT : limitOff() ? 'No pictures for now' : file ? 'Generate visual' : 'Add a room photo first';
+  const ask = typeof consentMissing === 'function' && consentMissing();
+  $('go').disabled = $('goMany').disabled = !file || off || ask;
+  $('goText').textContent = salesOff() ? OFF_TEXT : limitOff() ? 'No pictures for now' : !file ? 'Add a room photo first'
+    : ask ? 'Tick that the client agreed first' : 'Generate visual';
 }
 // The owner of the server pays for the paid engines and switches them on per company.
 const mayUse = p => !me.auth || !me.engines || me.engines.includes(p);
@@ -378,6 +424,7 @@ function selectProvider(p) {
   $('localModelRow').classList.toggle('hidden', p !== 'comfyui');
   try { localStorage.setItem('viz-provider', p); } catch {}
   if (typeof updateMaskState === 'function') updateMaskState();
+  if (typeof showConsent === 'function') showConsent();
   setBadge();
   loadMine();
 }
@@ -411,6 +458,8 @@ function setFile(f, reopened = false) {
   if (!f) return Promise.resolve();
   if (!/^image\/(jpeg|png|webp)$/.test(f.type)) { showError('Please use a JPG, PNG or WEBP photo.'); return Promise.resolve(); }
   file = f;
+  sample = false;
+  if (!reopened) resetConsent(null);
   if (!reopened && project && !project.photo) attachPhoto(f);  // measured first, photo now
   else if (!reopened) setProject(null);  // a new photo is a new project (same client name kept)
   const loaded = new Promise(done => $('thumb').onload = () => {
@@ -530,6 +579,8 @@ async function generate(count = 1, quality = null) {
       fd.append('local_model', $('localModel').value);
       if (mask) fd.append('mask', mask, 'mask.png');
       if (project) fd.append('project_id', project.id);
+      fd.append('consent_cloud', String(sample || $('consentCloud').checked));
+      fd.append('consent_training', String(!sample && $('consentTraining').checked));
       fd.append('background', 'true');  // the picture is made as a job; we ask for it below
       const data = await makePicture(fd);
       if (data.version) { project.versions.push(data.version); setProject(project); ensureLink().catch(() => {}); }
@@ -544,6 +595,7 @@ async function generate(count = 1, quality = null) {
     busy = false;
     setGo();
     loadMine();
+    refreshMe();
   }
 }
 $('form').onsubmit = e => { e.preventDefault(); generate(1); };
@@ -551,6 +603,89 @@ $('again').onclick = () => generate(1);
 // Always Best: at Fast size the AI's picture is shifted more, and pasting it
 // back doubled appliances (ghost microwave and cooker) on 2026-11-28.
 $('goMany').onclick = () => generate(3, 'high');
+
+// ─── A company on a trial sees what's left of it ───
+const niceDate = d => new Date(d + 'T00:00:00').toLocaleDateString(I18N.lang === 'ms' ? 'ms-MY' : 'en-GB', { day: 'numeric', month: 'short' });
+function showTrial() {
+  const t = me.trial;
+  $('trialBar').classList.toggle('hidden', !t);
+  if (!t) return;
+  $('trialBar').textContent = !t.left
+    ? I18N.t('Trial · all {0} pictures are used. Ask the person who invited you for more.', t.pictures)
+    : t.ends ? I18N.t('Trial · {0} of {1} pictures left · until {2}', t.left, t.pictures, niceDate(t.ends))
+    : I18N.t('Trial · {0} of {1} pictures left', t.left, t.pictures);
+}
+async function refreshMe() {
+  try { const r = await fetch('/api/visualize/auth/me'); if (r.ok) { me = { ...me, ...(await r.json()) }; showTrial(); } } catch {}
+}
+
+// ─── Feedback: straight to the owner of the server ───
+$('feedbackBtn').onclick = () => { $('feedbackState').classList.add('hidden'); $('feedbackBox').showModal(); $('feedbackText').focus(); };
+$('feedbackClose').onclick = () => $('feedbackBox').close();
+$('feedbackForm').onsubmit = async e => {
+  e.preventDefault();
+  const st = $('feedbackState');
+  $('feedbackSend').disabled = true;
+  try {
+    await api('/api/visualize/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: $('feedbackText').value }) });
+    $('feedbackText').value = '';
+    st.textContent = I18N.t('Thank you, it reached us.'); st.className = 'text-[12px] text-green-700';
+  } catch (err) { st.textContent = err.message; st.className = 'text-[12px] text-red-700'; }
+  finally { $('feedbackSend').disabled = false; }
+};
+
+// ─── The company's admin invites a salesperson ───
+$('inviteGo').onclick = async () => {
+  const st = $('inviteState');
+  st.classList.remove('hidden');
+  try {
+    const r = await api('/api/visualize/auth/invite-sales', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: $('inviteEmail').value, name: $('inviteName').value }) });
+    const url = location.origin + r.link;
+    try { await navigator.clipboard.writeText(url); st.textContent = I18N.t('Link copied. Send it to them: {0}', url); }
+    catch { st.textContent = I18N.t('Send this link to them: {0}', url); }
+    $('inviteEmail').value = $('inviteName').value = '';
+  } catch (err) { st.textContent = err.message; }
+};
+
+// ─── Our sample photos: no client's photo, so nobody needs to agree ───
+let sample = false;
+document.querySelectorAll('[data-sample]').forEach(b => b.onclick = async () => {
+  try {
+    const blob = await (await fetch('/visualize/samples/' + b.dataset.sample)).blob();
+    await setFile(new File([blob], b.dataset.sample, { type: 'image/jpeg' }));
+    sample = true;
+    selectMode(b.dataset.mode);
+    showConsent();
+  } catch { showError('Could not reach the server.'); }
+});
+
+// ─── Ask the client first: their photo going to a cloud engine, and (optional) training ───
+const CLOUD = { openai: 'OpenAI', gemini: 'Google' };
+const toCloud = () => !!CLOUD[choice.provider] && !!providers[choice.provider]?.ready;  // with a key: the photo leaves this server
+function showConsent() {
+  $('consentCloudText').textContent = I18N.t('The client agreed their photo may be sent to {0} to make the picture.', CLOUD[choice.provider] || 'OpenAI');
+  $('consentCloudRow').classList.toggle('hidden', !toCloud() || sample);
+  $('consentSample').classList.toggle('hidden', !sample);
+  $('consentTraining').closest('label').classList.toggle('hidden', sample);
+  if (!busy) setGo();
+}
+function resetConsent(c) {
+  $('consentCloud').checked = !!(c && c.cloud);
+  $('consentTraining').checked = !!(c && c.training);
+  showConsent();
+}
+const consentMissing = () => toCloud() && !sample && !$('consentCloud').checked;
+$('consentCloud').onchange = () => setGo();
+// Withdrawn later (or given later) for a client already saved: kept right away.
+$('consentTraining').onchange = async () => {
+  if (!project || sample) return;
+  try {
+    const p = await api(`/api/visualize/projects/${project.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ training_consent: $('consentTraining').checked }) });
+    project.consent = p.consent;
+  } catch (err) { showError(err.message); }
+};
 
 // cabinet mask painting (opaque strokes on a transparent canvas; the server reads the alpha)
 const maskCanvas = $('maskCanvas'), mctx = maskCanvas.getContext('2d');
@@ -616,6 +751,7 @@ $('autoMask').onclick = findCabinets;
 let project = null;
 function setProject(p) {
   project = p;
+  $('linkOff').classList.toggle('hidden', !(p && p.share_url));
   $('projectState').textContent = p
     ? I18N.t(`Saved as {0} · {1} picture${p.versions.length === 1 ? '' : 's'}`, p.client, p.versions.length)
     : 'Every picture is saved under this client. Open old clients from Clients at the top.';
@@ -656,7 +792,7 @@ $('clientLang').onchange = async () => {
   try { const p = await api(`/api/visualize/projects/${project.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lang: clientLang() }) }); project.lang = p.lang; }
   catch (err) { showError(err.message); }
 };
-window.onLangChange = () => { setProject(project); showMine(); };
+window.onLangChange = () => { setProject(project); showMine(); showTrial(); showConsent(); };
 // Measuring can come first: make the client now (no photo needed) and go.
 $('measure').onclick = async e => {
   e.preventDefault();
@@ -752,6 +888,7 @@ async function openProject(id) {
     const blob = await (await fetch(p.photo_url)).blob();
     const f = new File([blob], p.photo, { type: blob.type });
     await setFile(f, true);
+    resetConsent(p.consent);
     $('dropText').textContent = 'Saved photo · tap to change (starts a new project)';
     if (p.mask_url) {
       const im = new Image(); im.src = p.mask_url; await im.decode();
@@ -792,16 +929,27 @@ async function ensureLink() {
   }
   if (!project.share_url) {
     const p = await api(`/api/visualize/projects/${project.id}/share`, { method: 'POST' });
-    project.share_url = p.share_url;
+    project.share_url = p.share_url; project.share_until = p.share_until;
+    $('linkOff').classList.remove('hidden');
   }
   return linkUrl();
 }
+$('linkOff').onclick = async () => {
+  if (!project) return;
+  try {
+    await api(`/api/visualize/projects/${project.id}/share`, { method: 'DELETE' });
+    project.share_url = project.share_until = null;
+    $('linkOff').classList.add('hidden');
+    noteShow(I18N.t('The client link is off. Sending again makes a new one.'));
+  } catch (err) { noteShow(err.message); }
+};
 function noteShow(text) { $('shareNote').textContent = text; $('shareNote').classList.remove('hidden'); }
 $('link').onclick = async () => {
   try {
     const url = await ensureLink();
     try { await navigator.clipboard.writeText(url); noteShow(I18N.t('Link copied: {0}', url)); }
     catch { noteShow(I18N.t('Client link: {0}', url)); }
+    if (project.share_until) $('shareNote').textContent += ' ' + I18N.t('It works until {0}.', niceDate(project.share_until.slice(0, 10)));
     if (!project.picked) $('shareNote').textContent += I18N.t(' (It shows every picture until you tick "This is the one I chose".)');
   } catch (err) { noteShow(err.message); }
 };

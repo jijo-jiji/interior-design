@@ -31,7 +31,7 @@ import re
 import secrets
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
 from fastapi import APIRouter, Body, HTTPException, Request
@@ -46,8 +46,8 @@ LOCAL_COMPANY = "local"  # owner of projects made with login off
 _lock = threading.Lock()
 
 # Paths anyone may open. Everything else that the login covers needs a session.
-_OPEN = re.compile(r"/(health|visualize/login\.html|visualize/view\.html|api/visualize/auth/(login|logout|me)"
-                   r"|api/visualize/share/.*)")
+_OPEN = re.compile(r"/(health|visualize/login\.html|visualize/view\.html|visualize/join\.html|visualize/i18n\.js"
+                   r"|api/visualize/auth/(login|logout|me|invite|join)|api/visualize/share/.*)")
 
 router = APIRouter(prefix="/auth")
 
@@ -89,6 +89,8 @@ def write_json(path: str, data: Any) -> None:
     def write() -> None:
         with open(path + ".tmp", "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())  # or a power cut can leave an empty file
         os.replace(path + ".tmp", path)
     with _file:
         patient(write)
@@ -129,24 +131,69 @@ def month() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m")
 
 
-def reserve_picture(company: str, engine: str) -> str | None:
+# ─── Trials: a company trying it out for a while ─────────────────────────────
+# "trial": {"days": 14, "pictures": 20, "ends": "YYYY-MM-DD"} on the company. The
+# days start when its first person joins; after the last day its logins stop and
+# no picture is made. Its pictures are counted over the whole trial, not by month.
+MALAYSIA = timezone(timedelta(hours=8))
+
+
+def today() -> str:
+    return datetime.now(MALAYSIA).strftime("%Y-%m-%d")
+
+
+def day_after(date: str, days: int) -> str:
+    return (datetime.strptime(date, "%Y-%m-%d") + timedelta(days=days)).strftime("%Y-%m-%d")
+
+
+def nice_date(date: str) -> str:
+    return datetime.strptime(date, "%Y-%m-%d").strftime("%d %b %Y").lstrip("0")
+
+
+def trial_over(company: dict[str, Any]) -> bool:
+    ends = (company.get("trial") or {}).get("ends")
+    return bool(ends) and today() > ends
+
+
+def trial_used(company: dict[str, Any]) -> int:
+    return sum((company.get("usage") or {}).values())
+
+
+def trial_info(company: dict[str, Any]) -> dict[str, Any] | None:
+    trial = company.get("trial")
+    if not trial:
+        return None
+    used = trial_used(company)
+    return {"days": trial.get("days"), "ends": trial.get("ends"), "pictures": trial["pictures"], "used": used,
+            "left": max(0, trial["pictures"] - used), "over": trial_over(company)}
+
+
+def reserve_picture(company: str, engine: str, owner: bool = False) -> str | None:
     """Count a picture before it is made, or refuse it when the month's pictures
     are used up. Counting first, under the lock, means pictures started at the
     same moment can't go past the limit together. Returns the month it was
-    counted in, for give_back, or None when nothing is counted."""
+    counted in, for give_back, or None when nothing is counted. The owner of the
+    server is counted but never refused."""
     if not auth_on():
         return None
     with _lock:
         data = load()
         c = data["companies"].get(company)
         quota = (c or {}).get("quota")
-        if costs_money(engine) and not quota:
+        trial = (c or {}).get("trial")
+        if trial and not owner:
+            if trial_over(c):
+                raise HTTPException(status_code=403, detail="This trial has ended.")
+            if trial_used(c) >= trial["pictures"]:
+                raise HTTPException(status_code=429, detail=f"This trial's {trial['pictures']} pictures are used up. "
+                                                            "Ask the person who invited you for more.")
+        if costs_money(engine) and not quota and not owner:
             raise HTTPException(status_code=403, detail="Paid pictures need a monthly limit first. "
                                                         "Ask the owner of this server to set one.")
         if c is None:
             return None
         usage, this_month = c.setdefault("usage", {}), month()
-        if quota and usage.get(this_month, 0) >= quota:
+        if quota and usage.get(this_month, 0) >= quota and not owner:
             raise HTTPException(status_code=429, detail=f"This month's {quota} pictures are used up. "
                                                         "Ask your admin to add more.")
         usage[this_month] = usage.get(this_month, 0) + 1
@@ -252,7 +299,7 @@ def read_session(token: str | None) -> dict[str, Any] | None:
     if not user or user.get("disabled") or user["password"][-12:] != stamp:
         return None
     company = data["companies"].get(user["company"]) or {}
-    if company.get("disabled"):
+    if company.get("disabled") or trial_over(company):
         return None
     return {"email": email, "name": user.get("name", ""), "company": user["company"],
             "company_name": company.get("name", user["company"]), "role": user.get("role", "sales"),
@@ -318,11 +365,22 @@ def login(request: Request, body: dict[str, Any] = Body(...)):
     key = f"{request.client.host if request.client else ''}|{email}"
     if _too_many(key):
         raise HTTPException(status_code=429, detail="Too many tries. Wait 15 minutes and try again.")
-    user = load()["users"].get(email)
+    data = load()
+    user = data["users"].get(email)
     if not user or user.get("disabled") or not check_password(password, user["password"]):
         _fails.setdefault(key, []).append(time.time())
         raise HTTPException(status_code=401, detail="Wrong email or password.")
     _fails.pop(key, None)
+    company = data["companies"].get(user["company"]) or {}
+    if trial_over(company):
+        raise HTTPException(status_code=403, detail=f"This trial ended on {nice_date(company['trial']['ends'])}. "
+                                                    "Ask the person who invited you to extend it.")
+    if company.get("disabled"):
+        raise HTTPException(status_code=403, detail="This company's logins are switched off.")
+    return _logged_in(email, user)
+
+
+def _logged_in(email: str, user: dict[str, Any]) -> JSONResponse:
     resp = JSONResponse({"ok": True})
     resp.set_cookie(COOKIE, make_session(email, user["password"][-12:]), max_age=SESSION_DAYS * 86400,
                     httponly=True, samesite="lax", path="/",
@@ -346,7 +404,104 @@ def me(request: Request):
         raise HTTPException(status_code=401, detail="Please log in.")
     c = load()["companies"].get(user["company"]) or {}
     return {"auth": True, **user, "quota": c.get("quota"), "used": (c.get("usage") or {}).get(month(), 0),
-            "sales_engine": sales_engine(user["company"]), "engines": allowed_engines(user["company"])}
+            "sales_engine": sales_engine(user["company"]), "engines": allowed_engines(user["company"]),
+            "trial": trial_info(c)}
+
+
+# ─── Invite links: a person chooses their own password ───────────────────────
+# The link holds a random token; only its hash is saved. It works once, for
+# INVITE_DAYS, and makes the login the owner of the server asked for (or, from a
+# company's admin, a salesperson of that company). Nobody gets a password by email.
+INVITE_DAYS = 7
+EMAIL = re.compile(r"[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{2,}")
+
+
+def clean_email(value: Any) -> str:
+    email = str(value or "").strip().lower()
+    if not EMAIL.fullmatch(email):
+        raise HTTPException(status_code=400, detail="That email doesn't look right.")
+    return email
+
+
+def _invite_key(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def make_invite(data: dict[str, Any], company: str, email: str, name: str, role: str, made_by: str) -> str:
+    """Adds an invite to the accounts (save them after) and returns the link."""
+    if email in data["users"]:
+        raise HTTPException(status_code=409, detail="That email has a login already.")
+    now = time.time()
+    invites = {k: v for k, v in (data.get("invites") or {}).items() if v["expires"] > now}
+    token = secrets.token_urlsafe(32)
+    invites[_invite_key(token)] = {"company": company, "email": email, "name": name[:60], "role": role,
+                                   "expires": int(now) + INVITE_DAYS * 86400, "made_by": made_by, "created": _now()}
+    data["invites"] = invites
+    return f"/visualize/join.html?t={token}"
+
+
+def _open_invite(data: dict[str, Any], token: str, request: Request) -> dict[str, Any]:
+    key = f"{request.client.host if request.client else ''}|invite"
+    if _too_many(key):
+        raise HTTPException(status_code=429, detail="Too many tries. Wait 15 minutes and try again.")
+    inv = (data.get("invites") or {}).get(_invite_key(str(token or "")))
+    company = data["companies"].get((inv or {}).get("company")) or {}
+    if not inv or inv["expires"] < time.time() or not company or company.get("disabled") or trial_over(company):
+        _fails.setdefault(key, []).append(time.time())
+        raise HTTPException(status_code=404, detail="This link has expired or was used already. Ask for a new one.")
+    return inv
+
+
+@router.get("/invite")
+def invite_info(request: Request, t: str = ""):
+    """What an invite link is for, for the join page."""
+    data = load()
+    inv = _open_invite(data, t, request)
+    company = data["companies"][inv["company"]]
+    return {"company": company.get("name", inv["company"]), "email": inv["email"], "name": inv["name"],
+            "role": inv["role"], "trial": trial_info(company)}
+
+
+@router.post("/join")
+def join(request: Request, body: dict[str, Any] = Body(...)):
+    """Use an invite link: choose a password, and you're logged in."""
+    password = str(body.get("password") or "")
+    if len(password) < 10:
+        raise HTTPException(status_code=400, detail="The password needs at least 10 characters.")
+    hashed = hash_password(password)  # slow on purpose: before the lock
+    with _lock:
+        data = load()
+        inv = _open_invite(data, body.get("t"), request)
+        if inv["email"] in data["users"]:
+            raise HTTPException(status_code=409, detail="That email has a login already. Log in instead.")
+        company = data["companies"][inv["company"]]
+        trial = company.get("trial")
+        if trial and not trial.get("ends"):  # the trial's days start now
+            trial["ends"] = day_after(today(), int(trial["days"]) - 1)
+        user = {"company": inv["company"], "name": inv["name"], "role": "admin" if inv["role"] == "admin" else "sales",
+                "password": hashed, "created": _now(), "invited_by": inv["made_by"]}
+        data["users"][inv["email"]] = user
+        del data["invites"][_invite_key(str(body.get("t")))]
+        save(data)
+    return _logged_in(inv["email"], user)
+
+
+@router.post("/invite-sales")
+def invite_salesperson(request: Request, body: dict[str, Any] = Body(...)):
+    """A company's admin invites a salesperson of their own company."""
+    user = current_user(request)
+    if not auth_on() or user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Only the company's admin can invite people.")
+    email = clean_email(body.get("email"))
+    name = " ".join(str(body.get("name") or "").split())[:60]
+    with _lock:
+        data = load()
+        open_ones = [v for v in (data.get("invites") or {}).values() if v["company"] == user["company"] and v["expires"] > time.time()]
+        if len(open_ones) >= 20:
+            raise HTTPException(status_code=429, detail="20 links are waiting to be used already.")
+        link = make_invite(data, user["company"], email, name, "sales", user["email"])
+        save(data)
+    return {"link": link, "days": INVITE_DAYS}
 
 
 @router.put("/sales-engine")
