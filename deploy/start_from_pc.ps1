@@ -25,9 +25,16 @@ param(
   # Only on this PC, to try it out: no tunnel, so nobody else can open it.
   [switch]$LocalOnly,
   # Restart only the app (after an update), keeping the tunnel and its address.
-  [switch]$AppOnly
+  [switch]$AppOnly,
+  # Run it in this window (or the Code tab's launcher) until it is stopped, on this PC
+  # only: -LocalOnly that keeps going, instead of starting it hidden and returning.
+  [switch]$Foreground
 )
 $ErrorActionPreference = 'Stop'
+if ($Foreground) {
+  if ($AppOnly) { throw '-Foreground and -AppOnly do not go together.' }
+  $LocalOnly = $true
+}
 . (Join-Path $PSScriptRoot 'pc_processes.ps1')
 $repo = Split-Path -Parent $PSScriptRoot
 if (-not $Python) {
@@ -127,6 +134,16 @@ if ($AllowPaidEngines) {
 } else {
   Remove-Item env:OPENAI_API_KEY, env:GEMINI_API_KEY -ErrorAction SilentlyContinue
   Write-Host 'Paid engines are off (start with -AllowPaidEngines to use them).'
+}
+if ($Foreground) {
+  Write-Host "Static Trace on this PC only: http://127.0.0.1:$Port/   (stop it to end; your data: $Data)"
+  Push-Location $repo
+  try { & $Python -m uvicorn main:app --app-dir backend --host 127.0.0.1 --port $Port }
+  finally {
+    Pop-Location
+    foreach ($name in $ours) { Remove-Item "env:$name" -ErrorAction SilentlyContinue }
+  }
+  exit $LASTEXITCODE
 }
 Start-Process -FilePath $Python -WorkingDirectory $repo -WindowStyle Hidden `
   -ArgumentList '-m', 'uvicorn', 'main:app', '--app-dir', 'backend', '--host', '127.0.0.1', '--port', $Port, '--proxy-headers', '--forwarded-allow-ips', '127.0.0.1' `

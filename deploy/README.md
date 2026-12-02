@@ -46,6 +46,10 @@ never shown), and makes you the owner of this server:
 powershell -ExecutionPolicy Bypass -File deploy\start_from_pc.ps1 -LocalOnly -AllowPaidEngines
 ```
 
+With `-Foreground` instead of `-LocalOnly` it stays in that window until you stop it
+(Ctrl+C), which is how the Code tab's "Static Trace (one login, your data)" entry runs
+it. The logins must exist already (make them with the command above the first time).
+
 **2. Set the limits.** Log in at <http://127.0.0.1:8013/> and open
 **Credits**. Type the credit you have at OpenAI or Google, tick that engine for your
 company, choose what its salespeople use, and save. Then make a picture.
