@@ -353,6 +353,12 @@ fetch('/api/visualize/auth/me').then(r => r.ok ? r.json() : null).then(m => {
   $('teamBox').classList.toggle('hidden', m.role !== 'admin');
   $('companyBox').classList.toggle('hidden', m.role !== 'admin');
   if (m.role === 'admin') loadCompany();
+  // From the front page's "Add them now": straight to the company's details.
+  if (m.role === 'admin' && new URLSearchParams(location.search).has('company')) {
+    $('companyBox').open = true;
+    $('companyBox').scrollIntoView({ block: 'center' });
+    $('coName').focus({ preventScroll: true });
+  }
   $('who').textContent = `${m.name || m.email} · ${m.company_name}`;
   // The name the client sees in the message: the company's own, until someone types another.
   if (!$('company').value.trim() && m.company_name) $('company').value = m.company_name;

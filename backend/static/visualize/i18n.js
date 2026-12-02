@@ -28,6 +28,25 @@
     'Saved photo · tap to change': 'Gambar disimpan · ketik untuk tukar',
     'Measure, design, quote and picture kitchens': 'Ukur, reka, sebut harga dan gambar dapur',
     // ─── Front page (/) ───
+    'Welcome back': 'Selamat kembali', 'Good morning': 'Selamat pagi', 'Good afternoon': 'Selamat petang',
+    'Good evening': 'Selamat malam', 'Good morning, {0}': 'Selamat pagi, {0}', 'Good afternoon, {0}': 'Selamat petang, {0}',
+    'Good evening, {0}': 'Selamat malam, {0}', 'Quotes sent': 'Sebut harga dihantar', 'Trial pictures left': 'Baki gambar percubaan',
+    'AI pictures this month': 'Gambar AI bulan ini', 'AI pictures left': 'Baki gambar AI',
+    "Put your company's details on your quotes": 'Letak butiran syarikat anda pada sebut harga',
+    'Your address, phone and SST number go on every PDF and client link, so clients know who the quote is from.':
+      'Alamat, telefon dan nombor SST anda dipaparkan pada setiap PDF dan pautan pelanggan, supaya pelanggan tahu sebut harga daripada siapa.',
+    'Add them now': 'Tambah sekarang', 'Needs you': 'Perlu tindakan anda', 'Open': 'Buka',
+    'Open the sales app': 'Buka aplikasi jualan', 'Open AI pictures': 'Buka gambar AI', 'Open the Studio': 'Buka Studio',
+    'Measure': 'Ukur', 'Design and quote': 'Reka dan sebut harga', 'AI picture of their room': 'Gambar AI dapur mereka',
+    'One link for the client': 'Satu pautan untuk pelanggan', 'Recent clients': 'Pelanggan terkini', 'All clients': 'Semua pelanggan',
+    'today': 'hari ini', 'yesterday': 'semalam', '{0} days ago': '{0} hari lalu', 'Unnamed client': 'Pelanggan tanpa nama',
+    'Would like to go ahead · {0}': 'Mahu teruskan · {0}', 'Call {0}': 'Telefon {0}', 'Open the quote': 'Buka sebut harga',
+    'No clients yet': 'Belum ada pelanggan',
+    'Start one in the sales app: measure the kitchen, then send the quote.':
+      'Mulakan dalam aplikasi jualan: ukur dapur, kemudian hantar sebut harga.',
+    'No quote yet': 'Belum ada sebut harga', '1 picture': '1 gambar', '{0} pictures': '{0} gambar', 'Pictures': 'Gambar',
+    'Quote': 'Sebut harga', 'Open {0}': 'Buka {0}', 'Trial pictures': 'Gambar percubaan',
+    'Pictures this month': 'Gambar bulan ini', 'Pictures left': 'Baki gambar', 'Wants to go ahead': 'Mahu teruskan',
     'What would you like to do?': 'Apa yang anda mahu buat?',
     'Every client is in one list: their measure, 3D design, quote and AI pictures.':
       'Semua pelanggan dalam satu senarai: ukuran, reka bentuk 3D, sebut harga dan gambar AI mereka.',

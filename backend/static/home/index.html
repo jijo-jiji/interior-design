@@ -6,57 +6,245 @@
   <title>Static Trace</title>
   <script src="https://cdn.tailwindcss.com/3.4.5"></script>
   <script src="/visualize/i18n.js"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
-  <style>body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #FAF7F2; color: #2C2724; }</style>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; background-color: #FAF7F2; color: #2C2724; }
+    .tile { transition: border-color .15s, box-shadow .15s, transform .15s; }
+    .tile:hover { border-color: #2C2724; box-shadow: 0 10px 28px rgba(44, 39, 36, .08); transform: translateY(-2px); }
+    .tile:focus-visible, .row-link:focus-visible, a:focus-visible, button:focus-visible { outline: 2px solid #2C2724; outline-offset: 3px; }
+    .tile:hover .go { color: #2C2724; }
+    .tile:hover .go svg { transform: translateX(3px); }
+    .go svg { transition: transform .15s; }
+    @media (prefers-reduced-motion: reduce) { .tile, .go svg { transition: none; } .tile:hover { transform: none; } }
+    .num { font-variant-numeric: tabular-nums; }
+    .skeleton { background: linear-gradient(90deg, #EFE8DF 25%, #F6F1EA 50%, #EFE8DF 75%); background-size: 200% 100%; animation: shimmer 1.4s infinite; border-radius: .75rem; }
+    @keyframes shimmer { to { background-position: -200% 0; } }
+    @media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
+  </style>
 </head>
 <body class="min-h-screen antialiased">
   <header class="h-16 border-b border-[#DDD5CA] bg-white/90 px-4 md:px-8 flex items-center justify-between gap-3">
     <div class="flex items-center gap-3 min-w-0">
       <div class="shrink-0 w-9 h-9 rounded-xl bg-[#2C2724] flex items-center justify-center text-[#FAF7F2] font-extrabold">ST</div>
-      <div class="min-w-0">
+      <div class="min-w-0 leading-tight">
         <div class="font-extrabold text-sm tracking-tight">Static Trace</div>
         <p id="company" data-no-i18n class="text-[11px] text-[#7A6A5C] truncate"></p>
       </div>
     </div>
     <div class="shrink-0 flex items-center gap-1">
-      <a id="credits" href="/visualize/credits.html" class="hidden whitespace-nowrap text-xs font-bold text-[#7A6A5C] px-2 py-1.5 hover:text-[#2C2724]">Credits</a>
-      <button id="logout" type="button" class="whitespace-nowrap text-xs font-bold text-[#7A6A5C] px-2 py-1.5 hover:text-[#2C2724]">Log out</button>
+      <a id="credits" href="/visualize/credits.html" class="hidden whitespace-nowrap text-xs font-bold text-[#7A6A5C] px-2 py-1.5 rounded-lg hover:text-[#2C2724]">Credits</a>
+      <button id="logout" type="button" class="whitespace-nowrap text-xs font-bold text-[#7A6A5C] px-2 py-1.5 rounded-lg hover:text-[#2C2724]">Log out</button>
     </div>
   </header>
-  <main class="max-w-4xl mx-auto px-4 py-8 md:py-12 space-y-6">
-    <div>
-      <h1 class="text-2xl font-extrabold">What would you like to do?</h1>
-      <p class="text-sm text-[#7A6A5C] mt-1">Every client is in one list: their measure, 3D design, quote and AI pictures.</p>
-    </div>
-    <div class="grid gap-4 md:grid-cols-3">
-      <a href="/sales/" class="block bg-white border border-[#DDD5CA] rounded-2xl p-5 hover:border-[#2C2724]">
-        <div class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C]">At the client's home</div>
-        <div class="text-lg font-extrabold mt-1">Sales app</div>
-        <p class="text-sm text-[#7A6A5C] mt-2">Measure the kitchen, design it in 3D and send the quote on WhatsApp.</p>
-      </a>
-      <a href="/visualize/" class="block bg-white border border-[#DDD5CA] rounded-2xl p-5 hover:border-[#2C2724]">
-        <div class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C]">Clients and pictures</div>
-        <div class="text-lg font-extrabold mt-1">AI pictures</div>
-        <p class="text-sm text-[#7A6A5C] mt-2">See the new cabinets in the client's own room, following their quote.</p>
-      </a>
-      <a href="/studio/" class="block bg-white border border-[#DDD5CA] rounded-2xl p-5 hover:border-[#2C2724]">
-        <div class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C]">At the office</div>
-        <div class="text-lg font-extrabold mt-1">Studio</div>
-        <p class="text-sm text-[#7A6A5C] mt-2">Fine-tune a design on a big screen, and keep your price list.</p>
-      </a>
-    </div>
+
+  <main class="max-w-5xl mx-auto px-4 md:px-8 py-8 md:py-10 space-y-10">
+
+    <!-- Greeting and where things stand -->
+    <section>
+      <div class="space-y-1 min-w-0">
+        <p id="today" data-no-i18n class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C]"></p>
+        <h1 id="hello" class="text-2xl md:text-3xl font-extrabold tracking-tight">Welcome back</h1>
+        <p class="text-sm text-[#7A6A5C]">Every client is in one list: their measure, 3D design, quote and AI pictures.</p>
+      </div>
+    </section>
+
+    <!-- The company's details, until they're on the quotes (admins) -->
+    <section id="setup" class="hidden">
+      <div class="flex flex-col sm:flex-row sm:items-center gap-3 justify-between bg-[#F4E6DD] border border-[#E6CDBE] rounded-2xl p-4">
+        <div>
+          <p class="font-bold text-sm">Put your company's details on your quotes</p>
+          <p class="text-[13px] text-[#5C4F45]">Your address, phone and SST number go on every PDF and client link, so clients know who the quote is from.</p>
+        </div>
+        <a href="/visualize/?company=1" class="shrink-0 self-start sm:self-auto text-sm font-bold bg-[#2C2724] text-[#FAF7F2] rounded-lg px-4 py-2 whitespace-nowrap">Add them now</a>
+      </div>
+    </section>
+
+    <!-- Clients who said they'd like to go ahead -->
+    <section id="needs" class="hidden space-y-3">
+      <div class="flex items-baseline gap-2">
+        <h2 class="text-lg font-extrabold">Needs you</h2>
+        <span id="needsCount" class="num text-xs font-bold px-2 py-0.5 rounded-full bg-[#E3EEEC] text-[#3D6B69]"></span>
+      </div>
+      <ul id="needsList" class="space-y-2"></ul>
+    </section>
+
+    <!-- The three parts, and how they connect -->
+    <section class="space-y-4">
+      <h2 class="text-lg font-extrabold">Open</h2>
+      <div class="grid gap-4 md:grid-cols-3">
+        <a href="/sales/" class="tile group bg-white border border-[#DDD5CA] rounded-2xl p-5 flex flex-col gap-4">
+          <span class="w-11 h-11 rounded-xl bg-[#F4E6DD] text-[#9A4F30] flex items-center justify-center">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="2.5" width="16" height="19" rx="2.5"/><path d="M10 18.5h4"/><path d="M8 7h8M8 10.5h5"/></svg>
+          </span>
+          <span class="space-y-1">
+            <span class="block text-[11px] font-bold uppercase tracking-wider text-[#7A6A5C]">At the client's home</span>
+            <span class="block text-lg font-extrabold">Sales app</span>
+            <span class="block text-sm text-[#7A6A5C]">Measure the kitchen, design it in 3D and send the quote on WhatsApp.</span>
+          </span>
+          <span class="go mt-auto flex items-center gap-1.5 text-sm font-bold text-[#7A6A5C]">Open the sales app
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
+        </a>
+        <a href="/visualize/" class="tile group bg-white border border-[#DDD5CA] rounded-2xl p-5 flex flex-col gap-4">
+          <span class="w-11 h-11 rounded-xl bg-[#E3EEEC] text-[#3D6B69] flex items-center justify-center">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 4.9L19 9.8l-5.1 1.9L12 17l-1.9-5.3L5 9.8l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>
+          </span>
+          <span class="space-y-1">
+            <span class="block text-[11px] font-bold uppercase tracking-wider text-[#7A6A5C]">Clients and pictures</span>
+            <span class="block text-lg font-extrabold">AI pictures</span>
+            <span class="block text-sm text-[#7A6A5C]">See the new cabinets in the client's own room, following their quote.</span>
+          </span>
+          <span class="go mt-auto flex items-center gap-1.5 text-sm font-bold text-[#7A6A5C]">Open AI pictures
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
+        </a>
+        <a href="/studio/" class="tile group bg-white border border-[#DDD5CA] rounded-2xl p-5 flex flex-col gap-4">
+          <span class="w-11 h-11 rounded-xl bg-[#ECE7E1] text-[#2C2724] flex items-center justify-center">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.8l8 4.6v9.2l-8 4.6-8-4.6V7.4z"/><path d="M12 12l8-4.6M12 12v9.2M12 12L4 7.4"/></svg>
+          </span>
+          <span class="space-y-1">
+            <span class="block text-[11px] font-bold uppercase tracking-wider text-[#7A6A5C]">At the office</span>
+            <span class="block text-lg font-extrabold">Studio</span>
+            <span class="block text-sm text-[#7A6A5C]">Fine-tune a design on a big screen, and keep your price list.</span>
+          </span>
+          <span class="go mt-auto flex items-center gap-1.5 text-sm font-bold text-[#7A6A5C]">Open the Studio
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
+        </a>
+      </div>
+    </section>
+
+    <!-- The latest clients -->
+    <section class="space-y-3">
+      <div class="flex items-baseline justify-between gap-3">
+        <h2 class="text-lg font-extrabold">Recent clients</h2>
+        <a href="/visualize/" class="text-sm font-bold text-[#7A6A5C] hover:text-[#2C2724]">All clients</a>
+      </div>
+      <ul id="recent" class="space-y-2" aria-live="polite">
+        <li class="skeleton h-[72px]"></li><li class="skeleton h-[72px]"></li><li class="skeleton h-[72px]"></li>
+      </ul>
+    </section>
+
     <p class="text-[12px] text-[#7A6A5C]">On a tablet, open the sales app from its icon, or add this page to the home screen.</p>
   </main>
+
 <script>
 const $ = id => document.getElementById(id);
-fetch('/api/visualize/auth/me').then(r => r.ok ? r.json() : null).then(me => {
-  if (!me) return;
+const t = (key, ...args) => (window.I18N ? I18N.t(key, ...args) : key.replace(/\{(\d)\}/g, (_, i) => args[i] ?? ''));
+const money = n => 'RM ' + Number(n || 0).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const ago = iso => {
+  const d = (Date.now() - new Date(iso)) / 864e5;
+  if (!(d >= 0)) return '';
+  return d < 1 ? t('today') : d < 2 ? t('yesterday') : t('{0} days ago', Math.floor(d));
+};
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+
+// The greeting, by the time of day on this device.
+const hour = new Date().getHours();
+const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+$('today').textContent = new Date().toLocaleDateString(window.I18N?.lang === 'ms' ? 'ms-MY' : 'en-MY',
+  { weekday: 'long', day: 'numeric', month: 'long' });
+
+async function json(url) {
+  const r = await fetch(url);
+  if (r.status === 401) { location.href = '/visualize/login.html?next=%2F'; throw new Error('login'); }
+  if (!r.ok) throw new Error(String(r.status));
+  return r.json();
+}
+
+function link(href, text, primary) {
+  const a = el('a', (primary ? 'bg-[#2C2724] text-[#FAF7F2] ' : 'border border-[#DDD5CA] text-[#2C2724] hover:border-[#2C2724] ')
+    + 'text-xs font-bold rounded-lg px-3 py-1.5 whitespace-nowrap', text);
+  a.href = href;
+  return a;
+}
+
+function showNeeds(quotes) {
+  const keen = quotes.filter(q => q.client_go_ahead_at && !(q.deposit_paid > 0));
+  $('needs').classList.toggle('hidden', !keen.length);
+  if (!keen.length) return;
+  $('needsCount').textContent = String(keen.length);
+  const list = $('needsList');
+  list.innerHTML = '';
+  keen.slice(0, 5).forEach(q => {
+    const li = el('li', 'flex flex-col sm:flex-row sm:items-center gap-3 bg-white border border-[#C9DDD9] rounded-2xl p-4');
+    const words = el('div', 'min-w-0 flex-1');
+    words.append(el('p', 'font-bold text-sm truncate', q.client_name || t('Unnamed client')));
+    words.append(el('p', 'text-[12px] text-[#3D6B69] font-semibold',
+      t('Would like to go ahead · {0}', ago(q.client_go_ahead_at))));
+    words.append(el('p', 'num text-[12px] text-[#7A6A5C]', `${q.quote_id} · ${money(q.total_price)}`));
+    const acts = el('div', 'flex flex-wrap gap-2');
+    if (q.client_phone) acts.append(link('tel:' + q.client_phone.replace(/[^+\d]/g, ''), t('Call {0}', q.client_phone), true));
+    acts.append(link('/studio/?quote=' + encodeURIComponent(q.quote_id), t('Open the quote')));
+    li.append(words, acts);
+    list.append(li);
+  });
+}
+
+function showRecent(clients, quotes) {
+  const keen = new Set(quotes.filter(q => q.client_go_ahead_at && !(q.deposit_paid > 0)).map(q => q.quote_id));
+  const list = $('recent');
+  list.innerHTML = '';
+  if (!clients.length) {
+    const li = el('li', 'bg-white border border-dashed border-[#DDD5CA] rounded-2xl p-6 text-center');
+    li.append(el('p', 'font-bold text-sm', t('No clients yet')));
+    li.append(el('p', 'text-[13px] text-[#7A6A5C] mt-1', t('Start one in the sales app: measure the kitchen, then send the quote.')));
+    const start = link('/sales/', t('Open the sales app'), true);
+    start.classList.add('inline-block', 'mt-3');
+    li.append(start);
+    list.append(li);
+    return;
+  }
+  clients.slice(0, 6).forEach(c => {
+    const li = el('li', 'flex items-center gap-3 bg-white border border-[#DDD5CA] rounded-2xl p-2.5 pr-3');
+    if (c.thumb_url) {
+      const img = el('img', 'w-16 h-12 sm:w-20 sm:h-14 rounded-xl object-cover shrink-0 bg-[#EDE6DC]');
+      img.src = c.thumb_url; img.alt = ''; img.loading = 'lazy';
+      li.append(img);
+    } else {
+      const initials = (c.client || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
+      li.append(el('span', 'w-16 h-12 sm:w-20 sm:h-14 rounded-xl shrink-0 bg-[#EDE6DC] text-[#7A6A5C] font-extrabold flex items-center justify-center', initials));
+    }
+    const words = el('div', 'min-w-0 flex-1');
+    const name = el('p', 'flex items-center gap-2 min-w-0');
+    name.append(el('span', 'font-bold text-sm truncate', c.client));
+    if (keen.has(c.quote_id)) name.append(el('span', 'shrink-0 text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#E3EEEC] text-[#3D6B69]', t('Wants to go ahead')));
+    words.append(name);
+    const bits = [c.quote_id ? `${c.quote_id} · ${money(c.total)}` : t('No quote yet'),
+                  c.versions === 1 ? t('1 picture') : t('{0} pictures', c.versions), ago(c.updated)].filter(Boolean);
+    words.append(el('p', 'num text-[12px] text-[#7A6A5C] truncate', bits.join(' · ')));
+    const acts = el('div', 'hidden sm:flex gap-2 shrink-0');
+    acts.append(link('/visualize/?p=' + encodeURIComponent(c.id), t('Pictures')));
+    if (c.quote_id) acts.append(link('/studio/?quote=' + encodeURIComponent(c.quote_id), t('Quote')));
+    // On a phone the whole row opens the client's pictures.
+    const phoneLink = el('a', 'row-link sm:hidden absolute inset-0 rounded-2xl');
+    phoneLink.href = '/visualize/?p=' + encodeURIComponent(c.id);
+    phoneLink.setAttribute('aria-label', t('Open {0}', c.client));
+    li.classList.add('relative');
+    li.append(words, acts, phoneLink);
+    list.append(li);
+  });
+}
+
+(async () => {
+  let me = null;
+  try { me = await json('/api/visualize/auth/me'); } catch { return; }
+  const first = (me.name || '').split(/\s+/)[0];
+  $('hello').textContent = first ? t(greeting + ', {0}', first) : t(greeting);
   $('company').textContent = [me.company_name, me.name].filter(Boolean).join(' · ');
   $('credits').classList.toggle('hidden', !me.owner);
   $('logout').classList.toggle('hidden', !me.auth);
-}).catch(() => {});
+
+  const [clients, quotes, company] = await Promise.all([
+    json('/api/visualize/projects').catch(() => []),
+    json('/api/projects').catch(() => []),
+    me.role === 'admin' ? json('/api/visualize/auth/company').catch(() => null) : Promise.resolve(null),
+  ]);
+  showNeeds(quotes);
+  showRecent(clients, quotes);
+  if (company && !company.phone && !company.address) $('setup').classList.remove('hidden');
+  window.I18N?.apply?.();
+})();
+
 $('logout').onclick = async () => { await fetch('/api/visualize/auth/logout', { method: 'POST' }); location.href = '/visualize/login.html'; };
-I18N.apply?.();
+window.I18N?.apply?.();
 </script>
 </body>
 </html>
