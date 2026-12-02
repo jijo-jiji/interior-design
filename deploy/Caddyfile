@@ -1,0 +1,19 @@
+# Caddy gets and renews the HTTPS certificate by itself.
+{DOMAIN} {
+	encode gzip
+	request_body {
+		max_size 25MB
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+	reverse_proxy 127.0.0.1:8000 {
+		# A render can take a few minutes on the cloud engines.
+		transport http {
+			read_timeout 10m
+		}
+	}
+}

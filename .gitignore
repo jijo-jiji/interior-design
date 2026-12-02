@@ -94,3 +94,21 @@ assets/models/wall_segment.onnx
 # shipped model is assets/models/wall_corners.onnx.
 tool/wall_corner_training/runs/
 tool/wall_corner_training/.venv/
+
+# Visualizer models (see backend/models/README.md for where they come from)
+backend/models/**/*.onnx
+backend/models/**/*.onnx_data
+
+# Visualizer test renders (the photos, masks and SOURCES.md are kept)
+test_photos/bench/
+test_photos/results*/
+
+# Visualizer client projects (photos of real clients)
+backend/data/
+
+# Server bundle made by deploy/make_bundle.ps1
+visualizer-bundle.tgz
+
+# Keys: never in git
+*.key
+backend/.venv/

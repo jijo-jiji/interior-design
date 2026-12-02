@@ -42,10 +42,14 @@ try:
     from backend.dxf_exporter import generate_dxf
     from backend.cutlist_generator import generate_cutlist_csv
     from backend import catalog as catalog_lib
+    from backend.visualize import owner_pages, router as visualize_router
+    from backend.visualize_auth import gate as login_gate
 except ImportError:
     from dxf_exporter import generate_dxf
     from cutlist_generator import generate_cutlist_csv
     import catalog as catalog_lib
+    from visualize import owner_pages, router as visualize_router
+    from visualize_auth import gate as login_gate
 
 # HTTPS for the browser sales app (needs the `cryptography` package; without
 # it the server still runs, over http only).
@@ -71,6 +75,10 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+# Login for the visualizer's pages and API (see visualize_auth.py; VIZ_AUTH=off for
+# local use only). Quotes, prices and the Studio have no login: keep this server on
+# the office network, and put visualize_app.py online instead.
+app.middleware("http")(login_gate)
 
 # Set by `python main.py` when the secure (https) server is running.
 app.state.https_port = None
@@ -1280,6 +1288,12 @@ def device_setup_certificate(filename: str):
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
+# AI room visualizer: client photo + cabinet options -> photoreal render
+app.include_router(visualize_router)
+app.include_router(owner_pages)  # the owner's Credits page, before /visualize below
+VISUALIZE_DIR = os.path.join(os.path.dirname(__file__), "static", "visualize")
+os.makedirs(VISUALIZE_DIR, exist_ok=True)
+app.mount("/visualize", StaticFiles(directory=VISUALIZE_DIR, html=True), name="visualize")
 
 @app.get("/view/{quote_id}")
 def view_customer_proposal(quote_id: str):
@@ -1299,7 +1313,7 @@ def download_mobile_apk():
 
 @app.get("/")
 def root_redirect():
-    return RedirectResponse(url="/studio")
+    return RedirectResponse(url="/studio")  # the office's front page; the visualizer is at /visualize/
 
 
 # ─── Dev runner ──────────────────────────────────────────────────────────────

@@ -1,0 +1,1051 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Room Visualizer — Static Trace</title>
+  <script src="https://cdn.tailwindcss.com/3.4.5"></script>
+  <script src="/visualize/i18n.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #FAF7F2; color: #2C2724; }
+    .opt.active { border-color: #2C2724; background: #F7F3ED; box-shadow: 0 2px 8px rgba(44,39,36,.08); }
+    .compare { position: relative; overflow: hidden; border-radius: 1rem; user-select: none; touch-action: none; }
+    .compare img { display: block; width: 100%; }
+    .compare .after { position: absolute; inset: 0; clip-path: inset(0 0 0 var(--pos, 50%)); }
+    .compare .after img { height: 100%; object-fit: cover; }
+    .compare .handle { position: absolute; top: 0; bottom: 0; left: var(--pos, 50%); width: 3px; background: #fff; transform: translateX(-50%); box-shadow: 0 0 6px rgba(0,0,0,.4); cursor: ew-resize; }
+    .compare .handle::after { content: '⇆'; position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); width: 36px; height: 36px; border-radius: 50%; background: #fff; color: #2C2724; display: grid; place-items: center; font-weight: 700; }
+    .tag { position: absolute; top: 12px; padding: 2px 10px; border-radius: 999px; background: rgba(44,39,36,.75); color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .paint { position: relative; border-radius: .75rem; overflow: hidden; touch-action: none; cursor: crosshair; }
+    .paint img { display: block; width: 100%; }
+    .paint canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .5; }
+    .seg button.active { background: #2C2724; color: #FAF7F2; }
+    .spinner { width: 18px; height: 18px; border: 2px solid rgba(255,255,255,.4); border-top-color: #fff; border-radius: 50%; animation: spin .8s linear infinite; }
+  </style>
+</head>
+<body class="min-h-screen antialiased">
+  <header class="h-16 border-b border-[#DDD5CA] bg-white/90 px-4 md:px-8 flex items-center justify-between">
+    <div class="flex items-center gap-3 min-w-0">
+      <div class="shrink-0 w-9 h-9 rounded-xl bg-[#2C2724] flex items-center justify-center text-[#FAF7F2] font-extrabold">ST</div>
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="font-extrabold text-sm tracking-tight">STATIC TRACE</span>
+          <span class="hidden sm:inline text-[10px] font-bold px-2 py-0.5 rounded bg-[#E6BEAE]/30 text-[#7A6A5C] uppercase tracking-wider">AI Visualizer</span>
+        </div>
+        <p class="hidden sm:block text-[11px] text-[#7A6A5C]">See new cabinets in your own room</p>
+      </div>
+    </div>
+    <div class="shrink-0 flex items-center gap-2">
+      <span id="modeBadge" class="hidden sm:inline text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#EDE6DC] text-[#7A6A5C]">…</span>
+      <span id="who" class="hidden text-[11px] text-[#7A6A5C] max-w-[14rem] truncate"></span>
+      <a id="creditsLink" href="/visualize/credits.html" class="hidden text-xs font-bold text-[#7A6A5C] px-2 py-1.5 hover:text-[#2C2724]">Credits</a>
+      <button id="feedbackBtn" type="button" class="text-xs font-bold text-[#7A6A5C] px-2 py-1.5 hover:text-[#2C2724]">Feedback</button>
+      <button id="logout" type="button" class="hidden text-xs font-bold text-[#7A6A5C] px-2 py-1.5 hover:text-[#2C2724]">Log out</button>
+      <button id="openProjects" type="button" class="text-sm font-bold bg-[#2C2724] text-[#FAF7F2] rounded-lg px-3 py-1.5">Clients</button>
+    </div>
+  </header>
+
+  <div id="trialBar" class="hidden border-b border-[#EDE6DC] bg-[#F7F3ED] px-4 py-2 text-center text-[12px] text-[#5C4F45]" role="status"></div>
+
+  <dialog id="feedbackBox" class="w-[min(92vw,28rem)] rounded-2xl border border-[#DDD5CA] p-0 backdrop:bg-black/30">
+    <form id="feedbackForm" method="dialog" class="p-5 space-y-3">
+      <h2 class="font-extrabold">Tell us what you think</h2>
+      <p class="text-[12px] text-[#7A6A5C]">What works, what doesn't, what you'd want. It goes straight to us.</p>
+      <textarea id="feedbackText" rows="5" maxlength="2000" class="w-full text-sm border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]"></textarea>
+      <p id="feedbackState" class="hidden text-[12px]" role="status"></p>
+      <div class="flex justify-end gap-2">
+        <button type="button" id="feedbackClose" class="text-sm font-bold px-3 py-2">Close</button>
+        <button type="submit" id="feedbackSend" class="text-sm font-bold bg-[#2C2724] text-[#FAF7F2] rounded-lg px-4 py-2">Send</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Clients drawer -->
+  <div id="drawer" class="hidden fixed inset-0 z-40">
+    <div id="drawerBg" class="absolute inset-0 bg-black/30"></div>
+    <aside class="absolute right-0 top-0 bottom-0 w-full max-w-sm bg-white shadow-xl flex flex-col">
+      <div class="p-4 border-b border-[#DDD5CA] flex items-center gap-2">
+        <h2 class="font-extrabold">Clients</h2>
+        <button id="newClient" type="button" class="ml-auto text-sm font-bold border border-[#2C2724] rounded-lg px-3 py-1">+ New client</button>
+        <button id="closeProjects" type="button" class="text-xl leading-none px-2" aria-label="Close">×</button>
+      </div>
+      <div class="p-4 pb-2"><input id="projectSearch" type="search" placeholder="Search name or phone" class="w-full text-sm border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]" /></div>
+      <div id="projectList" class="flex-1 overflow-y-auto px-4 pb-4 space-y-2"></div>
+    </aside>
+  </div>
+
+  <main class="max-w-6xl mx-auto p-4 md:p-8 grid gap-6 lg:grid-cols-[360px_1fr]">
+    <!-- Controls -->
+    <form id="form" class="min-w-0 bg-white border border-[#DDD5CA] rounded-2xl p-5 space-y-5 h-fit">
+      <div>
+        <h2 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] mb-2">Client</h2>
+        <div class="grid grid-cols-2 gap-2">
+          <input id="client" maxlength="120" placeholder="Client name" class="min-w-0 w-full text-sm border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]" />
+          <input id="phone" maxlength="40" inputmode="tel" placeholder="Phone (WhatsApp)" class="min-w-0 w-full text-sm border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]" />
+        </div>
+        <label class="mt-2 flex items-center gap-2 text-xs font-bold text-[#7A6A5C]">Client's language
+          <select id="clientLang" data-no-i18n class="text-sm text-[#2C2724] border border-[#DDD5CA] rounded-lg px-2 py-1">
+            <option value="ms">Bahasa Melayu</option><option value="en">English</option>
+          </select>
+        </label>
+        <p id="projectState" class="text-[11px] text-[#7A6A5C] mt-1">Every picture is saved under this client. Open old clients from <b>Clients</b> at the top.</p>
+        <div class="flex items-center gap-3 mt-2">
+          <a id="measure" href="/visualize/measure.html" class="text-sm font-bold border border-[#2C2724] rounded-lg px-3 py-1.5">Measure walls (3D)</a>
+          <button id="delClient" type="button" class="hidden text-[11px] text-[#B0623F] underline">Delete this client</button>
+        </div>
+      </div>
+      <div>
+        <h2 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] mb-2">1 · Room photo</h2>
+        <label id="drop" class="block border-2 border-dashed border-[#DDD5CA] rounded-xl p-4 text-center cursor-pointer hover:border-[#2C2724] transition">
+          <input id="photo" type="file" accept="image/jpeg,image/png,image/webp" class="hidden" />
+          <span id="dropText" class="text-sm text-[#7A6A5C]">Tap to upload or drop a photo of the client's kitchen</span>
+        </label>
+        <div id="samples" class="mt-2">
+          <p class="text-[11px] text-[#7A6A5C] mb-1">No photo at hand? Try one of ours:</p>
+          <div class="grid grid-cols-3 gap-2">
+            <button type="button" data-sample="old-kitchen.jpg" data-mode="renovate" class="rounded-lg overflow-hidden border border-[#DDD5CA] hover:border-[#2C2724]"><img src="/visualize/samples/old-kitchen.jpg" alt="Sample: old wooden kitchen" class="w-full h-14 object-cover" /></button>
+            <button type="button" data-sample="white-kitchen.jpg" data-mode="renovate" class="rounded-lg overflow-hidden border border-[#DDD5CA] hover:border-[#2C2724]"><img src="/visualize/samples/white-kitchen.jpg" alt="Sample: white kitchen" class="w-full h-14 object-cover" /></button>
+            <button type="button" data-sample="empty-room.jpg" data-mode="empty" class="rounded-lg overflow-hidden border border-[#DDD5CA] hover:border-[#2C2724]"><img src="/visualize/samples/empty-room.jpg" alt="Sample: empty room" class="w-full h-14 object-cover" /></button>
+          </div>
+        </div>
+        <div id="paintBox" class="hidden mt-3 space-y-2">
+          <p class="text-xs"><b>Paint over the cabinets and countertop</b> <span class="text-[#7A6A5C]">(optional). Paint the cabinet doors and countertop, not the appliances: only the painted parts change. Suggest cabinets can paint a first try for you to touch up. The local engine also hides the painted parts from its AI, so it draws brand-new cabinets there instead of copying the old doors.</span></p>
+          <div id="paint" class="paint bg-[#EDE6DC]">
+            <img id="thumb" alt="Room photo, paint over the cabinets" />
+            <canvas id="maskCanvas"></canvas>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <div class="seg flex border border-[#DDD5CA] rounded-lg overflow-hidden">
+              <button type="button" data-tool="paint" class="px-3 py-1 font-bold active">Paint</button>
+              <button type="button" data-tool="erase" class="px-3 py-1 font-bold">Erase</button>
+            </div>
+            <label class="flex items-center gap-1 text-[#7A6A5C]">Brush <input id="brush" type="range" min="1" max="12" value="5" class="w-20" /></label>
+            <button type="button" id="autoMask" class="hidden ml-auto font-bold underline">Suggest cabinets</button>
+            <button type="button" id="clearMask" class="font-bold underline text-[#7A6A5C]">Clear</button>
+          </div>
+          <p id="maskState" class="text-[11px] text-[#7A6A5C]">Nothing painted: the AI will edit the whole photo.</p>
+        </div>
+      </div>
+
+      <div>
+        <h2 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] mb-2">What's in the photo?</h2>
+        <div id="mode" class="grid grid-cols-2 gap-2">
+          <button type="button" data-m="renovate" class="opt text-left text-sm border border-[#DDD5CA] rounded-lg px-3 py-2 hover:border-[#2C2724]">
+            <span class="font-bold block">Old kitchen</span><span class="text-[11px] text-[#7A6A5C]">Replace existing cabinets</span>
+          </button>
+          <button type="button" data-m="empty" class="opt text-left text-sm border border-[#DDD5CA] rounded-lg px-3 py-2 hover:border-[#2C2724]">
+            <span class="font-bold block">Empty room</span><span class="text-[11px] text-[#7A6A5C]">Add a new kitchen</span>
+          </button>
+        </div>
+        <p id="tallNote" class="hidden text-[11px] text-[#7A5A1C] mt-2">Tall photo: landscape photos give the most faithful result.</p>
+      </div>
+
+      <div><h2 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] mb-2">2 · Door style</h2><div id="style" class="grid grid-cols-2 gap-2"></div></div>
+      <div><h2 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] mb-2">3 · Colour / finish</h2><div id="finish" class="grid grid-cols-2 gap-2"></div></div>
+      <div><h2 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] mb-2">4 · Countertop</h2><div id="countertop" class="grid grid-cols-2 gap-2"></div></div>
+      <div><h2 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] mb-2">5 · Handles</h2><div id="hardware" class="grid grid-cols-2 gap-2"></div></div>
+
+      <div>
+        <h2 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] mb-2">Extra notes (optional)</h2>
+        <textarea id="notes" rows="2" maxlength="500" placeholder="e.g. tall pantry on the left, open shelf above the sink" class="w-full text-sm border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]"></textarea>
+      </div>
+
+      <details id="teamBox" class="hidden border border-[#EDE6DC] rounded-xl p-3 space-y-2">
+        <summary class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] cursor-pointer">Invite a salesperson</summary>
+        <p class="text-[11px] text-[#7A6A5C]">They get a link to choose their own password. It works once, for 7 days.</p>
+        <input id="inviteEmail" type="email" placeholder="Their email" class="w-full min-w-0 text-sm border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]" />
+        <input id="inviteName" maxlength="60" placeholder="Their name" class="w-full min-w-0 text-sm border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]" />
+        <button id="inviteGo" type="button" class="w-full text-sm font-bold border border-[#2C2724] rounded-lg py-2">Make the link</button>
+        <p id="inviteState" class="hidden text-[12px] break-all" role="status"></p>
+      </details>
+
+      <details id="engineBox" class="hidden border border-[#EDE6DC] rounded-xl p-3 space-y-3">
+        <summary class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] cursor-pointer">Engine settings <span class="normal-case font-normal">(admins only)</span></summary>
+      <div id="salesEngineRow" class="hidden space-y-1">
+        <label class="block text-xs font-bold text-[#7A6A5C]">Your salespeople's pictures are made with
+          <select id="salesEngine" class="mt-1 w-full text-sm text-[#2C2724] border border-[#DDD5CA] rounded-lg px-2 py-1.5">
+            <option value="comfyui">Local GPU (free, the PC must be on)</option>
+            <option value="openai">OpenAI (paid per picture)</option>
+            <option value="gemini">Google Gemini (paid per picture)</option>
+          </select>
+        </label>
+        <p id="salesEngineState" class="text-[11px] text-[#7A6A5C]"></p>
+      </div>
+      <div>
+        <h2 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] mb-2">AI engine</h2>
+        <div id="provider" class="grid grid-cols-2 gap-2">
+          <button type="button" data-p="openai" class="opt text-left text-sm border border-[#DDD5CA] rounded-lg px-3 py-2 hover:border-[#2C2724]">
+            <span class="font-bold block">OpenAI</span><span class="text-[11px] text-[#7A6A5C]">Cloud · paid · fast</span>
+            <span data-status class="block text-[11px] mt-1"></span>
+          </button>
+          <button type="button" data-p="comfyui" class="opt text-left text-sm border border-[#DDD5CA] rounded-lg px-3 py-2 hover:border-[#2C2724]">
+            <span class="font-bold block">Local ComfyUI</span><span class="text-[11px] text-[#7A6A5C]">Your GPU · free · slow</span>
+            <span data-status class="block text-[11px] mt-1"></span>
+          </button>
+          <button type="button" data-p="gemini" class="opt text-left text-sm border border-[#DDD5CA] rounded-lg px-3 py-2 hover:border-[#2C2724]">
+            <span class="font-bold block">Google Gemini</span><span class="text-[11px] text-[#7A6A5C]">Cloud · paid · fast</span>
+            <span data-status class="block text-[11px] mt-1"></span>
+          </button>
+        </div>
+      </div>
+
+      <div id="localModelRow" class="hidden flex items-center gap-2">
+        <label for="localModel" class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C]">Local model</label>
+        <select id="localModel" class="min-w-0 flex-1 text-sm border border-[#DDD5CA] rounded-lg px-2 py-1">
+          <option value="qwen_edit">Qwen Image Edit (commercial OK)</option>
+          <option value="flux_kontext">FLUX Kontext (non-commercial)</option>
+        </select>
+      </div>
+
+      <div id="qualityRow" class="flex items-center gap-2">
+        <label for="quality" class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C]">Quality</label>
+        <select id="quality" class="min-w-0 flex-1 text-sm border border-[#DDD5CA] rounded-lg px-2 py-1">
+          <option value="low">Low (fast, cheapest)</option>
+          <option value="medium" selected>Medium</option>
+          <option value="high">High (best for closing)</option>
+        </select>
+      </div>
+      </details>
+
+      <div id="consentBox" class="space-y-2 border border-[#EDE6DC] rounded-xl p-3 bg-[#FCFAF7]">
+        <p class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C]">Ask the client first</p>
+        <label id="consentCloudRow" class="flex items-start gap-2 text-[12px]"><input id="consentCloud" type="checkbox" class="mt-0.5 accent-[#2C2724]" /> <span id="consentCloudText"></span></label>
+        <label class="flex items-start gap-2 text-[12px]"><input id="consentTraining" type="checkbox" class="mt-0.5 accent-[#2C2724]" /> <span>Optional: they also agreed we may use it to train our own AI. It stays on our server, is never sold or shared, and is removed if they ask.</span></label>
+        <p id="consentSample" class="hidden text-[11px] text-[#7A6A5C]">This is our sample photo, so no client needs to agree.</p>
+      </div>
+
+      <div class="sticky bottom-0 z-10 -mx-5 px-5 py-3 bg-white border-t border-[#EDE6DC] space-y-2">
+        <p id="error" class="hidden text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg p-2"></p>
+        <p id="limitNote" class="hidden text-[12px] text-[#7A6A5C]"></p>
+        <button id="go" type="submit" disabled class="w-full flex items-center justify-center gap-2 bg-[#2C2724] text-[#FAF7F2] font-bold rounded-xl py-3 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-black transition">
+          <span id="goText">Add a room photo first</span>
+        </button>
+      </div>
+      <button id="goMany" type="button" disabled class="w-full text-sm font-bold bg-white border border-[#2C2724] rounded-xl py-2 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-[#F7F3ED] transition">
+        Make 3 versions at Best (~9 min), pick one
+      </button>
+      <p id="goManyNote" class="text-[11px] text-[#7A6A5C] -mt-3">Each version is a different try. They appear one by one; tap one to show it.</p>
+    </form>
+
+    <!-- Result -->
+    <section class="min-w-0 space-y-4">
+      <div id="empty" class="bg-white border border-[#DDD5CA] rounded-2xl min-h-[360px] grid place-items-center text-center p-8">
+        <div>
+          <p class="font-bold text-lg">Before → After</p>
+          <p class="text-sm text-[#7A6A5C] mt-1">Upload a room photo, pick the options, and generate.<br/>Drag the slider to compare the room before and after.</p>
+        </div>
+      </div>
+
+      <div id="result" class="hidden space-y-3">
+        <div id="compare" class="compare bg-[#EDE6DC]">
+          <img id="beforeImg" alt="Room before" />
+          <span class="tag left-3">Before</span>
+          <div class="after"><img id="afterImg" alt="Room with new cabinets" /><span class="tag right-3">After</span></div>
+          <div class="handle"></div>
+        </div>
+        <div id="versions" class="hidden flex gap-2 overflow-x-auto pb-1"></div>
+        <p id="demoNote" class="hidden text-sm bg-[#FFF6E5] border border-[#F0D9A8] text-[#7A5A1C] rounded-lg p-2"></p>
+        <div class="bg-white border border-[#DDD5CA] rounded-2xl p-4 space-y-3">
+          <div class="flex flex-wrap items-center gap-2">
+            <h3 class="font-bold text-sm">Send to the client</h3>
+            <label class="ml-auto flex items-center gap-1 text-xs"><input id="pick" type="checkbox" class="accent-[#2C2724]" /> This is the one I chose</label>
+          </div>
+          <label class="block text-xs font-bold text-[#7A6A5C]">Company name (the client sees it)
+            <input id="company" maxlength="60" placeholder="e.g. Static Trace Kitchens" class="mt-1 w-full min-w-0 text-sm text-[#2C2724] border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]" />
+          </label>
+          <button id="whatsapp" type="button" class="w-full text-base font-bold bg-[#25D366] text-white rounded-xl py-3 hover:brightness-95">Send on WhatsApp</button>
+          <p id="shareNote" class="hidden text-[12px] text-[#7A6A5C]"></p>
+          <button id="again" type="button" class="w-full text-sm font-bold bg-white border border-[#DDD5CA] rounded-xl py-2 hover:border-[#2C2724]">Try another variation</button>
+          <details class="text-sm">
+            <summary class="cursor-pointer text-xs font-bold text-[#7A6A5C]">More</summary>
+            <div class="flex flex-wrap gap-2 mt-2">
+              <button id="share" type="button" class="text-sm font-bold bg-white border border-[#DDD5CA] rounded-lg px-3 py-2 hover:border-[#2C2724]">Share before / after</button>
+              <button id="link" type="button" class="text-sm font-bold bg-white border border-[#DDD5CA] rounded-lg px-3 py-2 hover:border-[#2C2724]">Copy client link</button>
+              <button id="linkOff" type="button" class="hidden text-sm font-bold bg-white border border-[#DDD5CA] rounded-lg px-3 py-2 hover:border-[#B0623F] text-[#B0623F]">Switch off client link</button>
+              <a id="download" download="cabinet-visual.png" class="text-sm font-bold bg-white border border-[#DDD5CA] rounded-lg px-3 py-2 hover:border-[#2C2724]">Download after only</a>
+            </div>
+          </details>
+        </div>
+        <details class="text-xs text-[#7A6A5C]"><summary class="cursor-pointer font-bold">Prompt sent to the AI</summary><p id="prompt" data-no-i18n class="mt-2 leading-relaxed"></p></details>
+        <p class="text-xs text-[#7A6A5C]">AI visual is for illustration. Final sizes and door layout follow the approved 3D design and quote.</p>
+      </div>
+    </section>
+  </main>
+
+<script>
+const LABELS = {
+  shaker: 'Shaker', flat_modern: 'Flat modern', fluted: 'Fluted timber', glass_display: 'Glass display',
+  white_matte: 'Pure white', sage_green: 'Sage green', navy: 'Navy blue', light_oak: 'Light oak', walnut: 'Walnut', charcoal: 'Charcoal',
+  white_quartz: 'White quartz', black_granite: 'Black granite', oak_butcher: 'Oak block', concrete: 'Concrete',
+  brushed_brass: 'Brushed brass', matte_black: 'Matte black', stainless: 'Stainless', none: 'Handleless',
+};
+const SWATCH = { white_matte:'#FAFAF8', sage_green:'#9CAF95', navy:'#22314F', light_oak:'#D5B78A', walnut:'#5B3A26', charcoal:'#3A3A3A',
+  white_quartz:'#ECECEA', black_granite:'#1E1E1E', oak_butcher:'#C79A5F', concrete:'#9C9A95', brushed_brass:'#B8954A', matte_black:'#222', stainless:'#B9BCC0' };
+const LABELS_MS = { flat_modern: 'Rata moden', fluted: 'Kayu beralur', glass_display: 'Pintu kaca',
+  white_matte: 'Putih bersih', sage_green: 'Hijau sage', navy: 'Biru navy', light_oak: 'Oak cerah', charcoal: 'Kelabu arang',
+  white_quartz: 'Kuarza putih', black_granite: 'Granit hitam', oak_butcher: 'Blok oak', concrete: 'Konkrit',
+  brushed_brass: 'Loyang berus', matte_black: 'Hitam matte', stainless: 'Keluli tahan karat', none: 'Tanpa pemegang' };
+const clientLang = () => $('clientLang').value;
+const label = (k, lang) => (lang === 'ms' && LABELS_MS[k]) || LABELS[k] || k;
+const choice = {};
+document.getElementById('openProjects').before(I18N.toggle());
+const $ = id => document.getElementById(id);
+// Logged out (or the session ended): go to the login page.
+const _fetch = window.fetch.bind(window);
+window.fetch = async (...args) => {
+  const res = await _fetch(...args);
+  if (res.status === 401) location.href = '/visualize/login.html';
+  return res;
+};
+let me = { auth: false };
+fetch('/api/visualize/auth/me').then(r => r.ok ? r.json() : null).then(m => {
+  if (!m) return;
+  me = m;
+  $('creditsLink').classList.toggle('hidden', !m.owner);
+  showTrial();
+  if (!m.auth) return;
+  $('teamBox').classList.toggle('hidden', m.role !== 'admin');
+  $('who').textContent = `${m.name || m.email} · ${m.company_name}`;
+  $('who').classList.add('md:inline'); $('logout').classList.remove('hidden');
+  if (!$('company').value) { $('company').value = m.company_name; updateWhatsApp(); }
+}).finally(() => applyRole());
+let file = null;
+
+function renderGroup(key, values) {
+  const box = $(key);
+  values.forEach((v, i) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.dataset.v = v;
+    b.className = 'opt flex items-center gap-2 text-left text-sm border border-[#DDD5CA] rounded-lg px-3 py-2 hover:border-[#2C2724]';
+    b.innerHTML = (SWATCH[v] ? `<span class="w-4 h-4 rounded-full border border-black/10 shrink-0" style="background:${SWATCH[v]}"></span>` : '') + `<span>${LABELS[v] || v}</span>`;
+    b.onclick = () => { [...box.children].forEach(c => c.classList.remove('active')); b.classList.add('active'); choice[key] = v; };
+    box.appendChild(b);
+    if (i === 0) b.click();
+  });
+}
+
+let providers = {};
+const isOwner = () => !me.auth || me.role === 'admin';
+const ENGINE_NAME = { comfyui: 'the local GPU', openai: 'OpenAI', gemini: 'Google Gemini' };
+const OFF_TEXT = 'Pictures are off · ask your boss';
+// A salesperson whose engine isn't ready gets a clear message, not a fake demo picture.
+const salesOff = () => !isOwner() && Object.keys(providers).length > 0 && !providers[choice.provider]?.ready;
+// What this person may still make (the owner's limits), asked again after every picture.
+let mine = null;
+const limitOff = () => !!(mine && mine.paid && mine.off);
+async function loadMine() {
+  if (!choice.provider) return;
+  try {
+    const res = await fetch('/api/visualize/mine?engine=' + choice.provider);
+    if (res.ok) { mine = await res.json(); showMine(); }
+  } catch {}
+}
+function showMine() {
+  if (!mine) return;
+  const paid = mine.paid, left = paid && mine.left_today !== null;
+  if (me.auth) $('who').textContent = `${me.name || me.email} · ${me.company_name}`
+    + (mine.quota ? I18N.t(' · {0}/{1} pictures', mine.used, mine.quota) : '') + (left ? I18N.t(' · {0} left today', mine.left_today) : '');
+  const note = !paid ? '' : mine.off ? I18N.tr(mine.off) : left ? I18N.t('{0} of your {1} pictures left today', mine.left_today, mine.per_day) : '';
+  $('limitNote').textContent = note;
+  $('limitNote').classList.toggle('hidden', !note);
+  // On a paid engine: one picture at a time, at most at the quality the owner allows.
+  const capped = paid && !mine.owner;  // the owner of the server has no limits
+  $('goMany').classList.toggle('hidden', capped); $('goManyNote').classList.toggle('hidden', capped);
+  const order = ['low', 'medium', 'high'], best = capped ? order.indexOf(mine.quality) : 2;
+  [...$('quality').options].forEach(o => { o.disabled = order.indexOf(o.value) > best; });
+  if (order.indexOf($('quality').value) > best) $('quality').value = order[best];
+  if (!busy) setGo();
+}
+// The Generate button: what it says, and whether it can be used.
+function setGo() {
+  const off = salesOff() || limitOff();
+  const ask = typeof consentMissing === 'function' && consentMissing();
+  $('go').disabled = $('goMany').disabled = !file || off || ask;
+  $('goText').textContent = salesOff() ? OFF_TEXT : limitOff() ? 'No pictures for now' : !file ? 'Add a room photo first'
+    : ask ? 'Tick that the client agreed first' : 'Generate visual';
+}
+// The owner of the server pays for the paid engines and switches them on per company.
+const mayUse = p => !me.auth || !me.engines || me.engines.includes(p);
+function applyEngines() {
+  [...$('provider').children].forEach(b => {
+    const ok = mayUse(b.dataset.p);
+    b.disabled = !ok;
+    b.classList.toggle('opacity-50', !ok);
+    const st = b.querySelector('[data-status]');
+    if (!ok) { st.textContent = 'Not switched on for your company'; st.className = 'block text-[11px] mt-1 font-bold text-[#B0623F]'; }
+  });
+  [...$('salesEngine').options].forEach(o => { o.disabled = !mayUse(o.value); });
+  if (choice.provider && !mayUse(choice.provider)) selectProvider('comfyui');
+}
+function applyRole() {
+  $('engineBox').classList.toggle('hidden', !isOwner());
+  const admin = me.auth && me.role === 'admin';
+  $('salesEngineRow').classList.toggle('hidden', !admin);
+  if (admin) $('salesEngine').value = me.sales_engine || 'comfyui';
+  applyEngines();
+  if (isOwner() || !Object.keys(providers).length) return;
+  selectProvider(me.sales_engine || 'comfyui');  // the owner's choice; the server enforces it too
+  if (salesOff()) { $('go').disabled = $('goMany').disabled = true; $('goText').textContent = OFF_TEXT; }
+}
+$('salesEngine').onchange = async () => {
+  const engine = $('salesEngine').value;
+  $('salesEngineState').textContent = 'Saving…';
+  try {
+    const r = await api('/api/visualize/auth/sales-engine', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ engine }) });
+    me.sales_engine = r.sales_engine;
+    $('salesEngineState').textContent = `Saved: salespeople now use ${ENGINE_NAME[engine]}.` +
+      (engine === 'comfyui' ? ' Their pictures only work while this PC and ComfyUI are running.'
+        : ` Each of their pictures is charged${me.quota ? `, up to ${me.quota} a month` : ''}.`);
+  } catch (err) { $('salesEngineState').textContent = err.message; $('salesEngine').value = me.sales_engine || 'comfyui'; }
+};
+function setBadge() {
+  const badge = $('modeBadge');
+  const live = providers[choice.provider]?.ready;
+  badge.textContent = choice.provider === 'comfyui' ? (live ? 'Local GPU ready' : 'ComfyUI offline')
+    : choice.provider === 'gemini' ? (live ? 'Gemini ready' : 'Gemini: no key') : (live ? 'Live AI' : 'Demo mode');
+  badge.className = 'hidden sm:inline text-[11px] font-bold px-2.5 py-1 rounded-full ' + (live ? 'bg-green-100 text-green-800' : 'bg-[#EDE6DC] text-[#7A6A5C]');
+}
+function selectProvider(p) {
+  [...$('provider').children].forEach(b => b.classList.toggle('active', b.dataset.p === p));
+  choice.provider = p;
+  const local = {
+    flux_kontext: ['Fast draft (~1 min)', 'Balanced (~1.5–2 min)', 'Best (~3 min)'],
+    qwen_edit: ['Fast draft (~2.5 min)', 'Balanced (~2.5–3 min)', 'Best (~3 min)'],
+  };
+  const labels = p === 'comfyui' ? local[$('localModel').value]
+    : p === 'gemini' ? ['Fast (1K, ~$0.03)', 'Balanced (1K, ~$0.03)', 'Best (2K, ~$0.05)']
+    : ['Low (fast, cheapest)', 'Medium', 'High (best for closing)'];
+  [...$('quality').options].forEach((o, i) => o.textContent = labels[i]);
+  $('localModelRow').classList.toggle('hidden', p !== 'comfyui');
+  try { localStorage.setItem('viz-provider', p); } catch {}
+  if (typeof updateMaskState === 'function') updateMaskState();
+  if (typeof showConsent === 'function') showConsent();
+  setBadge();
+  loadMine();
+}
+[...$('provider').children].forEach(b => b.onclick = () => selectProvider(b.dataset.p));
+$('localModel').onchange = () => selectProvider(choice.provider);
+function selectMode(m) {
+  [...$('mode').children].forEach(b => b.classList.toggle('active', b.dataset.m === m));
+  choice.mode = m;
+}
+[...$('mode').children].forEach(b => b.onclick = () => selectMode(b.dataset.m));
+selectMode('renovate');
+
+fetch('/api/visualize/options').then(r => r.json()).then(o => {
+  ['styles:style', 'finishes:finish', 'countertops:countertop', 'hardware:hardware'].forEach(p => { const [src, key] = p.split(':'); renderGroup(key, o[src]); });
+  providers = o.providers || {};
+  autoMaskReady = !!o.auto_mask;
+  $('autoMask').classList.toggle('hidden', !autoMaskReady);
+  const st = (p, ok, yes, no) => { const el = $('provider').querySelector(`[data-p=${p}] [data-status]`); el.textContent = ok ? yes : no; el.className = 'block text-[11px] mt-1 font-bold ' + (ok ? 'text-green-700' : 'text-[#B0623F]'); };
+  st('openai', providers.openai?.ready, '● Key set', '○ No key (demo)');
+  st('comfyui', providers.comfyui?.ready, '● Running', '○ Not running');
+  st('gemini', providers.gemini?.ready, '● Key set', '○ No key');
+  let saved = null; try { saved = localStorage.getItem('viz-provider'); } catch {}
+  selectProvider(saved || (providers.comfyui?.ready && !providers.openai?.ready ? 'comfyui' : 'openai'));
+  applyRole();
+  // Back from the measure page: reopen that client.
+  const reopen = new URLSearchParams(location.search).get('p');
+  if (reopen) openProject(reopen);
+}).catch(() => showError('Could not reach the server.'));
+
+function setFile(f, reopened = false) {
+  if (!f) return Promise.resolve();
+  if (!/^image\/(jpeg|png|webp)$/.test(f.type)) { showError('Please use a JPG, PNG or WEBP photo.'); return Promise.resolve(); }
+  file = f;
+  sample = false;
+  if (!reopened) resetConsent(null);
+  if (!reopened && project && !project.photo) attachPhoto(f);  // measured first, photo now
+  else if (!reopened) setProject(null);  // a new photo is a new project (same client name kept)
+  const loaded = new Promise(done => $('thumb').onload = () => {
+    const im = $('thumb'), k = Math.min(1, 1600 / Math.max(im.naturalWidth, im.naturalHeight));
+    maskCanvas.width = Math.round(im.naturalWidth * k);
+    maskCanvas.height = Math.round(im.naturalHeight * k);
+    clearMask();
+    $('tallNote').classList.toggle('hidden', im.naturalHeight <= im.naturalWidth);
+    done();
+  });
+  $('thumb').src = URL.createObjectURL(f);
+  $('paintBox').classList.remove('hidden');
+  $('dropText').textContent = f.name + ' · tap to change';
+  setGo();
+  $('versions').innerHTML = '';
+  $('versions').classList.add('hidden');
+  $('result').classList.add('hidden');
+  $('empty').classList.remove('hidden');
+  hideError();
+  return loaded;
+}
+$('photo').onchange = e => setFile(e.target.files[0]);
+const drop = $('drop');
+drop.ondragover = e => { e.preventDefault(); drop.classList.add('border-[#2C2724]'); };
+drop.ondragleave = () => drop.classList.remove('border-[#2C2724]');
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove('border-[#2C2724]'); setFile(e.dataTransfer.files[0]); };
+
+function showError(msg) { $('error').textContent = msg; $('error').classList.remove('hidden'); }
+function hideError() { $('error').classList.add('hidden'); }
+
+let shown = null;
+function showVersion(v) {
+  shown = v;
+  $('pick').checked = !!project && project.picked === v.version?.n;
+  $('pick').disabled = !v.version;
+  $('shareNote').classList.add('hidden');
+  $('beforeImg').src = URL.createObjectURL(file);
+  $('afterImg').src = v.image;
+  $('download').href = v.image;
+  $('prompt').textContent = v.prompt + (v.model ? `\n\nEngine: ${v.model}` : '') + (v.seconds ? ` · ${v.seconds}s` : '');
+  $('demoNote').textContent = v.message || '';
+  $('demoNote').classList.toggle('hidden', v.mode !== 'demo');
+  $('empty').classList.add('hidden');
+  $('result').classList.remove('hidden');
+  $('compare').style.setProperty('--pos', '50%');
+  [...$('versions').children].forEach(t => t.classList.toggle('ring-2', t._version === v));
+}
+
+function addVersion(v) {
+  const t = document.createElement('button');
+  t.type = 'button';
+  t._version = v;
+  t.className = 'shrink-0 w-28 rounded-lg overflow-hidden border border-[#DDD5CA] ring-[#2C2724] hover:border-[#2C2724]';
+  const n = v.version?.n || $('versions').children.length + 1;
+  t.innerHTML = `<img src="${v.image}" alt="Version ${n}" class="w-full h-20 object-cover" />` +
+    `<span class="block text-[11px] font-bold py-0.5"><span data-star></span>Version ${n}</span>`;
+  t.onclick = () => showVersion(v);
+  $('versions').appendChild(t);
+  $('versions').classList.toggle('hidden', $('versions').children.length < 2);
+  markPicked();
+}
+
+// A reply that isn't the app's own data (a proxy's error page) becomes a plain message.
+async function readJson(res) {
+  const text = await res.text();
+  try { return JSON.parse(text); }
+  catch { return { detail: res.status === 524 || res.status === 504 ? I18N.t('The connection timed out. Try again.') : I18N.t('The server could not be reached. Check the connection and try again.') }; }
+}
+// Start the picture as a job, then ask for it every few seconds: a tunnel or
+// proxy may cut off a single request that waits minutes for the picture.
+async function makePicture(fd) {
+  const res = await fetch('/api/visualize', { method: 'POST', body: fd });
+  const start = await readJson(res);
+  if (!res.ok) throw new Error(start.detail || I18N.t('Generation failed.'));
+  if (!start.job) return start;
+  let misses = 0;
+  for (;;) {
+    await new Promise(r => setTimeout(r, 3000));
+    let r, d;
+    try { r = await fetch(`/api/visualize/jobs/${start.job}`); d = await readJson(r); }
+    catch { if (++misses > 20) throw new Error(I18N.t('The server could not be reached. Check the connection and try again.')); continue; }
+    if (r.status === 404) throw new Error(d.detail || I18N.t('Generation failed.'));
+    if (!r.ok) { if (++misses > 20) throw new Error(d.detail || I18N.t('Generation failed.')); continue; }
+    misses = 0;
+    if (d.status === 'done') return d.result;
+    if (d.status === 'error') throw new Error(d.detail || I18N.t('Generation failed.'));
+  }
+}
+
+let busy = false;
+async function generate(count = 1, quality = null) {
+  if (!file || busy) return;
+  if (limitOff()) return showError(I18N.tr(mine.off));
+  busy = true;
+  hideError();
+  $('go').disabled = $('goMany').disabled = true;
+  const local = choice.provider === 'comfyui';
+  const t0 = Date.now();
+  let k = 1;
+  const tick = () => {
+    const s = Math.round((Date.now() - t0) / 1000);
+    $('goText').textContent = (count > 1 ? `Version ${k} of ${count}… ` : (local ? 'Rendering on your GPU… ' : 'Generating… '))
+      + `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  };
+  tick();
+  const timer = setInterval(tick, 1000);
+  $('go').insertAdjacentHTML('afterbegin', '<span class="spinner" id="spin"></span>');
+  const mask = painted ? await new Promise(r => maskCanvas.toBlob(r, 'image/png')) : null;
+  try {
+    await ensureProject();
+    for (; k <= count; k++) {
+      const fd = new FormData();
+      fd.append('photo', file);
+      Object.entries(choice).forEach(([key, v]) => fd.append(key, v));
+      fd.append('notes', $('notes').value);
+      fd.append('quality', quality || $('quality').value);
+      fd.append('local_model', $('localModel').value);
+      if (mask) fd.append('mask', mask, 'mask.png');
+      if (project) fd.append('project_id', project.id);
+      fd.append('consent_cloud', String(sample || $('consentCloud').checked));
+      fd.append('consent_training', String(!sample && $('consentTraining').checked));
+      fd.append('background', 'true');  // the picture is made as a job; we ask for it below
+      const data = await makePicture(fd);
+      if (data.version) { project.versions.push(data.version); setProject(project); ensureLink().catch(() => {}); }
+      addVersion(data);
+      if (k === 1) showVersion(data);
+    }
+  } catch (err) {
+    showError(err.message);
+  } finally {
+    clearInterval(timer);
+    $('spin')?.remove();
+    busy = false;
+    setGo();
+    loadMine();
+    refreshMe();
+  }
+}
+$('form').onsubmit = e => { e.preventDefault(); generate(1); };
+$('again').onclick = () => generate(1);
+// Always Best: at Fast size the AI's picture is shifted more, and pasting it
+// back doubled appliances (ghost microwave and cooker) on 2026-11-28.
+$('goMany').onclick = () => generate(3, 'high');
+
+// ─── A company on a trial sees what's left of it ───
+const niceDate = d => new Date(d + 'T00:00:00').toLocaleDateString(I18N.lang === 'ms' ? 'ms-MY' : 'en-GB', { day: 'numeric', month: 'short' });
+function showTrial() {
+  const t = me.trial;
+  $('trialBar').classList.toggle('hidden', !t);
+  if (!t) return;
+  $('trialBar').textContent = !t.left
+    ? I18N.t('Trial · all {0} pictures are used. Ask the person who invited you for more.', t.pictures)
+    : t.ends ? I18N.t('Trial · {0} of {1} pictures left · until {2}', t.left, t.pictures, niceDate(t.ends))
+    : I18N.t('Trial · {0} of {1} pictures left', t.left, t.pictures);
+}
+async function refreshMe() {
+  try { const r = await fetch('/api/visualize/auth/me'); if (r.ok) { me = { ...me, ...(await r.json()) }; showTrial(); } } catch {}
+}
+
+// ─── Feedback: straight to the owner of the server ───
+$('feedbackBtn').onclick = () => { $('feedbackState').classList.add('hidden'); $('feedbackBox').showModal(); $('feedbackText').focus(); };
+$('feedbackClose').onclick = () => $('feedbackBox').close();
+$('feedbackForm').onsubmit = async e => {
+  e.preventDefault();
+  const st = $('feedbackState');
+  $('feedbackSend').disabled = true;
+  try {
+    await api('/api/visualize/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: $('feedbackText').value }) });
+    $('feedbackText').value = '';
+    st.textContent = I18N.t('Thank you, it reached us.'); st.className = 'text-[12px] text-green-700';
+  } catch (err) { st.textContent = err.message; st.className = 'text-[12px] text-red-700'; }
+  finally { $('feedbackSend').disabled = false; }
+};
+
+// ─── The company's admin invites a salesperson ───
+$('inviteGo').onclick = async () => {
+  const st = $('inviteState');
+  st.classList.remove('hidden');
+  try {
+    const r = await api('/api/visualize/auth/invite-sales', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: $('inviteEmail').value, name: $('inviteName').value }) });
+    const url = location.origin + r.link;
+    try { await navigator.clipboard.writeText(url); st.textContent = I18N.t('Link copied. Send it to them: {0}', url); }
+    catch { st.textContent = I18N.t('Send this link to them: {0}', url); }
+    $('inviteEmail').value = $('inviteName').value = '';
+  } catch (err) { st.textContent = err.message; }
+};
+
+// ─── Our sample photos: no client's photo, so nobody needs to agree ───
+let sample = false;
+document.querySelectorAll('[data-sample]').forEach(b => b.onclick = async () => {
+  try {
+    const blob = await (await fetch('/visualize/samples/' + b.dataset.sample)).blob();
+    await setFile(new File([blob], b.dataset.sample, { type: 'image/jpeg' }));
+    sample = true;
+    selectMode(b.dataset.mode);
+    showConsent();
+  } catch { showError('Could not reach the server.'); }
+});
+
+// ─── Ask the client first: their photo going to a cloud engine, and (optional) training ───
+const CLOUD = { openai: 'OpenAI', gemini: 'Google' };
+const toCloud = () => !!CLOUD[choice.provider] && !!providers[choice.provider]?.ready;  // with a key: the photo leaves this server
+function showConsent() {
+  $('consentCloudText').textContent = I18N.t('The client agreed their photo may be sent to {0} to make the picture.', CLOUD[choice.provider] || 'OpenAI');
+  $('consentCloudRow').classList.toggle('hidden', !toCloud() || sample);
+  $('consentSample').classList.toggle('hidden', !sample);
+  $('consentTraining').closest('label').classList.toggle('hidden', sample);
+  if (!busy) setGo();
+}
+function resetConsent(c) {
+  $('consentCloud').checked = !!(c && c.cloud);
+  $('consentTraining').checked = !!(c && c.training);
+  showConsent();
+}
+const consentMissing = () => toCloud() && !sample && !$('consentCloud').checked;
+$('consentCloud').onchange = () => setGo();
+// Withdrawn later (or given later) for a client already saved: kept right away.
+$('consentTraining').onchange = async () => {
+  if (!project || sample) return;
+  try {
+    const p = await api(`/api/visualize/projects/${project.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ training_consent: $('consentTraining').checked }) });
+    project.consent = p.consent;
+  } catch (err) { showError(err.message); }
+};
+
+// cabinet mask painting (opaque strokes on a transparent canvas; the server reads the alpha)
+const maskCanvas = $('maskCanvas'), mctx = maskCanvas.getContext('2d');
+let tool = 'paint', painted = false, last = null;
+function clearMask() { mctx.clearRect(0, 0, maskCanvas.width, maskCanvas.height); painted = false; updateMaskState(); }
+function updateMaskState() {
+  $('maskState').textContent = painted
+    ? 'Mask ready: only the painted parts will change.'
+    : 'Nothing painted: the AI will edit the whole photo.';
+}
+function maskPoint(e) { const r = maskCanvas.getBoundingClientRect(); return [(e.clientX - r.left) * maskCanvas.width / r.width, (e.clientY - r.top) * maskCanvas.height / r.height]; }
+function stroke(e) {
+  const p = maskPoint(e);
+  mctx.globalCompositeOperation = tool === 'erase' ? 'destination-out' : 'source-over';
+  mctx.strokeStyle = mctx.fillStyle = '#E0302A';
+  mctx.lineWidth = maskCanvas.width * $('brush').value / 100;
+  mctx.lineCap = mctx.lineJoin = 'round';
+  mctx.beginPath(); mctx.moveTo(...(last || p)); mctx.lineTo(...p); mctx.stroke();
+  last = p;
+  if (tool === 'paint') painted = true;
+  updateMaskState();
+}
+maskCanvas.addEventListener('pointerdown', e => { maskCanvas.setPointerCapture(e.pointerId); last = null; stroke(e); });
+maskCanvas.addEventListener('pointermove', e => { if (e.buttons) stroke(e); });
+maskCanvas.addEventListener('pointerup', () => { last = null; });
+document.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => {
+  tool = b.dataset.tool;
+  document.querySelectorAll('[data-tool]').forEach(x => x.classList.toggle('active', x === b));
+});
+$('clearMask').onclick = clearMask;
+let autoMaskReady = false;
+async function findCabinets() {
+  if (!file) return;
+  const forFile = file;
+  $('maskState').textContent = 'Finding the cabinets…';
+  try {
+    const fd = new FormData(); fd.append('photo', file);
+    const res = await fetch('/api/visualize/auto-mask', { method: 'POST', body: fd });
+    if (!res.ok) throw new Error((await res.json()).detail || 'Could not find the cabinets.');
+    const im = new Image(); im.src = URL.createObjectURL(await res.blob()); await im.decode();
+    if (forFile !== file) return;  // a newer photo was chosen meanwhile
+    const t = document.createElement('canvas'); t.width = maskCanvas.width; t.height = maskCanvas.height;
+    const tx = t.getContext('2d'); tx.drawImage(im, 0, 0, t.width, t.height);
+    const d = tx.getImageData(0, 0, t.width, t.height);
+    let any = false;
+    for (let i = 0; i < d.data.length; i += 4) {
+      const on = d.data[i] > 127; any ||= on;
+      d.data[i] = 224; d.data[i + 1] = 48; d.data[i + 2] = 42; d.data[i + 3] = on ? 255 : 0;
+    }
+    mctx.globalCompositeOperation = 'source-over';
+    mctx.clearRect(0, 0, maskCanvas.width, maskCanvas.height);
+    mctx.putImageData(d, 0, 0);
+    painted = any;
+    updateMaskState();
+    if (!any) $('maskState').textContent = 'No cabinets found: paint them yourself, or leave it blank to edit the whole photo.';
+  } catch (err) {
+    $('maskState').textContent = err.message;
+  }
+}
+$('autoMask').onclick = findCabinets;
+
+// ─── Client projects ───
+let project = null;
+function setProject(p) {
+  project = p;
+  $('linkOff').classList.toggle('hidden', !(p && p.share_url));
+  $('projectState').textContent = p
+    ? I18N.t(`Saved as {0} · {1} picture${p.versions.length === 1 ? '' : 's'}`, p.client, p.versions.length)
+    : 'Every picture is saved under this client. Open old clients from Clients at the top.';
+  $('delClient').classList.toggle('hidden', !p);
+  $('measure').href = p ? `/visualize/measure.html?p=${p.id}` : '/visualize/measure.html';
+  if (p) $('clientLang').value = p.lang || $('clientLang').value;
+  updateWhatsApp();
+}
+async function api(url, opts) {
+  const res = await fetch(url, opts);
+  const data = await readJson(res);
+  if (!res.ok) throw new Error(data.detail || 'Server error.');
+  return data;
+}
+async function ensureProject() {
+  if (project) return;
+  const fd = new FormData();
+  if (file) fd.append('photo', file);
+  fd.append('client', $('client').value);
+  fd.append('phone', $('phone').value);
+  fd.append('lang', clientLang());
+  setProject(await api('/api/visualize/projects', { method: 'POST', body: fd }));
+  if (!$('client').value) $('client').value = project.client;
+}
+async function saveClient() {
+  updateWhatsApp();
+  if (!project) return;
+  try {
+    const p = await api(`/api/visualize/projects/${project.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ client: $('client').value, phone: $('phone').value }) });
+    project.client = p.client; project.phone = p.phone; setProject(project);
+  } catch (err) { showError(err.message); }
+}
+$('client').onchange = saveClient;
+$('clientLang').value = I18N.lang;
+$('clientLang').onchange = async () => {
+  if (!project) return;
+  try { const p = await api(`/api/visualize/projects/${project.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lang: clientLang() }) }); project.lang = p.lang; }
+  catch (err) { showError(err.message); }
+};
+window.onLangChange = () => { setProject(project); showMine(); showTrial(); showConsent(); };
+// Measuring can come first: make the client now (no photo needed) and go.
+$('measure').onclick = async e => {
+  e.preventDefault();
+  try {
+    await ensureProject();
+    const look = Object.fromEntries(['style', 'finish', 'countertop', 'hardware'].map(k => [k, choice[k]]));
+    await api(`/api/visualize/projects/${project.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ options: look }) });
+    location.href = `/visualize/measure.html?p=${project.id}`;
+  }
+  catch (err) { showError(err.message); }
+};
+// A photo taken after measuring joins the same client.
+async function attachPhoto(f) {
+  try {
+    const fd = new FormData(); fd.append('photo', f);
+    setProject(await api(`/api/visualize/projects/${project.id}/photo`, { method: 'PUT', body: fd }));
+  } catch (err) { showError(err.message); }
+}
+$('phone').onchange = saveClient;
+$('phone').oninput = updateWhatsApp;
+
+function markPicked() {
+  [...$('versions').children].forEach(t => t.querySelector('[data-star]').textContent =
+    project && t._version.version && project.picked === t._version.version.n ? '★ ' : '');
+}
+$('pick').onchange = async () => {
+  if (!project || !shown?.version) return;
+  try {
+    const p = await api(`/api/visualize/projects/${project.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ picked: $('pick').checked ? shown.version.n : null }) });
+    project.picked = p.picked; markPicked();
+  } catch (err) { showError(err.message); }
+};
+
+const ago = iso => { const d = (Date.now() - new Date(iso)) / 864e5; return d < 1 ? 'today' : d < 2 ? 'yesterday' : `${Math.floor(d)} days ago`; };
+const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+let searchTimer;
+async function loadProjects() {
+  const list = $('projectList');
+  try {
+    const items = await api('/api/visualize/projects?q=' + encodeURIComponent($('projectSearch').value));
+    list.innerHTML = items.length ? '' : '<p class="text-sm text-[#7A6A5C] py-6 text-center">No clients yet. Pictures you make are saved here.</p>';
+    items.forEach(p => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'w-full flex gap-3 items-center text-left border border-[#DDD5CA] rounded-xl p-2 hover:border-[#2C2724]' + (project?.id === p.id ? ' bg-[#F7F3ED]' : '');
+      b.innerHTML = `<img src="${p.thumb_url || ''}" alt="" class="w-20 h-14 object-cover rounded-lg shrink-0 bg-[#EDE6DC]" />` +
+        `<span class="min-w-0"><span class="block font-bold text-sm truncate">${esc(p.client)}</span>` +
+        `<span class="block text-[11px] text-[#7A6A5C] truncate">${esc(p.phone || 'No phone')} · ${p.versions} picture${p.versions === 1 ? '' : 's'} · ${ago(p.updated)}</span></span>`;
+      b.onclick = () => openProject(p.id);
+      list.appendChild(b);
+    });
+  } catch (err) { list.innerHTML = `<p class="text-sm text-red-700">${esc(err.message)}</p>`; }
+}
+$('projectSearch').oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadProjects, 250); };
+const drawer = open => { $('drawer').classList.toggle('hidden', !open); if (open) loadProjects(); };
+$('openProjects').onclick = () => drawer(true);
+$('closeProjects').onclick = $('drawerBg').onclick = () => drawer(false);
+$('newClient').onclick = () => {
+  drawer(false);
+  file = null; setProject(null);
+  $('client').value = $('phone').value = $('notes').value = '';
+  $('photo').value = '';
+  $('paintBox').classList.add('hidden');
+  $('dropText').textContent = "Tap to upload or drop a photo of the client's kitchen";
+  $('go').disabled = $('goMany').disabled = true;
+  $('versions').innerHTML = '';
+  $('result').classList.add('hidden');
+  $('empty').classList.remove('hidden');
+  $('client').focus();
+};
+
+function setChoice(key, v) { $(key).querySelector(`[data-v="${v}"]`)?.click(); }
+async function openProject(id) {
+  if (busy) return showError('Wait for the picture being made to finish first.');
+  try {
+    const p = await api(`/api/visualize/projects/${id}`);
+    setProject(p);
+    $('client').value = p.client; $('phone').value = p.phone;
+    updateWhatsApp();
+    if (!p.photo_url) {  // measured, no photo yet
+      file = null;
+      $('paintBox').classList.add('hidden');
+      $('dropText').textContent = 'Walls measured · tap to add the room photo';
+      $('go').disabled = $('goMany').disabled = true;
+      $('goText').textContent = 'Add a room photo first';
+      $('result').classList.add('hidden'); $('empty').classList.remove('hidden');
+      const o = p.options || {};
+      ['style', 'finish', 'countertop', 'hardware'].forEach(k => o[k] && setChoice(k, o[k]));
+      drawer(false);
+      return;
+    }
+    const blob = await (await fetch(p.photo_url)).blob();
+    const f = new File([blob], p.photo, { type: blob.type });
+    await setFile(f, true);
+    resetConsent(p.consent);
+    $('dropText').textContent = 'Saved photo · tap to change (starts a new project)';
+    if (p.mask_url) {
+      const im = new Image(); im.src = p.mask_url; await im.decode();
+      mctx.globalCompositeOperation = 'source-over';
+      mctx.drawImage(im, 0, 0, maskCanvas.width, maskCanvas.height);
+      painted = true; updateMaskState();
+    }
+    const o = p.options || {};
+    ['style', 'finish', 'countertop', 'hardware'].forEach(k => o[k] && setChoice(k, o[k]));
+    if (o.mode) selectMode(o.mode);
+    $('notes').value = o.notes || '';
+    const vs = p.versions.map(v => ({ image: v.image_url, prompt: v.prompt || '', model: v.model, seconds: v.seconds, version: v }));
+    vs.forEach(addVersion);
+    const best = vs.find(v => v.version.n === p.picked) || vs[vs.length - 1];
+    if (best) showVersion(best);
+    drawer(false);
+  } catch (err) { showError(err.message); }
+}
+
+$('logout').onclick = async () => { await fetch('/api/visualize/auth/logout', { method: 'POST' }); location.href = '/visualize/login.html'; };
+$('delClient').onclick = async () => {
+  if (!project || busy) return;
+  if (!confirm(I18N.t('Delete {0} and all {1} pictures? This cannot be undone.', project.client, project.versions.length))) return;
+  try {
+    await api(`/api/visualize/projects/${project.id}`, { method: 'DELETE' });
+    $('newClient').click();
+  } catch (err) { showError(err.message); }
+};
+
+// ─── Client link: the client opens the before/after on their own phone ───
+const linkUrl = () => project?.share_url ? location.origin + project.share_url : '';
+// The link only goes out once a real picture is saved, so the client never opens an empty page.
+async function ensureLink() {
+  if (!project || !project.versions.length) {
+    throw new Error(shown && shown.mode === 'demo'
+      ? I18N.t('This demo picture is not saved, so it cannot be sent. The owner needs to turn on a picture engine.')
+      : I18N.t('Make a picture first. The link would show the client an empty page.'));
+  }
+  if (!project.share_url) {
+    const p = await api(`/api/visualize/projects/${project.id}/share`, { method: 'POST' });
+    project.share_url = p.share_url; project.share_until = p.share_until;
+    $('linkOff').classList.remove('hidden');
+  }
+  return linkUrl();
+}
+$('linkOff').onclick = async () => {
+  if (!project) return;
+  try {
+    await api(`/api/visualize/projects/${project.id}/share`, { method: 'DELETE' });
+    project.share_url = project.share_until = null;
+    $('linkOff').classList.add('hidden');
+    noteShow(I18N.t('The client link is off. Sending again makes a new one.'));
+  } catch (err) { noteShow(err.message); }
+};
+function noteShow(text) { $('shareNote').textContent = text; $('shareNote').classList.remove('hidden'); }
+$('link').onclick = async () => {
+  try {
+    const url = await ensureLink();
+    try { await navigator.clipboard.writeText(url); noteShow(I18N.t('Link copied: {0}', url)); }
+    catch { noteShow(I18N.t('Client link: {0}', url)); }
+    if (project.share_until) $('shareNote').textContent += ' ' + I18N.t('It works until {0}.', niceDate(project.share_until.slice(0, 10)));
+    if (!project.picked) $('shareNote').textContent += I18N.t(' (It shows every picture until you tick "This is the one I chose".)');
+  } catch (err) { noteShow(err.message); }
+};
+
+// ─── WhatsApp: one message with the link, in the client's language ───
+try { $('company').value = localStorage.getItem('viz-company') || ''; } catch {}
+$('company').oninput = () => { try { localStorage.setItem('viz-company', $('company').value); } catch {} };
+function waNumber(raw) {
+  let d = (raw || '').replace(/\D/g, '');
+  if (d.startsWith('0')) d = '60' + d.slice(1);  // Malaysian local number -> +60
+  return d.length >= 8 ? d : '';
+}
+function waText() {
+  const name = $('client').value.trim(), company = $('company').value.trim(), link = linkUrl();
+  const ms = clientLang() === 'ms';
+  const hi = ms ? `Hai${name ? ' ' + name : ''}, ini gambaran dapur anda dengan kabinet baharu.` : `Hi${name ? ' ' + name : ''}, here is how your kitchen could look with the new cabinets.`;
+  const see = ms ? `Lihat sebelum dan selepas di sini: ${link}` : `See the before and after here: ${link}`;
+  return `${hi} ${see}${company ? '\n' + company : ''}`;
+}
+const waHref = () => `https://wa.me/${waNumber($('phone').value)}?text=${encodeURIComponent(waText())}`;
+function updateWhatsApp() {}  // the message is built when Send is tapped
+$('whatsapp').onclick = async () => {
+  $('shareNote').classList.add('hidden');
+  if (!$('company').value.trim()) { noteShow(I18N.t('Add your company name above, so the client knows who sent it.')); $('company').focus(); return; }
+  try {
+    const ready = !!project?.share_url;
+    await ensureLink();
+    if (ready) window.open(waHref(), '_blank', 'noopener');  // straight from the tap: not blocked
+    else location.href = waHref();                           // after a wait the browser may block a new tab
+  } catch (err) { noteShow(err.message); }
+};
+$('company').addEventListener('input', updateWhatsApp);
+const loadImg = src => new Promise((ok, bad) => { const im = new Image(); im.onload = () => ok(im); im.onerror = bad; im.src = src; });
+function optionLine(v, lang = 'en') {
+  const o = v.version || choice;
+  return [o.style, o.finish, o.countertop, o.hardware].map(k => label(k, lang)).join(' · ');
+}
+async function shareImage(v) {
+  const [before, after] = await Promise.all([loadImg(URL.createObjectURL(file)), loadImg(v.image)]);
+  const wide = after.width >= after.height, S = 1080, gap = 12, foot = 120;
+  const sz = im => wide ? [S, Math.round(S * im.height / im.width)] : [Math.round(S * im.width / im.height), S];
+  const [bw, bh] = sz(before), [aw, ah] = sz(after);
+  const c = document.createElement('canvas');
+  c.width = wide ? S : bw + gap + aw;
+  c.height = (wide ? bh + gap + ah : S) + foot;
+  const x = c.getContext('2d');
+  x.fillStyle = '#FAF7F2'; x.fillRect(0, 0, c.width, c.height);
+  const ax = wide ? 0 : bw + gap, ay = wide ? bh + gap : 0;
+  x.drawImage(before, 0, 0, bw, bh);
+  x.drawImage(after, ax, ay, aw, ah);
+  const tag = (t, tx, ty) => {
+    x.font = '800 30px "Plus Jakarta Sans", sans-serif';
+    const w = x.measureText(t).width + 36;
+    x.fillStyle = 'rgba(44,39,36,.8)'; x.beginPath(); x.roundRect(tx, ty, w, 48, 24); x.fill();
+    x.fillStyle = '#fff'; x.fillText(t, tx + 18, ty + 35);
+  };
+  const ms = clientLang() === 'ms';
+  tag(ms ? 'SEBELUM' : 'BEFORE', 20, 20); tag(ms ? 'SELEPAS' : 'AFTER', ax + 20, ay + 20);
+  const fy = c.height - foot;
+  x.fillStyle = '#2C2724'; x.fillRect(0, fy, c.width, foot);
+  x.fillStyle = '#FAF7F2';
+  x.font = '800 36px "Plus Jakarta Sans", sans-serif';
+  x.fillText($('company').value.trim() || (ms ? 'Dapur baharu anda' : 'Your new kitchen'), 28, fy + 50);
+  x.font = '500 24px "Plus Jakarta Sans", sans-serif';
+  x.fillStyle = '#DDD5CA';
+  const who = $('client').value.trim();
+  x.fillText(optionLine(v, clientLang()) + (who ? `  ·  ${ms ? 'untuk' : 'for'} ${who}` : ''), 28, fy + 90, c.width - 56);
+  return new Promise(r => c.toBlob(r, 'image/jpeg', 0.9));
+}
+$('share').onclick = async () => {
+  if (!shown) return;
+  const note = $('shareNote');
+  try {
+    const blob = await shareImage(shown);
+    const name = ($('client').value.trim() || 'client').replace(/[^\w-]+/g, '_') + '_before_after.jpg';
+    const f = new File([blob], name, { type: 'image/jpeg' });
+    if (navigator.canShare?.({ files: [f] })) {
+      await navigator.share({ files: [f], title: 'Your new kitchen' });
+      note.textContent = I18N.t('Shared.');
+    } else {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = name; a.click();
+      note.textContent = waNumber($('phone').value) ? I18N.t('Saved {0}. Open the WhatsApp chat and attach it.', name) : I18N.t('Saved {0}. Attach it in WhatsApp.', name);
+    }
+  } catch (err) {
+    if (err.name === 'AbortError') return;
+    note.textContent = I18N.t('Could not make the picture: {0}', err.message);
+  }
+  note.classList.remove('hidden');
+};
+
+// before/after slider
+const cmp = $('compare');
+function slide(e) { const r = cmp.getBoundingClientRect(); const x = Math.min(Math.max(e.clientX - r.left, 0), r.width); cmp.style.setProperty('--pos', (x / r.width * 100) + '%'); }
+cmp.addEventListener('pointerdown', e => { cmp.setPointerCapture(e.pointerId); slide(e); });
+cmp.addEventListener('pointermove', e => { if (e.buttons) slide(e); });
+</script>
+</body>
+</html>
