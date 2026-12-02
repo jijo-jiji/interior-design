@@ -246,8 +246,12 @@ class _IntakeHubScreenState extends ConsumerState<IntakeHubScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // One line: a long company name ends in "…" instead of
+                // pushing the header to three lines on a phone.
                 Text(
                   ApiClient.companyName ?? SalesConfig.brandName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: context.textTheme.titleMedium
                       ?.copyWith(color: context.colors.onSurface),
                 ),

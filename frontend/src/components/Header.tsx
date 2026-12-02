@@ -70,13 +70,18 @@ export const Header: React.FC<HeaderProps> = ({
   aiPictures,
 }) => {
   return (
-    <header className="z-30 flex items-center gap-3 border-b border-line bg-surface-muted px-4 py-2">
+    // On a narrow screen the groups wrap onto a second line instead of running off the edge.
+    <header className="z-30 flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-surface-muted px-4 py-2">
       {/* ── Brand and client ──────────────────────────────────────────── */}
       <div className="flex min-w-0 shrink items-center gap-3">
-        <div className="flex shrink-0 items-baseline gap-1.5 leading-none">
+        <a
+          href="/"
+          title="Static Trace front page"
+          className="flex shrink-0 items-baseline gap-1.5 rounded-md leading-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-clay"
+        >
           <span className="text-[15px] font-bold tracking-tight text-ink">Static Trace</span>
           <span className="text-[13px] font-medium text-ink-muted">Studio</span>
-        </div>
+        </a>
 
         <button
           type="button"

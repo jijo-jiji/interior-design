@@ -10,6 +10,7 @@ import 'package:http/testing.dart';
 import 'package:static_trace/features/intake/providers/consultation_provider.dart';
 import 'package:static_trace/features/intake/screens/intake_hub_screen.dart';
 import 'package:static_trace/features/viewer/utils/offline_store.dart';
+import 'package:static_trace/shared/platform/api_client.dart';
 
 void main() {
   late ProviderContainer container;
@@ -187,6 +188,16 @@ void main() {
 
     // Once the deposit is in, it's an order: the tag has done its job.
     expect(find.text('Wants to go ahead'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a long company name stays on one line on a phone', (tester) async {
+    ApiClient.companyName = 'Unipact Kabinet & Interior Design Specialists (Selangor) Sdn Bhd';
+    addTearDown(() => ApiClient.companyName = null);
+    await pumpHome(tester);
+    final name = tester.widget<Text>(find.textContaining('Unipact Kabinet'));
+    expect(name.maxLines, 1);
+    expect(name.overflow, TextOverflow.ellipsis);
     expect(tester.takeException(), isNull);
   });
 }

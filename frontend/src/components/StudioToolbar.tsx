@@ -128,7 +128,7 @@ export const StudioToolbar: React.FC<StudioToolbarProps> = ({
     <div
       role="toolbar"
       aria-label="Add cabinets"
-      className="z-20 flex items-center gap-2 border-b border-line bg-surface-muted px-4 py-2"
+      className="z-20 flex flex-wrap items-center gap-2 border-b border-line bg-surface-muted px-4 py-2"
     >
       <span className="flex items-center gap-1 text-[13px] font-semibold text-ink-soft">
         <Plus className="h-4 w-4 text-clay" aria-hidden />

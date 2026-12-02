@@ -13,6 +13,7 @@
     'Studio': 'Studio',
     'Sales app': 'Aplikasi jualan',
     'Open in Studio': 'Buka dalam Studio',
+    'Menu': 'Menu', 'Front page': 'Halaman utama', 'Language': 'Bahasa',
     'Your company on quotes': 'Syarikat anda pada sebut harga',
     "Shown on every quote PDF and on your clients' links, so they know who the quote is from and how to reach you.":
       'Dipaparkan pada setiap PDF sebut harga dan pautan pelanggan, supaya mereka tahu sebut harga daripada siapa dan cara menghubungi anda.',

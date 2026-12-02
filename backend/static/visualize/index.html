@@ -24,31 +24,45 @@
     .paint img { display: block; width: 100%; }
     .paint canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .5; }
     .seg button.active { background: #2C2724; color: #FAF7F2; }
+    .menu-item { display: flex; width: 100%; align-items: center; padding: .55rem .75rem; border-radius: .6rem; font-size: .875rem; font-weight: 600; color: #2C2724; text-align: left; }
+    .menu-item:hover, .menu-item:focus-visible { background: #F7F3ED; outline: none; }
+    .menu-item.hidden { display: none; }
+    .menu-row { display: flex; align-items: center; justify-content: space-between; padding: .35rem .75rem; font-size: .875rem; font-weight: 600; color: #2C2724; }
+    #home:focus-visible, #menuBtn:focus-visible { outline: 2px solid #2C2724; outline-offset: 2px; }
     .spinner { width: 18px; height: 18px; border: 2px solid rgba(255,255,255,.4); border-top-color: #fff; border-radius: 50%; animation: spin .8s linear infinite; }
   </style>
 </head>
 <body class="min-h-screen antialiased">
-  <header class="h-16 border-b border-[#DDD5CA] bg-white/90 px-4 md:px-8 flex items-center justify-between">
-    <div class="flex items-center gap-3 min-w-0">
-      <div class="shrink-0 w-9 h-9 rounded-xl bg-[#2C2724] flex items-center justify-center text-[#FAF7F2] font-extrabold">ST</div>
-      <div>
-        <div class="flex items-center gap-2">
-          <span class="font-extrabold text-sm tracking-tight">STATIC TRACE</span>
-          <span class="hidden sm:inline text-[10px] font-bold px-2 py-0.5 rounded bg-[#E6BEAE]/30 text-[#7A6A5C] uppercase tracking-wider">AI Visualizer</span>
+  <header class="h-16 border-b border-[#DDD5CA] bg-white/90 px-4 md:px-8 flex items-center gap-3">
+    <a id="home" href="/visualize/" class="flex items-center gap-3 min-w-0 rounded-lg" title="Static Trace">
+      <span class="shrink-0 w-9 h-9 rounded-xl bg-[#2C2724] flex items-center justify-center text-[#FAF7F2] font-extrabold">ST</span>
+      <span class="min-w-0 leading-tight">
+        <span class="block font-extrabold text-sm tracking-tight truncate">Static Trace</span>
+        <span class="block text-[11px] text-[#7A6A5C] truncate">AI pictures</span>
+      </span>
+    </a>
+    <span id="modeBadge" class="hidden md:inline shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#EDE6DC] text-[#7A6A5C]">…</span>
+    <nav class="ml-auto shrink-0 flex items-center gap-1 sm:gap-2" aria-label="Static Trace">
+      <a href="/sales/" class="hidden lg:inline text-xs font-bold text-[#7A6A5C] px-2 py-1.5 rounded-lg hover:text-[#2C2724]">Sales app</a>
+      <a href="/studio/" class="hidden lg:inline text-xs font-bold text-[#7A6A5C] px-2 py-1.5 rounded-lg hover:text-[#2C2724]">Studio</a>
+      <button id="openProjects" type="button" class="text-sm font-bold bg-[#2C2724] text-[#FAF7F2] rounded-lg px-3 py-1.5 whitespace-nowrap">Clients</button>
+      <div class="relative">
+        <button id="menuBtn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="menu" aria-label="Menu" title="Menu"
+          class="w-9 h-9 rounded-lg border border-[#DDD5CA] bg-white flex items-center justify-center hover:border-[#2C2724]">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+        <div id="menu" class="hidden absolute right-0 top-11 z-50 w-64 max-w-[calc(100vw-2rem)] bg-white border border-[#DDD5CA] rounded-xl shadow-lg p-1.5">
+          <p id="who" class="hidden px-3 pt-2 pb-2.5 mb-1 border-b border-[#EDE6DC] text-[12px] text-[#7A6A5C] break-words"></p>
+          <a id="menuHome" href="/" class="menu-item hidden">Front page</a>
+          <a href="/sales/" class="menu-item">Sales app</a>
+          <a href="/studio/" class="menu-item">Studio</a>
+          <a id="creditsLink" href="/visualize/credits.html" class="menu-item hidden">Credits</a>
+          <button id="feedbackBtn" type="button" class="menu-item">Feedback</button>
+          <div class="menu-row"><span>Language</span><span id="langSlot"></span></div>
+          <button id="logout" type="button" class="menu-item hidden">Log out</button>
         </div>
-        <p class="hidden sm:block text-[11px] text-[#7A6A5C]">See new cabinets in your own room</p>
       </div>
-    </div>
-    <div class="shrink-0 flex items-center gap-2">
-      <span id="modeBadge" class="hidden sm:inline text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#EDE6DC] text-[#7A6A5C]">…</span>
-      <span id="who" class="hidden text-[11px] text-[#7A6A5C] max-w-[14rem] truncate"></span>
-      <a href="/studio/" class="hidden xl:inline text-xs font-bold text-[#7A6A5C] px-2 py-1.5 hover:text-[#2C2724]">Studio</a>
-      <a href="/sales/" class="hidden xl:inline text-xs font-bold text-[#7A6A5C] px-2 py-1.5 hover:text-[#2C2724]">Sales app</a>
-      <a id="creditsLink" href="/visualize/credits.html" class="hidden text-xs font-bold text-[#7A6A5C] px-2 py-1.5 hover:text-[#2C2724]">Credits</a>
-      <button id="feedbackBtn" type="button" class="text-xs font-bold text-[#7A6A5C] px-2 py-1.5 hover:text-[#2C2724]">Feedback</button>
-      <button id="logout" type="button" class="hidden text-xs font-bold text-[#7A6A5C] px-2 py-1.5 hover:text-[#2C2724]">Log out</button>
-      <button id="openProjects" type="button" class="text-sm font-bold bg-[#2C2724] text-[#FAF7F2] rounded-lg px-3 py-1.5">Clients</button>
-    </div>
+    </nav>
   </header>
 
   <div id="trialBar" class="hidden border-b border-[#EDE6DC] bg-[#F7F3ED] px-4 py-2 text-center text-[12px] text-[#5C4F45]" role="status"></div>
@@ -320,13 +334,13 @@ const LABELS_MS = { flat_modern: 'Rata moden', fluted: 'Kayu beralur', glass_dis
 const clientLang = () => $('clientLang').value;
 const label = (k, lang) => (lang === 'ms' && LABELS_MS[k]) || LABELS[k] || k;
 const choice = {};
-document.getElementById('openProjects').before(I18N.toggle());
+document.getElementById('langSlot').appendChild(I18N.toggle());
 const $ = id => document.getElementById(id);
 // Logged out (or the session ended): go to the login page.
 const _fetch = window.fetch.bind(window);
 window.fetch = async (...args) => {
   const res = await _fetch(...args);
-  if (res.status === 401) location.href = '/visualize/login.html';
+  if (res.status === 401) location.href = '/visualize/login.html?next=' + encodeURIComponent(location.pathname + location.search);
   return res;
 };
 let me = { auth: false };
@@ -342,7 +356,8 @@ fetch('/api/visualize/auth/me').then(r => r.ok ? r.json() : null).then(m => {
   $('who').textContent = `${m.name || m.email} · ${m.company_name}`;
   // The name the client sees in the message: the company's own, until someone types another.
   if (!$('company').value.trim() && m.company_name) $('company').value = m.company_name;
-  $('who').classList.add('md:inline'); $('logout').classList.remove('hidden');
+  $('who').classList.remove('hidden'); $('logout').classList.remove('hidden');
+  if (m.everywhere) { $('home').href = '/'; $('menuHome').classList.remove('hidden'); }
   if (!$('company').value) { $('company').value = m.company_name; updateWhatsApp(); }
 }).finally(() => applyRole());
 let file = null;
@@ -440,7 +455,7 @@ function setBadge() {
   const live = providers[choice.provider]?.ready;
   badge.textContent = choice.provider === 'comfyui' ? (live ? 'Local GPU ready' : 'ComfyUI offline')
     : choice.provider === 'gemini' ? (live ? 'Gemini ready' : 'Gemini: no key') : (live ? 'Live AI' : 'Demo mode');
-  badge.className = 'hidden sm:inline text-[11px] font-bold px-2.5 py-1 rounded-full ' + (live ? 'bg-green-100 text-green-800' : 'bg-[#EDE6DC] text-[#7A6A5C]');
+  badge.className = 'hidden md:inline shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-full ' + (live ? 'bg-green-100 text-green-800' : 'bg-[#EDE6DC] text-[#7A6A5C]');
 }
 function selectProvider(p) {
   [...$('provider').children].forEach(b => b.classList.toggle('active', b.dataset.p === p));
@@ -654,6 +669,19 @@ async function refreshMe() {
 }
 
 // ─── Feedback: straight to the owner of the server ───
+// ─── The menu, top right: everything but Clients ───
+function setMenu(open) {
+  $('menu').classList.toggle('hidden', !open);
+  $('menuBtn').setAttribute('aria-expanded', String(open));
+  if (open) $('menu').querySelector('a:not(.hidden), button:not(.hidden)')?.focus();
+}
+$('menuBtn').onclick = e => { e.stopPropagation(); setMenu($('menu').classList.contains('hidden')); };
+document.addEventListener('click', e => { if (!$('menu').contains(e.target)) setMenu(false); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !$('menu').classList.contains('hidden')) { setMenu(false); $('menuBtn').focus(); }
+});
+$('menu').addEventListener('click', e => { if (e.target.closest('.menu-item')) setMenu(false); });
+
 $('feedbackBtn').onclick = () => { $('feedbackState').classList.add('hidden'); $('feedbackBox').showModal(); $('feedbackText').focus(); };
 $('feedbackClose').onclick = () => $('feedbackBox').close();
 $('feedbackForm').onsubmit = async e => {
