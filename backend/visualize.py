@@ -202,6 +202,12 @@ def _photo_to_send(data: bytes) -> tuple[Image.Image, bytes]:
 async def _cloud_photo(data: bytes, mask: bytes | None) -> tuple[Image.Image, bytes, tuple[Image.Image, Image.Image] | None]:
     """The upright photo, the JPEG to send, and with a painted mask what pasting
     back needs. In a thread: a big photo takes seconds, and the server goes on."""
+    if mask:
+        try:
+            await asyncio.to_thread(_load_paste_tools)
+        except ImportError as exc:  # found out now, not after the picture is paid for
+            raise HTTPException(status_code=500, detail="Painting doesn't work on this server yet (numpy and scipy aren't "
+                                                        "installed). Clear the painting, or ask the owner of this server.") from exc
     try:
         img, jpeg = await asyncio.to_thread(_photo_to_send, data)
         masked = (await asyncio.to_thread(_prep_mask, data, mask, "blur"))[1:] if mask else None
@@ -218,6 +224,25 @@ async def _cloud_result(result: bytes, mime: str, masked: tuple[Image.Image, Ima
     return await asyncio.to_thread(_finish_masked, result, *masked, RECIPES[DEFAULT_RECIPE]["paste"]), "image/png"
 
 
+# Nothing was charged when a request never arrived whole. Any other way it ends
+# without an answer may be after the engine made the picture, so it counts.
+NEVER_ARRIVED = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout, httpx.WriteError, httpx.WriteTimeout,
+                 httpx.ProxyError, httpx.UnsupportedProtocol, httpx.LocalProtocolError)
+
+
+async def _send_paid(url: str, charged: Charged, timeout: httpx.Timeout, **request: Any) -> httpx.Response:
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            resp = await client.post(url, **request)
+    except (httpx.HTTPError, asyncio.CancelledError) as exc:  # cancelled: this server is being stopped
+        if not isinstance(exc, NEVER_ARRIVED):
+            charged(None)
+        raise
+    if resp.status_code in (502, 504) or 520 <= resp.status_code <= 527:  # a gateway stopped waiting for the engine
+        charged(None)
+    return resp
+
+
 # ─── OpenAI ──────────────────────────────────────────────────────────────────
 
 def _openai_size(w: int, h: int) -> tuple[int, int]:
@@ -229,6 +254,7 @@ def _openai_size(w: int, h: int) -> tuple[int, int]:
 
 
 OPENAI_NO_CREDIT = "The OpenAI account has no credit left. Ask the owner of this server."
+OPENAI_REFUSED = "OpenAI refused this photo or note. Try another photo or other words."
 
 
 def _openai_error(resp: httpx.Response, model: str) -> str:
@@ -247,7 +273,7 @@ def _openai_error(resp: httpx.Response, model: str) -> str:
     if resp.status_code == 429:
         return "OpenAI is busy. Try again in a minute."
     if code == "moderation_blocked":
-        return "OpenAI refused this photo or note. Try another photo or other words."
+        return OPENAI_REFUSED
     if code == "model_not_found" or resp.status_code == 404:
         return f"OpenAI doesn't have the model {model}. Ask the owner of this server."
     return "OpenAI error: " + re.sub(r"\bsk-[\w*-]+", "(key)", text or f"status {resp.status_code}")[:300]
@@ -274,15 +300,14 @@ async def _openai_edit(data: bytes, content_type: str, prompt: str, quality: str
         fields["complexity"] = os.environ.get("OPENAI_IMAGE_COMPLEXITY") or "low"
     try:
         # OpenAI: "complex prompts may take up to 2 minutes".
-        async with httpx.AsyncClient(timeout=httpx.Timeout(300, connect=30)) as client:
-            resp = await client.post(OPENAI_EDITS_URL, headers={"Authorization": f"Bearer {api_key}"}, data=fields,
-                                     files={"image": ("photo.jpg", jpeg, "image/jpeg")})
+        resp = await _send_paid(OPENAI_EDITS_URL, charged, httpx.Timeout(300, connect=30), data=fields,
+                                headers={"Authorization": f"Bearer {api_key}"}, files={"image": ("photo.jpg", jpeg, "image/jpeg")})
     except httpx.HTTPError as exc:
-        if isinstance(exc, httpx.ReadTimeout):  # it was sent, and may have been made
-            charged(None)
         raise HTTPException(status_code=502, detail="OpenAI can't be reached. Try again.") from exc
     if resp.status_code != 200:
         why = _openai_error(resp, model)
+        if why == OPENAI_REFUSED:  # it looked at the photo, or even made the picture: that may be charged
+            charged(None)
         raise (NoCredit if why == OPENAI_NO_CREDIT else HTTPException)(status_code=502, detail=why)
     try:
         body = resp.json()
@@ -336,11 +361,8 @@ async def _gemini_edit(data: bytes, prompt: str, quality: str, mask: bytes | Non
                             "image_size": "2K" if quality == "high" else "1K"},
     }
     try:
-        async with httpx.AsyncClient(timeout=180) as client:
-            resp = await client.post(GEMINI_URL, headers={"x-goog-api-key": api_key}, json=body)
+        resp = await _send_paid(GEMINI_URL, charged, httpx.Timeout(180), headers={"x-goog-api-key": api_key}, json=body)
     except httpx.HTTPError as exc:
-        if isinstance(exc, httpx.ReadTimeout):  # it was sent, and may have been made
-            charged(None)
         raise HTTPException(status_code=502, detail=f"Gemini unreachable: {exc}") from exc
     if resp.status_code != 200:
         try:
@@ -350,10 +372,13 @@ async def _gemini_edit(data: bytes, prompt: str, quality: str, mask: bytes | Non
         if resp.status_code == 402 or "prepayment credits" in str(detail).lower():
             raise NoCredit(status_code=502, detail="The Google account has no credit left. Ask the owner of this server.")
         raise HTTPException(status_code=502, detail=f"Gemini error: {str(detail)[:500]}")
-    b64 = _gemini_image(resp.json())
+    try:
+        b64 = _gemini_image(resp.json())
+    except (ValueError, AttributeError, TypeError):
+        b64 = None
+    charged(gemini_cost(model, quality) if b64 else None)  # without a picture, what it read may be charged
     if not b64:
         raise HTTPException(status_code=502, detail="Gemini answered without a picture (it may have refused the photo).")
-    charged(gemini_cost(model, quality))
     result, mime = await _cloud_result(base64.b64decode(b64), "image/jpeg", masked)  # JPEG is what Gemini gives
     return {"mode": "live", "model": f"Gemini · {model} · {body['response_format']['image_size']} {ratio}"
                                      + (" · cabinet mask" if masked is not None else ""),
@@ -439,6 +464,12 @@ def _prep_mask(data: bytes, mask_bytes: bytes, hide: str = "blur") -> tuple[byte
     out = io.BytesIO()
     prepped.save(out, format="PNG")
     return out.getvalue(), img, mask.filter(ImageFilter.GaussianBlur(grow / 2))
+
+
+def _load_paste_tools() -> None:
+    """What _stretch_mask needs."""
+    import numpy  # noqa: F401
+    from scipy import ndimage  # noqa: F401
 
 
 def _stretch_mask(new: Image.Image, original: Image.Image, soft_mask: Image.Image) -> Image.Image:
@@ -899,11 +930,14 @@ async def visualize(
             out_of_credit(provider)
             raise
         finally:
-            if made:
-                settle(held, usd, str(result.get("model") or ""))
-            else:
-                give_back(company, counted_in)
-                release(held)
+            try:
+                if made:
+                    settle(held, usd, str(result.get("model") or ""))
+                else:
+                    release(held)
+                    give_back(company, counted_in)
+            except (OSError, ValueError) as exc:  # the disk is full, say: still show the picture; its cost stays held
+                print(f"[visualize] the picture's cost could not be written down: {exc!r}")
 
     if background:
         return {"job": _start_job(render(), company)}

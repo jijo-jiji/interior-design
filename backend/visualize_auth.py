@@ -32,7 +32,7 @@ import secrets
 import threading
 import time
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Callable
 
 from fastapi import APIRouter, Body, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -60,22 +60,52 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+# ─── The small JSON files ────────────────────────────────────────────────────
+# Windows won't replace a file while something has it open, nor open one that is
+# being replaced: with people's requests reading, one save in twenty failed. So here
+# they take turns, and another program (a virus scanner, visualize_admin.py) is
+# waited for.
+_file = threading.Lock()
+
+
+def patient(do: Callable[[], Any]) -> Any:
+    for wait in (0.01, 0.02, 0.05, 0.1, 0.2, 0.4):
+        try:
+            return do()
+        except PermissionError:
+            time.sleep(wait)
+    return do()
+
+
+def read_json(path: str) -> Any:
+    def read() -> Any:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    with _file:
+        return patient(read)
+
+
+def write_json(path: str, data: Any) -> None:
+    def write() -> None:
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+        os.replace(path + ".tmp", path)
+    with _file:
+        patient(write)
+
+
 # ─── Accounts file ───────────────────────────────────────────────────────────
 
 def load() -> dict[str, Any]:
     try:
-        with open(ACCOUNTS, encoding="utf-8") as f:
-            return json.load(f)
+        return read_json(ACCOUNTS)
     except FileNotFoundError:
         return {"companies": {}, "users": {}}
 
 
 def save(data: dict[str, Any]) -> None:
     os.makedirs(DATA_DIR, exist_ok=True)
-    tmp = ACCOUNTS + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2)
-    os.replace(tmp, ACCOUNTS)
+    write_json(ACCOUNTS, data)
 
 
 def hash_password(password: str) -> str:
@@ -232,7 +262,7 @@ def read_session(token: str | None) -> dict[str, Any] | None:
 def current_user(request: Request) -> dict[str, Any]:
     """The user for this request. With login off, a stand-in for the local company."""
     if not auth_on():
-        return {"email": "", "name": "", "company": LOCAL_COMPANY, "company_name": "", "role": "admin", "owner": False}
+        return {"email": "", "name": "", "company": LOCAL_COMPANY, "company_name": "", "role": "admin", "owner": True}
     user = getattr(request.state, "user", None) or read_session(request.cookies.get(COOKIE))
     if not user:
         raise HTTPException(status_code=401, detail="Please log in.")
@@ -310,7 +340,7 @@ def logout():
 @router.get("/me")
 def me(request: Request):
     if not auth_on():
-        return {"auth": False}
+        return {"auth": False, "owner": True}
     user = read_session(request.cookies.get(COOKIE))
     if not user:
         raise HTTPException(status_code=401, detail="Please log in.")

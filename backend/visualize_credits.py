@@ -6,7 +6,8 @@ it would go past a limit:
 
 * credit left on the engine, down to a reserve the owner keeps for themselves;
 * a day's spending, all companies together;
-* pictures per person per day, and one at a time;
+* pictures per person per day, one at a time, and three times as many tries (ones
+  that fail aren't counted as pictures, but shouldn't go on all day either);
 * a stop switch.
 
 (A company's pictures per month are counted in visualize_auth.py.)
@@ -57,6 +58,8 @@ GEMINI_PRICES = {"gemini-nano-banana-2.1": (0.0336, 0.0504), "gemini-3.1-flash-l
 GEMINI_UNKNOWN = (0.15, 0.15)  # a model not listed here: held high
 GEMINI_PHOTO = 0.001
 
+TRIES = 3  # times the pictures per person per day, counting the ones that fail
+
 _lock = threading.RLock()
 _started: set[str] = set()  # data folders whose leftovers from an earlier run were settled
 router = APIRouter(prefix="/owner")
@@ -89,13 +92,12 @@ def _load() -> dict[str, Any]:
 
 def _read() -> dict[str, Any]:
     try:
-        with open(_path("credits.json"), encoding="utf-8") as f:
-            data = json.load(f)
+        data = auth.read_json(_path("credits.json"))
     except FileNotFoundError:
         data = {}
     data["limits"] = {**DEFAULTS, **(data.get("limits") or {})}
     data.setdefault("engines", {})  # engine -> {"left": US$}
-    data.setdefault("days", {})     # day -> {"usd": spent, "people": {email: pictures}}
+    data.setdefault("days", {})     # day -> {"usd": spent, "people": {email: pictures}, "tries": {email: tries}}
     data.setdefault("held", {})     # id -> {"engine", "usd", "who", "day"}: pictures being made
     return data
 
@@ -104,10 +106,7 @@ def _save(data: dict[str, Any]) -> None:
     os.makedirs(auth.DATA_DIR, exist_ok=True)
     for day in sorted(data["days"])[:-40]:  # enough to look back on
         del data["days"][day]
-    tmp = _path("credits.json.tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2)
-    os.replace(tmp, _path("credits.json"))
+    auth.write_json(_path("credits.json"), data)
 
 
 # ─── What a picture costs ────────────────────────────────────────────────────
@@ -139,9 +138,10 @@ def _hold_for(engine: str, quality: str) -> float:
 
 def allowed_quality(engine: str, asked: str) -> str:
     """A paid picture is made at most at the quality the owner allows."""
-    if not auth.auth_on() or not auth.costs_money(engine):
+    if not auth.costs_money(engine):
         return asked
-    best = _load()["limits"]["quality"]
+    with _lock:
+        best = _load()["limits"]["quality"]
     return asked if QUALITIES.index(asked) <= QUALITIES.index(best) else best
 
 
@@ -164,6 +164,8 @@ def _why_not(data: dict[str, Any], engine: str, usd: float, who: str) -> HTTPExc
     mine = (day.get("people") or {}).get(who, 0)
     if limits["per_person_per_day"] and mine >= limits["per_person_per_day"]:
         return _no(429, f"You've made your {limits['per_person_per_day']} pictures for today. You can make more tomorrow.")
+    if limits["per_person_per_day"] and (day.get("tries") or {}).get(who, 0) >= TRIES * limits["per_person_per_day"]:
+        return _no(429, "Too many tries failed today. Ask the owner of this server, or try again tomorrow.")
     if left - sum(h["usd"] for h in held if h["engine"] == engine) - usd < limits["reserve_usd"]:
         return _no(403, "The AI credit is almost used up. Ask the owner of this server to top up.")
     if limits["per_day_usd"] and day.get("usd", 0) + sum(h["usd"] for h in held) + usd > limits["per_day_usd"]:
@@ -174,7 +176,7 @@ def _why_not(data: dict[str, Any], engine: str, usd: float, who: str) -> HTTPExc
 def hold(engine: str, quality: str, who: str, company: str) -> str | None:
     """Set the cost of a paid picture aside before it is made, or refuse it.
     Returns an id for settle or release; None when nothing is charged."""
-    if not auth.auth_on() or not auth.costs_money(engine):
+    if not auth.costs_money(engine):
         return None
     usd = _hold_for(engine, quality)
     with _lock:
@@ -184,8 +186,10 @@ def hold(engine: str, quality: str, who: str, company: str) -> str | None:
             raise refused
         hid = uuid.uuid4().hex
         data["held"][hid] = {"engine": engine, "usd": usd, "who": who, "company": company, "quality": quality, "day": today()}
-        people = data["days"].setdefault(today(), {}).setdefault("people", {})
-        people[who] = people.get(who, 0) + 1
+        day = data["days"].setdefault(today(), {})
+        for count in ("people", "tries"):
+            counted = day.setdefault(count, {})
+            counted[who] = counted.get(who, 0) + 1
         _save(data)
     return hid
 
@@ -208,8 +212,14 @@ def settle(hid: str | None, usd: float | None, model: str = "") -> None:
         _save(data)
         line = {"at": datetime.now(MALAYSIA).isoformat(timespec="seconds"), "engine": h["engine"], "model": model, "quality": h["quality"],
                 "company": h["company"], "who": h["who"], "usd": cost, "cost": "held, not known" if usd is None else "known"}
-        with open(_path("pictures.jsonl"), "a", encoding="utf-8") as f:
-            f.write(json.dumps(line) + "\n")
+
+        def write() -> None:
+            with open(_path("pictures.jsonl"), "a", encoding="utf-8") as f:
+                f.write(json.dumps(line) + "\n")
+        try:
+            auth.patient(write)
+        except OSError as exc:  # someone has it open; what counts is saved above
+            print(f"[visualize] a picture is missing from pictures.jsonl: {line} {exc!r}")
 
 
 def release(hid: str | None) -> None:
@@ -237,7 +247,7 @@ def out_of_credit(engine: str) -> None:
 
 def for_user(user: dict[str, Any], engine: str) -> dict[str, Any]:
     """What this person may still make, for the page."""
-    if not auth.auth_on() or not auth.costs_money(engine):
+    if not auth.costs_money(engine):
         return {"paid": False}
     with _lock:
         data = _load()
@@ -371,4 +381,3 @@ def set_company(cid: str, request: Request, body: dict[str, Any] = Body(...)):
             c["sales_engine"] = body["sales_engine"]
         auth.save(accounts)
     return _summary()
-

@@ -44,11 +44,25 @@ if (Test-Path $state) {
 }
 
 if (-not $LocalOnly -and -not (Test-Path $Cloudflared)) { throw "cloudflared not found at $Cloudflared" }
-if (-not (Test-Path (Join-Path $Data 'accounts.json'))) {
-  Write-Warning "No logins yet. Make your company and your own login first, then run this again:"
-  Write-Host "  powershell -ExecutionPolicy Bypass -File deploy\admin_from_pc.ps1 add-company mine `"Your company`" --quota 200"
-  Write-Host "  powershell -ExecutionPolicy Bypass -File deploy\admin_from_pc.ps1 add-user mine you@example.com --name `"Your name`" --admin"
-  exit 1
+$accounts = Join-Path $Data 'accounts.json'
+$made = if (Test-Path $accounts) { Get-Content $accounts -Raw -Encoding UTF8 | ConvertFrom-Json }
+if (-not $made -or -not @($made.users.PSObject.Properties).Count) {
+  # The first time: your company and your login, as the owner of this server.
+  Write-Host 'No logins yet, so yours first. You will be the owner of this server.'
+  $admin = Join-Path $repo 'backend\visualize_admin.py'
+  $env:VISUALIZE_DATA_DIR = $Data
+  try {
+    do { $company = (Read-Host 'Company name').Trim() } until ($company)
+    do { $email = (Read-Host 'Your email, to log in with').Trim() } until ($email -match '^\S+@\S+$')
+    do { $you = (Read-Host 'Your name').Trim() } until ($you)
+  } catch { throw 'No logins yet, and nobody here to ask. Run this in a window you can type in.' }
+  if (-not $made -or -not $made.companies.mine) {
+    & $Python $admin add-company mine $company --quota 100
+    if ($LASTEXITCODE) { throw 'No company was made. See the message above, then run this again.' }
+  }
+  & $Python $admin add-user mine $email --name $you --admin
+  if (-not $LASTEXITCODE) { & $Python $admin make-owner $email }
+  if ($LASTEXITCODE) { throw 'No login was made. See the message above, then run this again.' }
 }
 
 # What is already running?

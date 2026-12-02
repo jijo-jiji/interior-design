@@ -264,9 +264,9 @@ let me = { auth: false };
 fetch('/api/visualize/auth/me').then(r => r.ok ? r.json() : null).then(m => {
   if (!m) return;
   me = m;
+  $('creditsLink').classList.toggle('hidden', !m.owner);
   if (!m.auth) return;
   $('who').textContent = `${m.name || m.email} · ${m.company_name}`;
-  $('creditsLink').classList.toggle('hidden', !m.owner);
   $('who').classList.add('md:inline'); $('logout').classList.remove('hidden');
   if (!$('company').value) { $('company').value = m.company_name; updateWhatsApp(); }
 }).finally(() => applyRole());
@@ -296,7 +296,7 @@ const salesOff = () => !isOwner() && Object.keys(providers).length > 0 && !provi
 let mine = null;
 const limitOff = () => !!(mine && mine.paid && mine.off);
 async function loadMine() {
-  if (!me.auth || !choice.provider) return;
+  if (!choice.provider) return;
   try {
     const res = await fetch('/api/visualize/mine?engine=' + choice.provider);
     if (res.ok) { mine = await res.json(); showMine(); }
@@ -305,7 +305,7 @@ async function loadMine() {
 function showMine() {
   if (!mine) return;
   const paid = mine.paid, left = paid && mine.left_today !== null;
-  $('who').textContent = `${me.name || me.email} · ${me.company_name}`
+  if (me.auth) $('who').textContent = `${me.name || me.email} · ${me.company_name}`
     + (mine.quota ? I18N.t(' · {0}/{1} pictures', mine.used, mine.quota) : '') + (left ? I18N.t(' · {0} left today', mine.left_today) : '');
   const note = !paid ? '' : mine.off ? I18N.tr(mine.off) : left ? I18N.t('{0} of your {1} pictures left today', mine.left_today, mine.per_day) : '';
   $('limitNote').textContent = note;

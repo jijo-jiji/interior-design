@@ -16,7 +16,6 @@ backend/data/visualizer, not kept in git):
 from __future__ import annotations
 
 import base64
-import json
 import os
 import re
 import secrets
@@ -28,9 +27,9 @@ from fastapi import APIRouter, Body, File, Form, HTTPException, Request, UploadF
 from fastapi.responses import FileResponse
 
 try:
-    from backend.visualize_auth import LOCAL_COMPANY, current_user, load as load_accounts
+    from backend.visualize_auth import LOCAL_COMPANY, current_user, load as load_accounts, read_json, write_json
 except ImportError:
-    from visualize_auth import LOCAL_COMPANY, current_user, load as load_accounts
+    from visualize_auth import LOCAL_COMPANY, current_user, load as load_accounts, read_json, write_json
 
 PROJECTS_DIR = os.environ.get(
     "VISUALIZE_PROJECTS_DIR", os.path.join(os.path.dirname(__file__), "data", "visualizer"))
@@ -68,8 +67,7 @@ def _dir(pid: str) -> str:
 
 
 def _read(pid: str) -> dict[str, Any]:
-    with open(os.path.join(_dir(pid), "project.json"), encoding="utf-8") as f:
-        return json.load(f)
+    return read_json(os.path.join(_dir(pid), "project.json"))
 
 
 def own_project(pid: str, request: Request) -> dict[str, Any]:
@@ -81,11 +79,7 @@ def own_project(pid: str, request: Request) -> dict[str, Any]:
 
 
 def _write(project: dict[str, Any]) -> None:
-    path = os.path.join(PROJECTS_DIR, project["id"], "project.json")
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(project, f, indent=2)
-    os.replace(tmp, path)
+    write_json(os.path.join(PROJECTS_DIR, project["id"], "project.json"), project)
 
 
 def _public(project: dict[str, Any]) -> dict[str, Any]:

@@ -25,27 +25,32 @@ address. You need no account and no payment.
 - Accounts and client data go in `C:\Users\User\StaticTraceData`, kept apart
   from the code.
 
-**1. Make your company and your own login (once).** It asks you to type a
-password, at least 10 characters:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File deploy\admin_from_pc.ps1 add-company mine "Your company" --quota 200
-```
-
-```powershell
-powershell -ExecutionPolicy Bypass -File deploy\admin_from_pc.ps1 add-user mine you@example.com --name "Your name" --admin
-```
-
-Add salespeople the same way, without `--admin`. For a cabinet company, make a
-company for them first, for example `add-company lovely "Lovely Cabinet" --quota 50`.
-
-**2. Try it on this PC first** (nobody else can open it):
+**1. Try it on this PC first** (nobody else can open it). The first time, it asks for
+your company, email, name and a password (at least 10 characters, typed twice and
+never shown), and makes you the owner of this server:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File deploy\start_from_pc.ps1 -LocalOnly -AllowPaidEngines
 ```
 
-**3. Go online.** This starts ComfyUI, the app (logins on) and the tunnel, then
+**2. Set the limits.** Log in at <http://127.0.0.1:8013/visualize/> and open
+**Credits**. Type the credit you have at OpenAI or Google, tick that engine for your
+company, choose what its salespeople use, and save. Then make a picture.
+
+**3. Add salespeople.** For a cabinet company, make a company for them first:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File deploy\admin_from_pc.ps1 add-company lovely "Lovely Cabinet" --quota 50
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File deploy\admin_from_pc.ps1 add-user lovely ali@example.com --name "Ali"
+```
+
+Their boss gets `--admin` too. A company that should use a paid engine is ticked on
+the Credits page.
+
+**4. Go online.** This starts ComfyUI, the app (logins on) and the tunnel, then
 prints the public address and copies it:
 
 ```powershell
@@ -54,9 +59,8 @@ powershell -ExecutionPolicy Bypass -File deploy\start_from_pc.ps1
 
 Paid engines stay off. Add `-AllowPaidEngines` only if you want OpenAI or Gemini.
 Their keys come from `openai.key` and `gemini.key` in the data folder, saved by you
-and locked to your Windows account (the script's first lines show how). Set the limits
-on the Credits page first (see [Your credit and its
-limits](#paid-engines-your-credit-and-its-limits)).
+and locked to your Windows account (the script's first lines show how). What they may
+spend is in [Your credit and its limits](#paid-engines-your-credit-and-its-limits).
 
 Running it again while it's online changes nothing and shows the address.
 
@@ -71,7 +75,7 @@ python -m pip install -r backend\requirements.txt
 powershell -ExecutionPolicy Bypass -File deploy\start_from_pc.ps1 -AppOnly
 ```
 
-**4. Go offline:**
+**5. Go offline:**
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File deploy\stop_from_pc.ps1
@@ -177,7 +181,7 @@ stops a picture **before** it's made when it would go past a limit:
 | Credit left on the engine | you type it in; until then no paid pictures are made |
 | Stop when this much credit is left | US$0.25 |
 | Most to spend a day, all companies together | US$1 (about RM4.50) |
-| Pictures per person a day | 5, one at a time |
+| Pictures per person a day | 5, one at a time (and 15 tries, counting the ones that fail) |
 | Best quality | Medium |
 | Pictures per company a month | its `quota` |
 
@@ -188,12 +192,17 @@ pause all paid pictures. Only the owner of the server sees it. Make yourself one
 sudo viz-admin make-owner boss@example.com
 ```
 
-(On your own PC: `deploy\admin_from_pc.ps1 make-owner you@example.com`.)
+(On your own PC the first login is the owner already. For another:
+`deploy\admin_from_pc.ps1 make-owner you@example.com`.)
 
 After a top-up, type the new balance on that page. Every paid picture is also a line
 in `pictures.jsonl` in the data folder, to check against the engine's own bill. Keep
 auto-reload **off** at OpenAI and Google: then the credit you bought is the most that
-can ever be spent.
+can ever be spent. Only this server should use the key: what another program spends
+with it isn't counted here.
+
+The limits hold on `main.py` too, also with `VIZ_AUTH=off` (then whoever uses it is
+taken as the owner).
 
 ### Paid engines: who may use them
 
@@ -204,7 +213,9 @@ charged to **you**, so it works for a company only when both are true:
 - the company has a monthly limit (`--quota`, or `viz-admin quota`).
 
 A picture counts when it's started, so pictures started together can't go past
-the limit. One that fails is given back, unless the engine already charged for it.
+the limit. One that fails is given back, unless the engine may have charged for it:
+it refused the photo, the connection dropped after it was sent, or the server was
+stopped meanwhile. Those count, at what was held for them.
 
 Salespeople get the engine chosen for their company. It starts as the local GPU,
 which a cloud server doesn't have, so on the server choose a paid one once its

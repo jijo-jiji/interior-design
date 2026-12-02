@@ -10,10 +10,12 @@ import io
 import json
 import os
 import sys
+import threading
 import time
 
+import httpx
 import pytest
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from PIL import Image
 
@@ -274,6 +276,52 @@ def test_openai_and_gemini_say_no_credit_in_a_way_that_is_understood(monkeypatch
             asyncio.run(V._openai_edit(_photo(), "image/jpeg", "x", "low", None) if engine_name == "openai" else V._gemini_edit(_photo(), "x", "low", None))
 
 
+def test_failing_over_and_over_is_stopped_too(owner, ali, engine):
+    credit(owner, 50)
+    limits(owner, per_person_per_day=2)
+    engine["fail"] = HTTPException(status_code=502, detail="OpenAI error: status 500")
+    assert [ask(ali).status_code for _ in range(7)] == [502] * 6 + [429]
+    r = ask(ali)
+    assert "Too many tries failed" in r.json()["detail"] and len(engine["qualities"]) == 6
+    assert "Too many tries failed" in ali.get("/api/visualize/mine").json()["off"]
+    assert left() == 50 and A.pictures_this_month("alpha")[0] == 0
+    engine["fail"] = None
+    assert ask(client("siti@alpha.test")).status_code == 200  # someone else still can
+    limits(owner, per_person_per_day=3)
+    assert ask(ali).status_code == 200
+
+
+def test_a_refused_photo_counts(owner, ali, monkeypatch):
+    """With the real OpenAI code: it may be charged for looking, so it does count."""
+    credit(owner, 4)
+    real = httpx.AsyncClient
+    answer = httpx.Response(400, json={"error": {"code": "moderation_blocked", "message": "safety"}})
+    monkeypatch.setattr(V.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(lambda r: answer), **kw))
+    r = ask(ali)
+    assert r.status_code == 502 and "refused this photo" in r.json()["detail"]
+    assert left() == pytest.approx(4 - 0.06) and C._read()["held"] == {}
+    assert ali.get("/api/visualize/mine").json()["left_today"] == 4
+
+
+def test_stopping_the_server_counts_what_was_being_made(owner, ali, monkeypatch):
+    """Stopped the proper way, the picture's task is cancelled: OpenAI goes on making it."""
+    credit(owner, 4)
+    real, sent = httpx.AsyncClient, threading.Event()
+
+    async def never_answers(request):
+        sent.set()
+        await asyncio.sleep(60)
+    monkeypatch.setattr(V.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(never_answers), **kw))
+    job = ask(ali, background="true").json()["job"]
+    assert sent.wait(20)
+    ali.portal.call(V._jobs[job]["task"].cancel)
+    for _ in range(100):
+        if C._read()["held"] == {}:
+            break
+        time.sleep(0.05)
+    assert left() == pytest.approx(4 - 0.06) and C._read()["held"] == {}
+
+
 def test_a_restart_counts_what_was_being_made_as_charged(owner, ali, engine):
     credit(owner, 4)
     state = C._read()
@@ -282,6 +330,122 @@ def test_a_restart_counts_what_was_being_made_as_charged(owner, ali, engine):
     C._started.clear()  # the server starts again
     assert ali.get("/api/visualize/mine?engine=openai").status_code == 200
     assert left() == pytest.approx(3.94) and C._read()["held"] == {}
+
+
+# ─── When something can't be written down ────────────────────────────────────
+
+def test_the_picture_isnt_lost_when_the_list_of_pictures_is_open_elsewhere(owner, ali, engine):
+    credit(owner, 4)
+    os.mkdir(os.path.join(A.DATA_DIR, "pictures.jsonl"))  # can't be opened for writing
+    assert ask(ali).status_code == 200
+    assert left() == pytest.approx(4 - 0.0512) and C._read()["held"] == {}
+
+
+def test_a_restart_counts_them_all_even_when_the_list_of_pictures_is_open_elsewhere(owner, ali, engine):
+    credit(owner, 4)
+    state = C._read()
+    state["held"] = {n: {"engine": "openai", "usd": 0.06, "who": f"{n}@alpha.test", "company": "alpha", "quality": "medium", "day": C.today()} for n in ("ali", "siti")}
+    C._save(state)
+    os.mkdir(os.path.join(A.DATA_DIR, "pictures.jsonl"))
+    C._started.clear()  # the server starts again
+    assert ali.get("/api/visualize/mine").status_code == 200
+    assert left() == pytest.approx(3.88) and C._read()["held"] == {}
+
+
+@pytest.mark.parametrize("error", [OSError("disk full"), ValueError("damaged")])
+def test_the_picture_isnt_lost_when_its_cost_cant_be_saved_and_stays_held(owner, ali, engine, monkeypatch, error):
+    credit(owner, 0.35)
+
+    def no(*args):
+        raise error
+    monkeypatch.setattr(V, "settle", no)
+    assert ask(ali).status_code == 200
+    assert left() == 0.35 and len(C._read()["held"]) == 1  # still set aside
+    r = ask(client("siti@alpha.test"))
+    assert r.status_code == 403 and "almost used up" in r.json()["detail"]
+
+
+def test_one_that_failed_gives_back_what_was_held_even_when_the_months_count_cant_be(owner, ali, engine, monkeypatch):
+    credit(owner, 4)
+    engine["fail"] = HTTPException(status_code=502, detail="OpenAI is busy. Try again in a minute.")
+
+    def no(*args):
+        raise OSError("disk full")
+    monkeypatch.setattr(V, "give_back", no)
+    r = ask(ali)
+    assert r.status_code == 502 and "busy" in r.json()["detail"] and C._read()["held"] == {}
+
+
+def test_saving_waits_for_whoever_has_the_file_open(tmp_path, monkeypatch):
+    real, refused = os.replace, []
+
+    def busy(*args):
+        if len(refused) < 3:
+            refused.append(1)
+            raise PermissionError(13, "Access is denied")
+        return real(*args)
+    monkeypatch.setattr(A.os, "replace", busy)
+    A.write_json(str(tmp_path / "x.json"), {"a": 1})
+    assert A.read_json(str(tmp_path / "x.json")) == {"a": 1} and len(refused) == 3
+
+
+def test_saving_gives_up_in_the_end(tmp_path, monkeypatch):
+    monkeypatch.setattr(A.time, "sleep", lambda s: None)
+
+    def never(*args):
+        raise PermissionError(13, "Access is denied")
+    monkeypatch.setattr(A.os, "replace", never)
+    with pytest.raises(PermissionError):
+        A.write_json(str(tmp_path / "x.json"), {"a": 1})
+
+
+@pytest.mark.parametrize("what", ["accounts", "credits", "project"])
+def test_people_reading_while_others_save_never_fail(tmp_path, what):
+    """On Windows a file that is being read can't be replaced, and the other way around."""
+    os.makedirs(os.path.join(P.PROJECTS_DIR, "abcdefghij"))
+    read, write = {"accounts": (A.load, lambda: A.save({"companies": {"x": {"name": "y" * 5000}}, "users": {}})),
+                   "credits": (C._read, lambda: C._save({**C._read(), "engines": {"x" * 5000: {"left": 1}}})),
+                   "project": (lambda: P._read("abcdefghij"), lambda: P._write({"id": "abcdefghij", "notes": "y" * 5000}))}[what]
+    write()
+    errors, stop = [], threading.Event()
+
+    def reading():
+        while not stop.is_set():
+            try:
+                read()
+            except Exception as exc:  # noqa: BLE001
+                errors.append(exc)
+    readers = [threading.Thread(target=reading) for _ in range(4)]
+    for t in readers:
+        t.start()
+    try:
+        for _ in range(60):
+            write()
+            time.sleep(0.002)
+    finally:
+        stop.set()
+        for t in readers:
+            t.join()
+    assert errors == []
+
+
+# ─── Logins off: your own PC ─────────────────────────────────────────────────
+
+def test_the_limits_hold_with_logins_off_too(engine, monkeypatch):
+    monkeypatch.setenv("VIZ_AUTH", "off")
+    app = FastAPI()
+    app.include_router(V.router)
+    c = TestClient(app)
+    r = ask(c)
+    assert r.status_code == 403 and "aren't set up" in r.json()["detail"] and engine["qualities"] == []
+    assert c.get("/api/visualize/auth/me").json() == {"auth": False, "owner": True}
+    credit(c, 0.37)
+    assert c.get("/api/visualize/mine?engine=openai").json()["left_today"] == 5
+    assert ask(c, quality="high").status_code == 200 and engine["qualities"] == ["medium"]
+    assert left() == pytest.approx(0.37 - 0.0512)
+    assert ask(c).status_code == 200
+    r = ask(c)
+    assert r.status_code == 403 and "almost used up" in r.json()["detail"]
 
 
 # ─── The stop switch and quality ─────────────────────────────────────────────

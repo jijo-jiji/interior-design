@@ -239,12 +239,30 @@ def test_painting_works_on_a_photo_held_upright(openai):
     assert all(abs(a - b) < 12 for a, b in zip(im.getpixel((600, 900)), NEW))
 
 
+@paste_back
 def test_an_empty_mask_is_refused_before_anything_is_sent(openai):
     buf = io.BytesIO()
     Image.new("RGBA", (800, 600), (0, 0, 0, 0)).save(buf, "PNG")
     with pytest.raises(HTTPException) as e:
         run_openai(mask=buf.getvalue())
     assert e.value.status_code == 400 and openai.calls == []
+
+
+@pytest.mark.parametrize("engine", ["openai", "gemini"])
+@pytest.mark.parametrize("missing", ["scipy", "numpy"])
+def test_painting_is_refused_before_paying_when_it_could_not_be_pasted_back(openai, gemini, monkeypatch, engine, missing):
+    monkeypatch.setitem(sys.modules, missing, None)  # as if it weren't installed
+    paid = []
+    with pytest.raises(HTTPException) as e:
+        run_openai(mask=painted(), charged=paid.append) if engine == "openai" else \
+            asyncio.run(V._gemini_edit(photo(), "x", "low", painted(), paid.append))
+    assert "Painting doesn't work on this server yet" in e.value.detail and openai.calls == [] and paid == []
+
+
+def test_without_painting_it_needs_neither(openai, monkeypatch):
+    for missing in ("scipy", "numpy"):
+        monkeypatch.setitem(sys.modules, missing, None)
+    assert run_openai()["mode"] == "live"
 
 
 @pytest.mark.parametrize("bad", [b"not a picture", b"", photo()[:400]], ids=["text", "empty", "cut off"])
@@ -289,15 +307,28 @@ def refuse(status, code=None, message="", raw=None):
     (refuse(500, raw=b"<html>oops</html>"), "OpenAI error: status 500"),
     (refuse(503, raw=b"[]"), "OpenAI error: status 503"),
     (refuse(500, raw=b'{"error": "text"}'), "OpenAI error: status 500"),
+    (refuse(504, raw=b"<html>Gateway timeout</html>"), "OpenAI error: status 504"),
 ])
 def test_refusals_are_plain_and_never_show_the_key(openai, answer, says):
     openai.answer = answer
     paid = []
     with pytest.raises(HTTPException) as e:
-        run_openai(charged=lambda usd: paid.append(1))
+        run_openai(charged=paid.append)
     assert e.value.status_code == 502 and says in e.value.detail, e.value.detail
     assert "sk-" not in e.value.detail and len(e.value.detail) < 330
-    assert paid == []  # refused: not charged
+    # Not charged, but for a photo it looked at and a gateway that stopped waiting for it.
+    assert paid == ([None] if "refused this photo" in says or "504" in says else [])
+
+
+@pytest.mark.parametrize("status,counts", [(400, 0), (404, 0), (429, 0), (500, 0), (502, 1), (503, 0), (504, 1), (520, 1), (524, 1), (527, 1), (528, 0)])
+def test_a_gateway_that_stops_waiting_may_hide_a_picture_that_was_made(openai, gemini, status, counts):
+    openai.answer = refuse(status, raw=b"<html>x</html>")
+    for send in (lambda paid: run_openai(charged=paid.append),
+                 lambda paid: asyncio.run(V._gemini_edit(photo(), "x", "low", None, paid.append))):
+        paid = []
+        with pytest.raises(HTTPException):
+            send(paid)
+        assert paid == [None] * counts
 
 
 @pytest.mark.parametrize("body", [b"{}", b'{"data": []}', b'{"data": [{"url": "x"}]}', b'{"data": null}', b"not json", b'{"data": [{"b64_json": null}]}'])
@@ -316,15 +347,43 @@ def test_charged_once_for_a_picture(openai):
     assert paid == [1]
 
 
-@pytest.mark.parametrize("error,counts", [(httpx.ReadTimeout, True), (httpx.ConnectError, False), (httpx.ConnectTimeout, False)])
-def test_a_timeout_may_have_been_charged_and_no_connection_was_not(openai, error, counts):
+@pytest.mark.parametrize("error,counts", [
+    (httpx.ReadTimeout, True), (httpx.ReadError, True), (httpx.RemoteProtocolError, True), (httpx.DecodingError, True),
+    (httpx.ConnectError, False), (httpx.ConnectTimeout, False), (httpx.PoolTimeout, False), (httpx.WriteError, False),
+    (httpx.WriteTimeout, False), (httpx.ProxyError, False), (httpx.UnsupportedProtocol, False), (httpx.LocalProtocolError, False)])
+def test_one_that_was_sent_may_have_been_charged_and_one_that_never_arrived_was_not(openai, gemini, error, counts):
     def answer(request):
         raise error("x", request=request)
     openai.answer = answer
-    paid = []
-    with pytest.raises(HTTPException) as e:
-        run_openai(charged=lambda usd: paid.append(1))
-    assert e.value.detail == "OpenAI can't be reached. Try again." and bool(paid) is counts
+    for says, send in (("OpenAI can't be reached. Try again.", lambda paid: run_openai(charged=paid.append)),
+                       ("Gemini unreachable: x", lambda paid: asyncio.run(V._gemini_edit(photo(), "x", "low", None, paid.append)))):
+        paid = []
+        with pytest.raises(HTTPException) as e:
+            send(paid)
+        assert e.value.detail == says and paid == ([None] if counts else [])
+
+
+@pytest.mark.parametrize("engine", ["openai", "gemini"])
+def test_one_being_made_when_the_server_stops_may_have_been_charged(monkeypatch, engine):
+    monkeypatch.setenv("OPENAI_API_KEY", KEY)
+    monkeypatch.setenv("GEMINI_API_KEY", "gm-test")
+
+    async def stopped():
+        sent = asyncio.Event()
+
+        async def never_answers(request):
+            sent.set()
+            await asyncio.sleep(60)
+        monkeypatch.setattr(V.httpx, "AsyncClient", lambda **kw: REAL_CLIENT(transport=httpx.MockTransport(never_answers), **kw))
+        paid = []
+        work = asyncio.create_task(V._openai_edit(photo(), "image/jpeg", "x", "low", None, paid.append) if engine == "openai"
+                                   else V._gemini_edit(photo(), "x", "low", None, paid.append))
+        await asyncio.wait_for(sent.wait(), 20)
+        work.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await work
+        return paid
+    assert asyncio.run(stopped()) == [None]
 
 
 def test_openais_real_cost_is_passed_on(openai):
@@ -366,16 +425,22 @@ def test_gemini_holds_to_the_painted_part(gemini):
     assert im.getpixel((30, 30)) == original.getpixel((30, 30))
 
 
-def test_gemini_is_charged_for_a_picture_only(gemini):
+def test_gemini_without_credit_costs_nothing(gemini):
+    gemini.answer = lambda r: httpx.Response(429, json={"error": {"message": "Your prepayment credits are depleted."}})
     paid = []
-    asyncio.run(V._gemini_edit(photo(), "x", "low", None, lambda usd: paid.append(1)))
-    assert paid == [1]
-    for answer in (lambda r: httpx.Response(429, json={"error": {"message": "Your prepayment credits are depleted."}}),
-                   lambda r: httpx.Response(200, json={"steps": [{"type": "model_output", "content": [{"type": "text", "text": "no"}]}]})):
-        gemini.answer = answer
-        with pytest.raises(HTTPException):
-            asyncio.run(V._gemini_edit(photo(), "x", "low", None, lambda usd: paid.append(1)))
-    assert paid == [1]
+    with pytest.raises(HTTPException):
+        asyncio.run(V._gemini_edit(photo(), "x", "low", None, paid.append))
+    assert paid == []
+
+
+@pytest.mark.parametrize("answer", [b'{"steps": [{"type": "model_output", "content": [{"type": "text", "text": "no"}]}]}', b"{}", b"[]", b"not json",
+                                    b'{"steps": 5}', b'{"steps": ["x"]}'])
+def test_gemini_answering_without_a_picture_may_have_charged_for_reading_it(gemini, answer):
+    gemini.answer = lambda r: httpx.Response(200, content=answer)
+    paid = []
+    with pytest.raises(HTTPException) as e:
+        asyncio.run(V._gemini_edit(photo(), "x", "low", None, paid.append))
+    assert "without a picture" in e.value.detail and paid == [None]
 
 
 @pytest.mark.parametrize("quality,usd", [("low", 0.0346), ("medium", 0.0346), ("high", 0.0514)])
