@@ -117,7 +117,8 @@ def main() -> None:
         for seed in args.seeds:
             target = out / f"{stem}_seed{seed}.png"
             fields = {**opts, "notes": "", "quality": args.quality, "provider": args.provider, "mode": mode,
-                      "local_model": "qwen_edit", "recipe": args.recipe, "seed": seed}
+                      "local_model": "qwen_edit", "recipe": args.recipe, "seed": seed,
+                      "consent_cloud": "true"}  # our own test photos: no client's photo goes out
             t = time.monotonic()
             try:
                 res = json.loads(post(args.url, fields, files))

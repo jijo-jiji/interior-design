@@ -8,4 +8,6 @@ New-Item -ItemType Directory -Force (Join-Path $Data 'visualizer') | Out-Null
 $env:VISUALIZE_DATA_DIR = $Data
 $env:VISUALIZE_PROJECTS_DIR = Join-Path $Data 'visualizer'
 $repo = Split-Path -Parent $PSScriptRoot
-python (Join-Path $repo 'backend\visualize_admin.py') @args
+$own = Join-Path $repo 'backend\.venv\Scripts\python.exe'
+$python = if (Test-Path $own) { $own } else { 'python' }
+& $python (Join-Path $repo 'backend\visualize_admin.py') @args

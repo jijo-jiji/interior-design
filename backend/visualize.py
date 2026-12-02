@@ -1,18 +1,24 @@
 """AI room visualizer: put proposed cabinets into a client's room photo.
 
 The client's photo goes to an image-edit model with a prompt built from the
-chosen cabinet options. Two providers:
+chosen cabinet options. Three engines:
 
-* ``openai``  - OpenAI Images "edits" endpoint (paid per image).
+* ``openai``  - OpenAI's image models (paid per image), Images "edits" endpoint.
 * ``comfyui`` - a ComfyUI server on this machine (free, uses your GPU).
 * ``gemini``  - Google's Gemini image models (paid per image), Interactions API.
+
+The two cloud engines get the photo as a fresh JPEG, without what the phone wrote
+in the file (place, device), and a painted mask is held to by pasting only the
+painted part of their picture into the photo.
 
 Without an OpenAI key the ``openai`` provider runs in demo mode and returns the
 uploaded photo, so the page can be tested end to end for free.
 
 Environment:
     OPENAI_API_KEY        enables real OpenAI generation
-    OPENAI_IMAGE_MODEL    defaults to "gpt-image-1"
+    OPENAI_IMAGE_MODEL    defaults to "gpt-image-2.6-sunburst"
+    OPENAI_IMAGE_COMPLEXITY  low, medium or high, for the 2.6 models; defaults to
+                          "low": OpenAI says higher "can introduce unwanted changes"
     GEMINI_API_KEY        enables the gemini provider (Google AI Studio key)
     GEMINI_IMAGE_MODEL    defaults to "gemini-nano-banana-2.1"
     COMFYUI_URL           defaults to "http://127.0.0.1:8188"
@@ -29,27 +35,38 @@ import io
 import json
 import os
 import random
+import re
 import time
 import uuid
-from typing import Any
+from typing import Any, Callable
 
 import httpx
-from fastapi import APIRouter, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from PIL import Image, ImageFilter, ImageOps, UnidentifiedImageError
 
 try:
-    from backend.visualize_auth import check_quota, count_picture, current_user, engine_for, router as auth_router
-    from backend.visualize_projects import own_project, router as projects_router, save_version, share_router
+    from backend.visualize_auth import (ENGINES, costs_money, current_user, engine_for, give_back, pictures_this_month, reserve_picture,
+                                        sales_engine, router as auth_router)
+    from backend.visualize_credits import (NoCredit, allowed_quality, for_user, gemini_cost, hold, openai_cost, out_of_credit,
+                                           release, settle, add_feedback, pages as owner_pages, router as credits_router)
+    from backend.visualize_projects import own_project, record_consent, router as projects_router, save_version, share_router
 except ImportError:  # run from inside backend/
-    from visualize_auth import check_quota, count_picture, current_user, engine_for, router as auth_router
-    from visualize_projects import own_project, router as projects_router, save_version, share_router
+    from visualize_auth import (ENGINES, costs_money, current_user, engine_for, give_back, pictures_this_month, reserve_picture,
+                                sales_engine, router as auth_router)
+    from visualize_credits import (NoCredit, allowed_quality, for_user, gemini_cost, hold, openai_cost, out_of_credit,
+                                   release, settle, add_feedback, pages as owner_pages, router as credits_router)
+    from visualize_projects import own_project, record_consent, router as projects_router, save_version, share_router
 
 router = APIRouter(prefix="/api/visualize", tags=["visualize"])
 
 OPENAI_EDITS_URL = "https://api.openai.com/v1/images/edits"
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
+OPENAI_IMAGE_MODEL = "gpt-image-2.6-sunburst"  # their detailed-editing model
+OPENAI_PIXELS = 1536 * 1024  # about this many in the picture, whatever its shape
 # Output sizes Gemini offers; the photo's shape is matched to the nearest one.
 GEMINI_RATIOS = ["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"]
+# Called by an engine once it has charged, or may have: with the cost in US$ when known.
+Charged = Callable[[float | None], None]
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 ALLOWED_TYPES = {"image/jpeg", "image/png", "image/webp"}
 
@@ -169,9 +186,104 @@ def build_prompt(style: str, finish: str, countertop: str, hardware: str, notes:
     return prompt
 
 
+# ─── What the cloud engines share ────────────────────────────────────────────
+
+def _photo_to_send(data: bytes) -> tuple[Image.Image, bytes]:
+    """The photo upright, and a fresh JPEG of it to send: at most 2048 px, and
+    without what the phone wrote in the file (place, device)."""
+    img = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
+    send = img.copy()
+    send.thumbnail((2048, 2048))
+    buf = io.BytesIO()
+    send.save(buf, format="JPEG", quality=92)
+    return img, buf.getvalue()
+
+
+async def _cloud_photo(data: bytes, mask: bytes | None) -> tuple[Image.Image, bytes, tuple[Image.Image, Image.Image] | None]:
+    """The upright photo, the JPEG to send, and with a painted mask what pasting
+    back needs. In a thread: a big photo takes seconds, and the server goes on."""
+    if mask:
+        try:
+            await asyncio.to_thread(_load_paste_tools)
+        except ImportError as exc:  # found out now, not after the picture is paid for
+            raise HTTPException(status_code=500, detail="Painting doesn't work on this server yet (numpy and scipy aren't "
+                                                        "installed). Clear the painting, or ask the owner of this server.") from exc
+    try:
+        img, jpeg = await asyncio.to_thread(_photo_to_send, data)
+        masked = (await asyncio.to_thread(_prep_mask, data, mask, "blur"))[1:] if mask else None
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
+        raise HTTPException(status_code=400, detail="Could not read the photo.") from exc
+    return img, jpeg, masked
+
+
+async def _cloud_result(result: bytes, mime: str, masked: tuple[Image.Image, Image.Image] | None) -> tuple[bytes, str]:
+    """The engine's picture. With a painted mask only its painted part, pasted into
+    the photo the same way as the local engine's."""
+    if masked is None:
+        return result, mime
+    return await asyncio.to_thread(_finish_masked, result, *masked, RECIPES[DEFAULT_RECIPE]["paste"]), "image/png"
+
+
+# Nothing was charged when a request never arrived whole. Any other way it ends
+# without an answer may be after the engine made the picture, so it counts.
+NEVER_ARRIVED = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout, httpx.WriteError, httpx.WriteTimeout,
+                 httpx.ProxyError, httpx.UnsupportedProtocol, httpx.LocalProtocolError)
+
+
+async def _send_paid(url: str, charged: Charged, timeout: httpx.Timeout, **request: Any) -> httpx.Response:
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            resp = await client.post(url, **request)
+    except (httpx.HTTPError, asyncio.CancelledError) as exc:  # cancelled: this server is being stopped
+        if not isinstance(exc, NEVER_ARRIVED):
+            charged(None)
+        raise
+    if resp.status_code in (502, 504) or 520 <= resp.status_code <= 527:  # a gateway stopped waiting for the engine
+        charged(None)
+    return resp
+
+
 # ─── OpenAI ──────────────────────────────────────────────────────────────────
 
-async def _openai_edit(data: bytes, filename: str, content_type: str, prompt: str, quality: str) -> dict:
+def _openai_size(w: int, h: int) -> tuple[int, int]:
+    """The picture size to ask for: the photo's own shape, about OPENAI_PIXELS.
+    OpenAI takes sides in multiples of 16, up to 3:1 (checked by the caller)."""
+    sizes = [(a, max(16, round(a * h / w / 16) * 16)) for a in range(16 * 30, 16 * 150, 16)]
+    near = [(a, b) for a, b in sizes if 0.75 < a * b / OPENAI_PIXELS < 1.35]
+    return min(near, key=lambda s: (round(abs(s[0] * h / (s[1] * w) - 1), 3), abs(s[0] * s[1] - OPENAI_PIXELS)))
+
+
+OPENAI_NO_CREDIT = "The OpenAI account has no credit left. Ask the owner of this server."
+# The engines that get the client's photo, and the tick the salesperson gives first.
+CLOUD = {"openai": "OpenAI", "gemini": "Google"}
+NEEDS_CONSENT = "First tick that the client agreed to their photo being sent to {0}."
+OPENAI_REFUSED = "OpenAI refused this photo or note. Try another photo or other words."
+
+
+def _openai_error(resp: httpx.Response, model: str) -> str:
+    """OpenAI's refusal in plain words. Its own text about a wrong key holds part of
+    the key, so that text is never passed on."""
+    try:
+        err = resp.json().get("error")
+    except (ValueError, AttributeError):
+        err = None
+    err = err if isinstance(err, dict) else {}
+    code, text = str(err.get("code") or ""), str(err.get("message") or "")
+    if resp.status_code == 401:
+        return "OpenAI didn't accept the key on the server. Ask the owner of this server."
+    if code in ("insufficient_quota", "billing_hard_limit_reached", "credit_balance_exhausted"):
+        return OPENAI_NO_CREDIT
+    if resp.status_code == 429:
+        return "OpenAI is busy. Try again in a minute."
+    if code == "moderation_blocked":
+        return OPENAI_REFUSED
+    if code == "model_not_found" or resp.status_code == 404:
+        return f"OpenAI doesn't have the model {model}. Ask the owner of this server."
+    return "OpenAI error: " + re.sub(r"\bsk-[\w*-]+", "(key)", text or f"status {resp.status_code}")[:300]
+
+
+async def _openai_edit(data: bytes, content_type: str, prompt: str, quality: str, mask: bytes | None,
+                       charged: Charged = lambda usd: None) -> dict:
     api_key = os.environ.get("OPENAI_API_KEY")
     if not api_key:
         return {
@@ -180,27 +292,39 @@ async def _openai_edit(data: bytes, filename: str, content_type: str, prompt: st
             "message": "Demo mode: set OPENAI_API_KEY on the server to generate real images.",
         }
 
-    model = os.environ.get("OPENAI_IMAGE_MODEL", "gpt-image-1")
+    model = os.environ.get("OPENAI_IMAGE_MODEL") or OPENAI_IMAGE_MODEL
+    started = time.monotonic()
+    img, jpeg, masked = await _cloud_photo(data, mask)
+    if max(img.size) > 3 * min(img.size):
+        raise HTTPException(status_code=400, detail="This photo is too long and narrow for OpenAI. Crop it first.")
+    size = "{}x{}".format(*_openai_size(*img.size))
+    fields = {"model": model, "prompt": prompt, "quality": quality, "size": size, "n": "1", "output_format": "jpeg"}
+    if model.startswith("gpt-image-2.6"):  # the only ones that have it
+        fields["complexity"] = os.environ.get("OPENAI_IMAGE_COMPLEXITY") or "low"
     try:
-        async with httpx.AsyncClient(timeout=180) as client:
-            resp = await client.post(
-                OPENAI_EDITS_URL,
-                headers={"Authorization": f"Bearer {api_key}"},
-                data={"model": model, "prompt": prompt, "quality": quality, "size": "auto", "n": "1"},
-                files={"image": (filename, data, content_type)},
-            )
+        # OpenAI: "complex prompts may take up to 2 minutes".
+        resp = await _send_paid(OPENAI_EDITS_URL, charged, httpx.Timeout(300, connect=30), data=fields,
+                                headers={"Authorization": f"Bearer {api_key}"}, files={"image": ("photo.jpg", jpeg, "image/jpeg")})
     except httpx.HTTPError as exc:
-        raise HTTPException(status_code=502, detail=f"Image service unreachable: {exc}") from exc
-
+        raise HTTPException(status_code=502, detail="OpenAI can't be reached. Try again.") from exc
     if resp.status_code != 200:
-        try:
-            detail = resp.json().get("error", {}).get("message", resp.text)
-        except ValueError:
-            detail = resp.text
-        raise HTTPException(status_code=502, detail=f"Image service error: {detail}")
-
-    b64 = resp.json()["data"][0]["b64_json"]
-    return {"mode": "live", "model": model, "image": f"data:image/png;base64,{b64}"}
+        why = _openai_error(resp, model)
+        if why == OPENAI_REFUSED:  # it looked at the photo, or even made the picture: that may be charged
+            charged(None)
+        raise (NoCredit if why == OPENAI_NO_CREDIT else HTTPException)(status_code=502, detail=why)
+    try:
+        body = resp.json()
+    except ValueError:
+        body = None
+    charged(openai_cost(body.get("usage")) if isinstance(body, dict) else None)
+    try:
+        result = base64.b64decode(body["data"][0]["b64_json"])
+    except (ValueError, KeyError, IndexError, TypeError) as exc:
+        raise HTTPException(status_code=502, detail="OpenAI answered without a picture.") from exc
+    result, mime = await _cloud_result(result, "image/jpeg", masked)
+    return {"mode": "live", "model": f"OpenAI · {model} · {size} {quality}" + (" · cabinet mask" if masked is not None else ""),
+            "seconds": round(time.monotonic() - started),
+            "image": f"data:{mime};base64,{base64.b64encode(result).decode()}"}
 
 
 # ─── Google Gemini ───────────────────────────────────────────────────────────
@@ -223,32 +347,24 @@ def _gemini_image(body: dict) -> str | None:
     return None
 
 
-async def _gemini_edit(data: bytes, prompt: str, quality: str, mask: bytes | None) -> dict:
+async def _gemini_edit(data: bytes, prompt: str, quality: str, mask: bytes | None,
+                       charged: Charged = lambda usd: None) -> dict:
     api_key = os.environ.get("GEMINI_API_KEY")
     if not api_key:
         raise HTTPException(status_code=400, detail="Gemini needs GEMINI_API_KEY set on the server.")
     model = os.environ.get("GEMINI_IMAGE_MODEL", "gemini-nano-banana-2.1")
     started = time.monotonic()
-    try:
-        img = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
-        masked = _prep_mask(data, mask, "blur")[1:] if mask else None
-    except (UnidentifiedImageError, OSError) as exc:
-        raise HTTPException(status_code=400, detail="Could not read the photo.") from exc
-    send = img.copy()
-    send.thumbnail((2048, 2048))
-    buf = io.BytesIO()
-    send.save(buf, format="JPEG", quality=92)
+    img, jpeg, masked = await _cloud_photo(data, mask)
     ratio = min(GEMINI_RATIOS, key=lambda r: abs(img.width / img.height - int(r.split(":")[0]) / int(r.split(":")[1])))
     body = {
         "model": model,
         "input": [{"type": "text", "text": prompt},
-                  {"type": "image", "mime_type": "image/jpeg", "data": base64.b64encode(buf.getvalue()).decode()}],
+                  {"type": "image", "mime_type": "image/jpeg", "data": base64.b64encode(jpeg).decode()}],
         "response_format": {"type": "image", "mime_type": "image/jpeg", "aspect_ratio": ratio,
                             "image_size": "2K" if quality == "high" else "1K"},
     }
     try:
-        async with httpx.AsyncClient(timeout=180) as client:
-            resp = await client.post(GEMINI_URL, headers={"x-goog-api-key": api_key}, json=body)
+        resp = await _send_paid(GEMINI_URL, charged, httpx.Timeout(180), headers={"x-goog-api-key": api_key}, json=body)
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=502, detail=f"Gemini unreachable: {exc}") from exc
     if resp.status_code != 200:
@@ -256,14 +372,17 @@ async def _gemini_edit(data: bytes, prompt: str, quality: str, mask: bytes | Non
             detail = resp.json().get("error", {}).get("message", resp.text)
         except ValueError:
             detail = resp.text
-        raise HTTPException(status_code=502, detail=f"Gemini error: {detail[:500]}")
-    b64 = _gemini_image(resp.json())
+        if resp.status_code == 402 or "prepayment credits" in str(detail).lower():
+            raise NoCredit(status_code=502, detail="The Google account has no credit left. Ask the owner of this server.")
+        raise HTTPException(status_code=502, detail=f"Gemini error: {str(detail)[:500]}")
+    try:
+        b64 = _gemini_image(resp.json())
+    except (ValueError, AttributeError, TypeError):
+        b64 = None
+    charged(gemini_cost(model, quality) if b64 else None)  # without a picture, what it read may be charged
     if not b64:
         raise HTTPException(status_code=502, detail="Gemini answered without a picture (it may have refused the photo).")
-    result = base64.b64decode(b64)
-    mime = "image/jpeg"  # the only output type Gemini offers
-    if masked is not None:  # the same paste-back as the local engine
-        result, mime = _finish_masked(result, *masked, RECIPES[DEFAULT_RECIPE]["paste"]), "image/png"
+    result, mime = await _cloud_result(base64.b64decode(b64), "image/jpeg", masked)  # JPEG is what Gemini gives
     return {"mode": "live", "model": f"Gemini · {model} · {body['response_format']['image_size']} {ratio}"
                                      + (" · cabinet mask" if masked is not None else ""),
             "seconds": round(time.monotonic() - started),
@@ -348,6 +467,12 @@ def _prep_mask(data: bytes, mask_bytes: bytes, hide: str = "blur") -> tuple[byte
     out = io.BytesIO()
     prepped.save(out, format="PNG")
     return out.getvalue(), img, mask.filter(ImageFilter.GaussianBlur(grow / 2))
+
+
+def _load_paste_tools() -> None:
+    """What _stretch_mask needs."""
+    import numpy  # noqa: F401
+    from scipy import ndimage  # noqa: F401
 
 
 def _stretch_mask(new: Image.Image, original: Image.Image, soft_mask: Image.Image) -> Image.Image:
@@ -687,7 +812,9 @@ def auto_cabinet_mask(data: bytes) -> bytes | None:
 
 # ─── Routes ──────────────────────────────────────────────────────────────────
 
-@router.get("/options")
+# The gate asks for a login before any route. These two need nothing from the
+# login itself, so they ask for it here as well as relying on the gate.
+@router.get("/options", dependencies=[Depends(current_user)])
 async def options():
     """Option lists for the page's pickers, plus which providers are ready."""
     return {
@@ -708,6 +835,20 @@ async def options():
 router.include_router(projects_router)
 router.include_router(share_router)
 router.include_router(auth_router)
+router.include_router(credits_router)
+
+
+@router.get("/mine")
+def mine(request: Request, engine: str = "comfyui"):
+    """What the person may still make, for the page. Salespeople: with their
+    company's engine, whatever is asked."""
+    user = current_user(request)
+    if engine not in ENGINES:
+        raise HTTPException(status_code=400, detail=f"Engine must be one of {', '.join(ENGINES)}.")
+    if user["role"] != "admin":
+        engine = sales_engine(user["company"])
+    used, quota = pictures_this_month(user["company"])
+    return {"engine": engine, "used": used, "quota": quota, **for_user(user, engine)}
 
 
 @router.post("")
@@ -728,6 +869,8 @@ async def visualize(
     seed: int | None = Form(None),
     project_id: str = Form(""),
     background: bool = Form(False),
+    consent_cloud: bool = Form(False),
+    consent_training: bool = Form(False),
 ):
     if local_model not in COMFYUI_WORKFLOWS:
         raise HTTPException(status_code=400, detail="local_model must be flux_kontext or qwen_edit.")
@@ -750,33 +893,76 @@ async def visualize(
     if project_id:
         own_project(project_id, request)  # 404 now, not after a 3-minute render
     provider = engine_for(request, provider)  # salespeople get the engine their owner picked
-    company = current_user(request)["company"]
-    check_quota(company)
+    cloud = provider in CLOUD and costs_money(provider)  # the photo leaves this server
+    if cloud and not consent_cloud:
+        raise HTTPException(status_code=400, detail=NEEDS_CONSENT.format(CLOUD[provider]))
+    user = current_user(request)
+    company, owner = user["company"], bool(user.get("owner"))  # the owner of the server has no limits
     prompt = build_prompt(style, finish, countertop, hardware, notes, mode, RECIPES[recipe]["wording"])
     filename = os.path.basename(photo.filename or "room.png")
     content_type = photo.content_type
+    quality = allowed_quality(provider, quality, owner)
+    if project_id:  # what the client agreed to, with who asked them and when
+        record_consent(project_id, request, CLOUD[provider] if cloud else None, consent_training)
+    # Last: anything refused above isn't counted.
+    counted_in = reserve_picture(company, provider, owner)
+    try:
+        held = hold(provider, quality, user["email"], company, owner)
+    except Exception:  # a limit, or the credits can't be read or saved: nothing is sent
+        give_back(company, counted_in)
+        raise
 
     async def render() -> dict[str, Any]:
-        if provider == "comfyui":
-            result = await _comfyui_edit(data, filename, content_type, prompt, quality, local_model,
-                                         mask_bytes or None, recipe, seed)
-        elif provider == "gemini":
-            result = await _gemini_edit(data, prompt, quality, mask_bytes or None)
-        else:
-            result = await _openai_edit(data, filename, content_type, prompt, quality)
-        out = {"prompt": prompt, "provider": provider, "recipe": recipe, "seed": seed, **result}
-        if project_id and result.get("mode") != "demo":
-            meta = {"style": style, "finish": finish, "countertop": countertop, "hardware": hardware, "notes": notes,
-                    "mode": mode, "quality": quality, "provider": provider, "local_model": local_model,
-                    "recipe": recipe, "seed": seed, "prompt": prompt}
-            out["version"] = save_version(project_id, result, meta, mask_bytes or None)
-        if result.get("mode") != "demo":
-            count_picture(company)
-        return out
+        made = False  # made or charged: it counts, even if something fails after that
+        usd: float | None = None
+
+        def charged(cost: float | None) -> None:
+            nonlocal made, usd
+            made, usd = True, cost
+
+        result: dict[str, Any] = {}
+        try:
+            if provider == "comfyui":
+                result = await _comfyui_edit(data, filename, content_type, prompt, quality, local_model,
+                                             mask_bytes or None, recipe, seed)
+            elif provider == "gemini":
+                result = await _gemini_edit(data, prompt, quality, mask_bytes or None, charged)
+            else:
+                result = await _openai_edit(data, content_type, prompt, quality, mask_bytes or None, charged)
+            made = result.get("mode") != "demo"
+            out = {"prompt": prompt, "provider": provider, "recipe": recipe, "seed": seed, **result}
+            if project_id and made:
+                meta = {"style": style, "finish": finish, "countertop": countertop, "hardware": hardware, "notes": notes,
+                        "mode": mode, "quality": quality, "provider": provider, "local_model": local_model,
+                        "recipe": recipe, "seed": seed, "prompt": prompt}
+                out["version"] = save_version(project_id, result, meta, mask_bytes or None)
+            return out
+        except NoCredit:
+            out_of_credit(provider)
+            raise
+        finally:
+            try:
+                if made:
+                    settle(held, usd, str(result.get("model") or ""))
+                else:
+                    release(held)
+                    give_back(company, counted_in)
+            except (OSError, ValueError) as exc:  # the disk is full, say: still show the picture; its cost stays held
+                print(f"[visualize] the picture's cost could not be written down: {exc!r}")
 
     if background:
         return {"job": _start_job(render(), company)}
     return await render()
+
+
+@router.post("/feedback")
+def feedback(request: Request, body: dict[str, Any] = Body(...)):
+    """What people think: the owner of the server reads it on the Credits page."""
+    text = str(body.get("text") or "").strip()[:2000]
+    if not text:
+        raise HTTPException(status_code=400, detail="Write something first.")
+    add_feedback(current_user(request), text)
+    return {"ok": True}
 
 
 # ─── Background pictures ─────────────────────────────────────────────────────
@@ -821,7 +1007,7 @@ def job_status(jid: str, request: Request):
     return {"status": "done", "result": job["result"]}
 
 
-@router.post("/auto-mask")
+@router.post("/auto-mask", dependencies=[Depends(current_user)])
 async def auto_mask(photo: UploadFile = File(...)):
     """Find the cabinets in a photo, as a starting mask the user can touch up."""
     if photo.content_type not in ALLOWED_TYPES:

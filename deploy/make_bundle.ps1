@@ -17,7 +17,8 @@ try {
     if (Test-Path "$models\$m") { Copy-Item -Recurse -Force "$models\$m" "$stage\backend\models\" }
     else { Write-Warning "Missing backend\models\$m - the automatic cabinet outline will be off on the server." }
   }
-  Remove-Item -Recurse -Force "$stage\backend\data" -ErrorAction SilentlyContinue
+  # The online server is the visualizer only: no client data, and none of the office's quotes.
+  Remove-Item -Recurse -Force "$stage\backend\data", "$stage\backend\projects_db.json" -ErrorAction SilentlyContinue
   & $tar -czf visualizer-bundle.tgz -C $stage backend deploy
   $mb = [math]::Round((Get-Item visualizer-bundle.tgz).Length / 1MB)
   Write-Host "Made visualizer-bundle.tgz ($mb MB)"

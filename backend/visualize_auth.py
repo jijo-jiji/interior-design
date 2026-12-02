@@ -6,8 +6,15 @@ logs in with an email and password. Accounts live in
 are managed with ``python backend/visualize_admin.py``.
 
 Login is ON unless the server is started with ``VIZ_AUTH=off`` (only for
-running on your own PC). When it is on, every page and API except the login
-page, the client view links (/share) and /health needs a logged-in session.
+running on your own PC). What it covers depends on which server runs:
+
+* ``main.py``, the office server, has the tablets' quotes, the Studio and the
+  clients' quote pages beside the visualizer. There the login covers the
+  visualizer's pages and API, and the rest works as it does without it.
+* ``visualize_app.py``, the one to put online, has the visualizer only. There
+  every page needs a login.
+
+Either way the login page, the client view links (/share) and /health are open.
 
     VIZ_AUTH=off            no login (local use only; never put this online)
     VIZ_SECURE_COOKIE=1     send the session cookie over HTTPS only (set this online)
@@ -24,8 +31,8 @@ import re
 import secrets
 import threading
 import time
-from datetime import datetime, timezone
-from typing import Any
+from datetime import datetime, timedelta, timezone
+from typing import Any, Callable
 
 from fastapi import APIRouter, Body, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -38,9 +45,9 @@ SESSION_DAYS = 30
 LOCAL_COMPANY = "local"  # owner of projects made with login off
 _lock = threading.Lock()
 
-# Paths anyone may open. Everything else needs a session when login is on.
-_OPEN = re.compile(r"^/(health|visualize/login\.html|visualize/view\.html|api/visualize/auth/(login|logout|me)"
-                   r"|api/visualize/share/.*)$")
+# Paths anyone may open. Everything else that the login covers needs a session.
+_OPEN = re.compile(r"/(health|visualize/login\.html|visualize/view\.html|visualize/join\.html|visualize/i18n\.js"
+                   r"|api/visualize/auth/(login|logout|me|invite|join)|api/visualize/share/.*)")
 
 router = APIRouter(prefix="/auth")
 
@@ -53,22 +60,54 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+# ─── The small JSON files ────────────────────────────────────────────────────
+# Windows won't replace a file while something has it open, nor open one that is
+# being replaced: with people's requests reading, one save in twenty failed. So here
+# they take turns, and another program (a virus scanner, visualize_admin.py) is
+# waited for.
+_file = threading.Lock()
+
+
+def patient(do: Callable[[], Any]) -> Any:
+    for wait in (0.01, 0.02, 0.05, 0.1, 0.2, 0.4):
+        try:
+            return do()
+        except PermissionError:
+            time.sleep(wait)
+    return do()
+
+
+def read_json(path: str) -> Any:
+    def read() -> Any:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    with _file:
+        return patient(read)
+
+
+def write_json(path: str, data: Any) -> None:
+    def write() -> None:
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())  # or a power cut can leave an empty file
+        os.replace(path + ".tmp", path)
+    with _file:
+        patient(write)
+
+
 # ─── Accounts file ───────────────────────────────────────────────────────────
 
 def load() -> dict[str, Any]:
     try:
-        with open(ACCOUNTS, encoding="utf-8") as f:
-            return json.load(f)
+        return read_json(ACCOUNTS)
     except FileNotFoundError:
         return {"companies": {}, "users": {}}
 
 
 def save(data: dict[str, Any]) -> None:
     os.makedirs(DATA_DIR, exist_ok=True)
-    tmp = ACCOUNTS + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2)
-    os.replace(tmp, ACCOUNTS)
+    write_json(ACCOUNTS, data)
 
 
 def hash_password(password: str) -> str:
@@ -92,46 +131,133 @@ def month() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m")
 
 
-def check_quota(company: str) -> None:
-    """Stop a render before it starts when the company used its monthly pictures."""
+# ─── Trials: a company trying it out for a while ─────────────────────────────
+# "trial": {"days": 14, "pictures": 20, "ends": "YYYY-MM-DD"} on the company. The
+# days start when its first person joins; after the last day its logins stop and
+# no picture is made. Its pictures are counted over the whole trial, not by month.
+MALAYSIA = timezone(timedelta(hours=8))
+
+
+def today() -> str:
+    return datetime.now(MALAYSIA).strftime("%Y-%m-%d")
+
+
+def day_after(date: str, days: int) -> str:
+    return (datetime.strptime(date, "%Y-%m-%d") + timedelta(days=days)).strftime("%Y-%m-%d")
+
+
+def nice_date(date: str) -> str:
+    return datetime.strptime(date, "%Y-%m-%d").strftime("%d %b %Y").lstrip("0")
+
+
+def trial_over(company: dict[str, Any]) -> bool:
+    ends = (company.get("trial") or {}).get("ends")
+    return bool(ends) and today() > ends
+
+
+def trial_used(company: dict[str, Any]) -> int:
+    return sum((company.get("usage") or {}).values())
+
+
+def trial_info(company: dict[str, Any]) -> dict[str, Any] | None:
+    trial = company.get("trial")
+    if not trial:
+        return None
+    used = trial_used(company)
+    return {"days": trial.get("days"), "ends": trial.get("ends"), "pictures": trial["pictures"], "used": used,
+            "left": max(0, trial["pictures"] - used), "over": trial_over(company)}
+
+
+def reserve_picture(company: str, engine: str, owner: bool = False) -> str | None:
+    """Count a picture before it is made, or refuse it when the month's pictures
+    are used up. Counting first, under the lock, means pictures started at the
+    same moment can't go past the limit together. Returns the month it was
+    counted in, for give_back, or None when nothing is counted. The owner of the
+    server is counted but never refused."""
     if not auth_on():
-        return
+        return None
+    with _lock:
+        data = load()
+        c = data["companies"].get(company)
+        quota = (c or {}).get("quota")
+        trial = (c or {}).get("trial")
+        if trial and not owner:
+            if trial_over(c):
+                raise HTTPException(status_code=403, detail="This trial has ended.")
+            if trial_used(c) >= trial["pictures"]:
+                raise HTTPException(status_code=429, detail=f"This trial's {trial['pictures']} pictures are used up. "
+                                                            "Ask the person who invited you for more.")
+        if costs_money(engine) and not quota and not owner:
+            raise HTTPException(status_code=403, detail="Paid pictures need a monthly limit first. "
+                                                        "Ask the owner of this server to set one.")
+        if c is None:
+            return None
+        usage, this_month = c.setdefault("usage", {}), month()
+        if quota and usage.get(this_month, 0) >= quota and not owner:
+            raise HTTPException(status_code=429, detail=f"This month's {quota} pictures are used up. "
+                                                        "Ask your admin to add more.")
+        usage[this_month] = usage.get(this_month, 0) + 1
+        save(data)
+    return this_month
+
+
+def pictures_this_month(company: str) -> tuple[int, int | None]:
+    """How many a company has made this month, and its limit (None: no limit)."""
     c = load()["companies"].get(company) or {}
-    quota = c.get("quota")
-    if quota and (c.get("usage") or {}).get(month(), 0) >= quota:
-        raise HTTPException(status_code=429, detail=f"This month's {quota} pictures are used up. "
-                                                    "Ask your admin to add more.")
+    return (c.get("usage") or {}).get(month(), 0), c.get("quota")
 
 
-# ─── Which picture engine a company's salespeople use (the owner decides) ────
+def give_back(company: str, counted_in: str | None) -> None:
+    """Undo reserve_picture for a picture that wasn't made."""
+    if not counted_in:
+        return
+    with _lock:
+        data = load()
+        usage = (data["companies"].get(company) or {}).get("usage") or {}
+        if usage.get(counted_in, 0) > 0:
+            usage[counted_in] -= 1
+            save(data)
+
+
+# ─── Which picture engines a company may use ─────────────────────────────────
+# The owner of this server pays for the paid engines, so only they switch one on
+# for a company (viz-admin allow). The company's own admin then picks, among the
+# engines their company may use, the one their salespeople get.
 ENGINES = ("comfyui", "openai", "gemini")
-DEFAULT_SALES_ENGINE = "comfyui"  # the free local GPU: nothing is charged until the owner picks a paid one
+PAID_ENGINE_KEYS = {"openai": "OPENAI_API_KEY", "gemini": "GEMINI_API_KEY"}
+DEFAULT_SALES_ENGINE = "comfyui"  # the free local GPU: nothing is charged until a paid one is switched on
+NOT_SWITCHED_ON = "This engine isn't switched on for your company. Ask the owner of this server."
+
+
+def costs_money(engine: str) -> bool:
+    """Whether a picture on this engine is charged to the server's owner. Without
+    its key a paid engine makes no real pictures (a demo, or "needs a key")."""
+    key = PAID_ENGINE_KEYS.get(engine)
+    return bool(key and os.environ.get(key))
+
+
+def allowed_engines(company: str) -> list[str]:
+    granted = (load()["companies"].get(company) or {}).get("engines") or []
+    return [e for e in ENGINES if e in granted or not costs_money(e)]
 
 
 def sales_engine(company: str) -> str:
     c = load()["companies"].get(company) or {}
-    return c.get("sales_engine") if c.get("sales_engine") in ENGINES else DEFAULT_SALES_ENGINE
+    picked = c.get("sales_engine")
+    return picked if picked in allowed_engines(company) else DEFAULT_SALES_ENGINE
 
 
 def engine_for(request: Request, asked: str) -> str:
-    """Owners use the engine they pick; salespeople always get their company's engine."""
-    user = current_user(request)
-    if user.get("role") == "admin":
-        return asked
-    return sales_engine(user["company"])
-
-
-def count_picture(company: str) -> None:
+    """A company's admin uses the engine they pick, if their company may use it;
+    salespeople always get their company's engine."""
     if not auth_on():
-        return
-    with _lock:
-        data = load()
-        c = data["companies"].get(company)
-        if c is None:
-            return
-        usage = c.setdefault("usage", {})
-        usage[month()] = usage.get(month(), 0) + 1
-        save(data)
+        return asked
+    user = current_user(request)
+    if user.get("role") != "admin":
+        return sales_engine(user["company"])
+    if asked not in allowed_engines(user["company"]):
+        raise HTTPException(status_code=403, detail=NOT_SWITCHED_ON)
+    return asked
 
 
 # ─── Sessions: a signed cookie "<email>|<expires>|<password-stamp>|<sig>" ────
@@ -163,7 +289,9 @@ def read_session(token: str | None) -> dict[str, Any] | None:
         email, expires, stamp, sig = base64.urlsafe_b64decode(token.encode()).decode().split("|")
     except (ValueError, UnicodeDecodeError):
         return None
-    if not hmac.compare_digest(sig, _sign(f"{email}|{expires}|{stamp}")) or int(expires) < time.time():
+    good = _sign(f"{email}|{expires}|{stamp}")
+    # As bytes: compare_digest refuses text that isn't plain ASCII, such as a damaged cookie.
+    if not hmac.compare_digest(sig.encode(), good.encode()) or int(expires) < time.time():
         return None
     data = load()
     user = data["users"].get(email)
@@ -171,26 +299,44 @@ def read_session(token: str | None) -> dict[str, Any] | None:
     if not user or user.get("disabled") or user["password"][-12:] != stamp:
         return None
     company = data["companies"].get(user["company"]) or {}
-    if company.get("disabled"):
+    if company.get("disabled") or trial_over(company):
         return None
     return {"email": email, "name": user.get("name", ""), "company": user["company"],
-            "company_name": company.get("name", user["company"]), "role": user.get("role", "sales")}
+            "company_name": company.get("name", user["company"]), "role": user.get("role", "sales"),
+            "owner": bool(user.get("owner"))}  # of this server: sees what everyone spends, sets the limits
 
 
 def current_user(request: Request) -> dict[str, Any]:
     """The user for this request. With login off, a stand-in for the local company."""
     if not auth_on():
-        return {"email": "", "name": "", "company": LOCAL_COMPANY, "company_name": "", "role": "admin"}
+        return {"email": "", "name": "", "company": LOCAL_COMPANY, "company_name": "", "role": "admin", "owner": True}
     user = getattr(request.state, "user", None) or read_session(request.cookies.get(COOKIE))
     if not user:
         raise HTTPException(status_code=401, detail="Please log in.")
     return user
 
 
+def _is_visualizer(path: str) -> bool:
+    return path in ("/visualize", "/api/visualize") or path.startswith(("/visualize/", "/api/visualize/"))
+
+
 async def gate(request: Request, call_next):
-    """Middleware: with login on, only logged-in users get past the open paths."""
-    path = request.url.path
-    if auth_on() and not _OPEN.match(path):
+    """Middleware for the office server (main.py): the login covers the
+    visualizer. The tablets' quotes, the Studio and the clients' quote pages
+    have no login of their own and keep working."""
+    if not _is_visualizer(request.scope["path"]):
+        return await call_next(request)
+    return await gate_everything(request, call_next)
+
+
+async def gate_everything(request: Request, call_next):
+    """Middleware for the online server (visualize_app.py): with login on, only
+    logged-in users get past the open paths."""
+    # The path the app routes by. Not request.url.path: older Starlette rebuilds
+    # that from the Host header, so a made-up Host could pass for an open page
+    # (CVE-2026-48710).
+    path = request.scope["path"]
+    if auth_on() and not _OPEN.fullmatch(path):
         user = read_session(request.cookies.get(COOKIE))
         if not user:
             if path.startswith("/api/") or request.method != "GET":
@@ -219,11 +365,22 @@ def login(request: Request, body: dict[str, Any] = Body(...)):
     key = f"{request.client.host if request.client else ''}|{email}"
     if _too_many(key):
         raise HTTPException(status_code=429, detail="Too many tries. Wait 15 minutes and try again.")
-    user = load()["users"].get(email)
+    data = load()
+    user = data["users"].get(email)
     if not user or user.get("disabled") or not check_password(password, user["password"]):
         _fails.setdefault(key, []).append(time.time())
         raise HTTPException(status_code=401, detail="Wrong email or password.")
     _fails.pop(key, None)
+    company = data["companies"].get(user["company"]) or {}
+    if trial_over(company):
+        raise HTTPException(status_code=403, detail=f"This trial ended on {nice_date(company['trial']['ends'])}. "
+                                                    "Ask the person who invited you to extend it.")
+    if company.get("disabled"):
+        raise HTTPException(status_code=403, detail="This company's logins are switched off.")
+    return _logged_in(email, user)
+
+
+def _logged_in(email: str, user: dict[str, Any]) -> JSONResponse:
     resp = JSONResponse({"ok": True})
     resp.set_cookie(COOKIE, make_session(email, user["password"][-12:]), max_age=SESSION_DAYS * 86400,
                     httponly=True, samesite="lax", path="/",
@@ -241,13 +398,110 @@ def logout():
 @router.get("/me")
 def me(request: Request):
     if not auth_on():
-        return {"auth": False}
+        return {"auth": False, "owner": True}
     user = read_session(request.cookies.get(COOKIE))
     if not user:
         raise HTTPException(status_code=401, detail="Please log in.")
     c = load()["companies"].get(user["company"]) or {}
     return {"auth": True, **user, "quota": c.get("quota"), "used": (c.get("usage") or {}).get(month(), 0),
-            "sales_engine": sales_engine(user["company"])}
+            "sales_engine": sales_engine(user["company"]), "engines": allowed_engines(user["company"]),
+            "trial": trial_info(c)}
+
+
+# ─── Invite links: a person chooses their own password ───────────────────────
+# The link holds a random token; only its hash is saved. It works once, for
+# INVITE_DAYS, and makes the login the owner of the server asked for (or, from a
+# company's admin, a salesperson of that company). Nobody gets a password by email.
+INVITE_DAYS = 7
+EMAIL = re.compile(r"[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{2,}")
+
+
+def clean_email(value: Any) -> str:
+    email = str(value or "").strip().lower()
+    if not EMAIL.fullmatch(email):
+        raise HTTPException(status_code=400, detail="That email doesn't look right.")
+    return email
+
+
+def _invite_key(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def make_invite(data: dict[str, Any], company: str, email: str, name: str, role: str, made_by: str) -> str:
+    """Adds an invite to the accounts (save them after) and returns the link."""
+    if email in data["users"]:
+        raise HTTPException(status_code=409, detail="That email has a login already.")
+    now = time.time()
+    invites = {k: v for k, v in (data.get("invites") or {}).items() if v["expires"] > now}
+    token = secrets.token_urlsafe(32)
+    invites[_invite_key(token)] = {"company": company, "email": email, "name": name[:60], "role": role,
+                                   "expires": int(now) + INVITE_DAYS * 86400, "made_by": made_by, "created": _now()}
+    data["invites"] = invites
+    return f"/visualize/join.html?t={token}"
+
+
+def _open_invite(data: dict[str, Any], token: str, request: Request) -> dict[str, Any]:
+    key = f"{request.client.host if request.client else ''}|invite"
+    if _too_many(key):
+        raise HTTPException(status_code=429, detail="Too many tries. Wait 15 minutes and try again.")
+    inv = (data.get("invites") or {}).get(_invite_key(str(token or "")))
+    company = data["companies"].get((inv or {}).get("company")) or {}
+    if not inv or inv["expires"] < time.time() or not company or company.get("disabled") or trial_over(company):
+        _fails.setdefault(key, []).append(time.time())
+        raise HTTPException(status_code=404, detail="This link has expired or was used already. Ask for a new one.")
+    return inv
+
+
+@router.get("/invite")
+def invite_info(request: Request, t: str = ""):
+    """What an invite link is for, for the join page."""
+    data = load()
+    inv = _open_invite(data, t, request)
+    company = data["companies"][inv["company"]]
+    return {"company": company.get("name", inv["company"]), "email": inv["email"], "name": inv["name"],
+            "role": inv["role"], "trial": trial_info(company)}
+
+
+@router.post("/join")
+def join(request: Request, body: dict[str, Any] = Body(...)):
+    """Use an invite link: choose a password, and you're logged in."""
+    password = str(body.get("password") or "")
+    if len(password) < 10:
+        raise HTTPException(status_code=400, detail="The password needs at least 10 characters.")
+    hashed = hash_password(password)  # slow on purpose: before the lock
+    with _lock:
+        data = load()
+        inv = _open_invite(data, body.get("t"), request)
+        if inv["email"] in data["users"]:
+            raise HTTPException(status_code=409, detail="That email has a login already. Log in instead.")
+        company = data["companies"][inv["company"]]
+        trial = company.get("trial")
+        if trial and not trial.get("ends"):  # the trial's days start now
+            trial["ends"] = day_after(today(), int(trial["days"]) - 1)
+        user = {"company": inv["company"], "name": inv["name"], "role": "admin" if inv["role"] == "admin" else "sales",
+                "password": hashed, "created": _now(), "invited_by": inv["made_by"]}
+        data["users"][inv["email"]] = user
+        del data["invites"][_invite_key(str(body.get("t")))]
+        save(data)
+    return _logged_in(inv["email"], user)
+
+
+@router.post("/invite-sales")
+def invite_salesperson(request: Request, body: dict[str, Any] = Body(...)):
+    """A company's admin invites a salesperson of their own company."""
+    user = current_user(request)
+    if not auth_on() or user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Only the company's admin can invite people.")
+    email = clean_email(body.get("email"))
+    name = " ".join(str(body.get("name") or "").split())[:60]
+    with _lock:
+        data = load()
+        open_ones = [v for v in (data.get("invites") or {}).values() if v["company"] == user["company"] and v["expires"] > time.time()]
+        if len(open_ones) >= 20:
+            raise HTTPException(status_code=429, detail="20 links are waiting to be used already.")
+        link = make_invite(data, user["company"], email, name, "sales", user["email"])
+        save(data)
+    return {"link": link, "days": INVITE_DAYS}
 
 
 @router.put("/sales-engine")
@@ -261,6 +515,8 @@ def set_sales_engine(request: Request, body: dict[str, Any] = Body(...)):
     engine = body.get("engine")
     if engine not in ENGINES:
         raise HTTPException(status_code=400, detail=f"Engine must be one of {', '.join(ENGINES)}.")
+    if engine not in allowed_engines(user["company"]):
+        raise HTTPException(status_code=403, detail=NOT_SWITCHED_ON)
     with _lock:
         data = load()
         data["companies"].setdefault(user["company"], {"name": user["company"]})["sales_engine"] = engine
