@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Log in — AI Room Visualizer</title>
+  <script src="https://cdn.tailwindcss.com/3.4.5"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap" rel="stylesheet">
+  <style>body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #FAF7F2; color: #2C2724; }</style>
+</head>
+<body class="min-h-screen antialiased flex items-center justify-center p-4">
+  <form id="form" class="w-full max-w-sm bg-white border border-[#DDD5CA] rounded-2xl p-6 space-y-4">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-xl bg-[#2C2724] flex items-center justify-center text-[#FAF7F2] font-extrabold">ST</div>
+      <div>
+        <div class="font-extrabold text-sm tracking-tight">STATIC TRACE</div>
+        <p class="text-[11px] text-[#7A6A5C]">AI Room Visualizer</p>
+      </div>
+    </div>
+    <h1 class="text-xl font-extrabold">Log in</h1>
+    <label class="block text-xs font-bold text-[#7A6A5C]">Email
+      <input id="email" type="email" autocomplete="username" required class="mt-1 w-full text-sm text-[#2C2724] border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]" />
+    </label>
+    <label class="block text-xs font-bold text-[#7A6A5C]">Password
+      <input id="password" type="password" autocomplete="current-password" required class="mt-1 w-full text-sm text-[#2C2724] border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]" />
+    </label>
+    <p id="error" class="hidden text-sm text-red-700"></p>
+    <button id="go" class="w-full font-bold bg-[#2C2724] text-[#FAF7F2] rounded-lg py-2.5 hover:bg-black">Log in</button>
+    <p class="text-[11px] text-[#7A6A5C]">No login yet? Ask your company's admin.</p>
+  </form>
+<script>
+const $ = id => document.getElementById(id);
+$('form').onsubmit = async e => {
+  e.preventDefault();
+  $('go').disabled = true; $('error').classList.add('hidden');
+  try {
+    const res = await fetch('/api/visualize/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: $('email').value, password: $('password').value }) });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Could not log in.');
+    location.href = '/visualize/';
+  } catch (err) {
+    $('error').textContent = err.message; $('error').classList.remove('hidden');
+  } finally { $('go').disabled = false; }
+};
+</script>
+</body>
+</html>

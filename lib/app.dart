@@ -1,15 +1,23 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'shared/sales_config.dart';
 import 'shared/theme.dart';
 import 'features/intake/screens/intake_hub_screen.dart';
 import 'features/trace/screens/camera_screen.dart';
+import 'features/trace/screens/sheet_screen.dart';
 import 'features/trace/screens/wall_setup_screen.dart';
 import 'features/trace/screens/trace_screen.dart';
-import 'features/floorplan/screens/floorplan_calibrate_screen.dart';
+import 'features/floorplan/screens/floorplan_sizes_screen.dart';
 import 'features/template/screens/template_room_screen.dart';
 import 'features/viewer/screens/viewer_screen.dart';
 
 // ─── Router ──────────────────────────────────────────────────────────────────
+
+/// Screens that need what the previous screen handed over (a photo, a
+/// design). In a browser, a reload or a typed address arrives without it,
+/// so those go back to the home screen instead of failing.
+String? _homeIfMissing(BuildContext context, GoRouterState state) =>
+    state.extra is String ? null : '/';
 
 final _router = GoRouter(
   initialLocation: '/',
@@ -25,9 +33,10 @@ final _router = GoRouter(
       builder: (context, state) => const CameraScreen(),
     ),
     GoRoute(
-      path: '/floorplan-calibrate',
-      name: 'floorplan-calibrate',
-      builder: (context, state) => FloorplanCalibrateScreen(
+      path: '/floorplan',
+      redirect: _homeIfMissing,
+      name: 'floorplan',
+      builder: (context, state) => FloorplanSizesScreen(
         imagePath: state.extra as String,
       ),
     ),
@@ -38,13 +47,23 @@ final _router = GoRouter(
     ),
     GoRoute(
       path: '/wall-setup',
+      redirect: _homeIfMissing,
       name: 'wall-setup',
       builder: (context, state) => WallSetupScreen(
         imagePath: state.extra as String,
       ),
     ),
     GoRoute(
+      path: '/sheet',
+      redirect: _homeIfMissing,
+      name: 'sheet',
+      builder: (context, state) => SheetScreen(
+        imagePath: state.extra as String,
+      ),
+    ),
+    GoRoute(
       path: '/trace',
+      redirect: _homeIfMissing,
       name: 'trace',
       builder: (context, state) => TraceScreen(
         imagePath: state.extra as String,
@@ -52,6 +71,7 @@ final _router = GoRouter(
     ),
     GoRoute(
       path: '/viewer',
+      redirect: _homeIfMissing,
       name: 'viewer',
       builder: (context, state) => ViewerScreen(
         jsonPayload: state.extra as String,
@@ -68,7 +88,7 @@ class StaticTraceApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp.router(
-      title: 'Static Trace',
+      title: SalesConfig.brandName,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.dark,
       routerConfig: _router,

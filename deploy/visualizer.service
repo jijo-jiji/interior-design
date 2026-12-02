@@ -1,0 +1,25 @@
+[Unit]
+Description=AI Room Visualizer
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=viz
+Group=viz
+WorkingDirectory=/opt/visualizer/backend
+EnvironmentFile=/etc/visualizer.env
+# One worker: logins, quotas and projects live in files guarded by in-process locks.
+# --proxy-headers lets the login limit see the real visitor address behind Caddy.
+# visualize_app, not main: main.py also has the office's quotes, prices and Studio.
+ExecStart=/opt/visualizer/venv/bin/uvicorn visualize_app:app --host 127.0.0.1 --port 8000 --workers 1 --proxy-headers --forwarded-allow-ips 127.0.0.1
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/visualizer
+Environment=PYTHONDONTWRITEBYTECODE=1
+
+[Install]
+WantedBy=multi-user.target

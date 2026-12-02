@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex" />
+  <meta name="referrer" content="no-referrer" />
+  <title>Join — AI Room Visualizer</title>
+  <script src="https://cdn.tailwindcss.com/3.4.5"></script>
+  <script src="/visualize/i18n.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap" rel="stylesheet">
+  <style>body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #FAF7F2; color: #2C2724; }</style>
+</head>
+<body class="min-h-screen antialiased flex items-center justify-center p-4">
+  <form id="form" class="w-full max-w-sm bg-white border border-[#DDD5CA] rounded-2xl p-6 space-y-4">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-xl bg-[#2C2724] flex items-center justify-center text-[#FAF7F2] font-extrabold">ST</div>
+      <div class="min-w-0">
+        <div class="font-extrabold text-sm tracking-tight">STATIC TRACE</div>
+        <p class="text-[11px] text-[#7A6A5C]">AI Room Visualizer</p>
+      </div>
+      <span id="langBox" class="ml-auto"></span>
+    </div>
+    <p id="loading" class="text-sm text-[#7A6A5C]">Opening your invitation…</p>
+    <div id="welcome" class="hidden space-y-2">
+      <h1 id="hello" class="text-xl font-extrabold"></h1>
+      <p class="text-sm text-[#7A6A5C]"><span data-no-i18n id="company" class="font-bold text-[#2C2724]"></span> · <span data-no-i18n id="email"></span></p>
+      <p id="trial" class="hidden text-sm bg-[#F7F3ED] border border-[#EDE6DC] rounded-lg p-2"></p>
+    </div>
+    <div id="fields" class="hidden space-y-3">
+      <p class="text-sm">Choose a password to log in with from now on.</p>
+      <label class="block text-xs font-bold text-[#7A6A5C]">Password (at least 10 characters)
+        <input id="password" type="password" autocomplete="new-password" minlength="10" required class="mt-1 w-full text-sm text-[#2C2724] border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]" />
+      </label>
+      <label class="block text-xs font-bold text-[#7A6A5C]">Type it again
+        <input id="again" type="password" autocomplete="new-password" minlength="10" required class="mt-1 w-full text-sm text-[#2C2724] border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]" />
+      </label>
+      <button id="go" class="w-full font-bold bg-[#2C2724] text-[#FAF7F2] rounded-lg py-2.5 hover:bg-black disabled:opacity-50">Start</button>
+    </div>
+    <p id="error" class="hidden text-sm text-red-700" role="alert"></p>
+    <p id="loginLink" class="hidden text-[12px] text-[#7A6A5C]"><a href="/visualize/login.html" class="font-bold underline">Log in</a> if you have a password already.</p>
+  </form>
+<script>
+const $ = id => document.getElementById(id);
+$('langBox').appendChild(I18N.toggle());
+// The link's token leaves the address bar and history once it's read; it's kept
+// for this tab only, so reloading the page still works.
+let token = new URLSearchParams(location.search).get('t') || '';
+try { if (token) sessionStorage.setItem('viz-invite', token); else token = sessionStorage.getItem('viz-invite') || ''; } catch {}
+history.replaceState(null, '', location.pathname);
+const fail = text => { $('error').textContent = I18N.tr(text); $('error').classList.remove('hidden'); };
+const nice = d => new Date(d + 'T00:00:00').toLocaleDateString(I18N.lang === 'ms' ? 'ms-MY' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+let invite = null;
+// The texts built from the invitation, again in the other language when it's switched.
+function fill() {
+  if (!invite) return;
+  $('hello').textContent = invite.name ? I18N.t('Welcome, {0}', invite.name) : I18N.t('Welcome');
+  if (invite.trial) $('trial').textContent = invite.trial.ends
+    ? I18N.t('Your trial: {0} pictures, until {1}.', invite.trial.left, nice(invite.trial.ends))
+    : I18N.t('Your trial: {0} pictures over {1} days, from today.', invite.trial.pictures, invite.trial.days);
+}
+window.onLangChange = fill;
+fetch('/api/visualize/auth/invite?t=' + encodeURIComponent(token)).then(async r => {
+  const d = await r.json().catch(() => ({}));
+  $('loading').classList.add('hidden');
+  if (!r.ok) { fail(d.detail || 'This link has expired or was used already. Ask for a new one.'); $('loginLink').classList.remove('hidden'); return; }
+  invite = d;
+  fill();
+  $('company').textContent = d.company;
+  $('email').textContent = d.email;
+  $('trial').classList.toggle('hidden', !d.trial);
+  $('welcome').classList.remove('hidden');
+  $('fields').classList.remove('hidden');
+  $('password').focus();
+}).catch(() => { $('loading').classList.add('hidden'); fail('The server could not be reached. Check the connection and try again.'); });
+
+$('form').onsubmit = async e => {
+  e.preventDefault();
+  $('error').classList.add('hidden');
+  if ($('password').value !== $('again').value) return fail("The two passwords aren't the same.");
+  $('go').disabled = true;
+  try {
+    const res = await fetch('/api/visualize/auth/join', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ t: token, password: $('password').value }) });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(d.detail || 'That did not work. Try again.');
+    try { sessionStorage.removeItem('viz-invite'); } catch {}
+    location.href = '/visualize/';
+  } catch (err) { fail(err.message); }
+  finally { $('go').disabled = false; }
+};
+</script>
+</body>
+</html>

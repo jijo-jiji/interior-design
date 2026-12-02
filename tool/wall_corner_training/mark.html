@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mark wall corners</title>
+<style>
+  :root { --ink: #222; --muted: #666; --accent: #1d7a6f; --warn: #b3261e; --bg: #f6f4ef; --card: #fff; --line: #ddd; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.4 system-ui, Segoe UI, Arial, sans-serif; color: var(--ink); background: var(--bg); }
+  header { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; padding: 10px 16px; background: var(--card); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 16px; margin: 0 8px 0 0; }
+  header .progress { color: var(--muted); }
+  header .spacer { flex: 1; }
+  button { font: inherit; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button.danger { color: var(--warn); }
+  button:disabled { opacity: .5; cursor: default; }
+  main { display: grid; grid-template-columns: 1fr 300px; gap: 14px; padding: 14px 16px; }
+  .stage { position: relative; background: #111; border-radius: 10px; overflow: hidden; display: flex; align-items: center; justify-content: center; min-height: 420px; max-height: calc(100vh - 150px); user-select: none; }
+  .stage img { max-width: 100%; max-height: calc(100vh - 150px); display: block; }
+  .stage svg { position: absolute; left: 0; top: 0; cursor: crosshair; }
+  .stage .dot { fill: rgba(255,255,255,.15); stroke: #5de39a; stroke-width: 2; cursor: grab; }
+  .stage .dot.sel { stroke: #fff; stroke-width: 3; fill: rgba(93,227,154,.35); }
+  .stage polygon { fill: none; stroke: #5de39a; stroke-width: 2; pointer-events: none; }
+  .stage .label { fill: #fff; font: bold 12px system-ui; paint-order: stroke; stroke: #000; stroke-width: 3px; pointer-events: none; }
+  #loupe { position: absolute; width: 180px; height: 180px; border: 2px solid #fff; border-radius: 50%; pointer-events: none; display: none; box-shadow: 0 2px 12px rgba(0,0,0,.6); background: #000; }
+  aside { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; font-size: 14px; }
+  aside h2 { font-size: 14px; margin: 0 0 6px; }
+  aside p { margin: 6px 0; }
+  aside .status { padding: 8px 10px; border-radius: 8px; background: var(--bg); margin-bottom: 10px; }
+  aside .status.warn { color: var(--warn); }
+  aside kbd { font: 12px monospace; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; }
+  .corners { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 8px 0; }
+  .corners button.sel { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  ul.keys { padding-left: 0; list-style: none; margin: 6px 0; color: var(--muted); }
+  ul.keys li { margin: 3px 0; }
+  .muted { color: var(--muted); }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Mark wall corners</h1>
+  <span id="name" class="muted"></span>
+  <span id="progress" class="progress"></span>
+  <span class="spacer"></span>
+  <button id="prev" title="P">◀ Previous</button>
+  <button id="next" title="N">Next ▶</button>
+  <button id="reset" title="M">Model's guess</button>
+  <button id="skip" class="danger" title="X">Skip…</button>
+  <button id="save" class="primary" title="Enter">Save &amp; next</button>
+</header>
+<main>
+  <div class="stage" id="stage">
+    <img id="photo" alt="">
+    <svg id="overlay"></svg>
+    <canvas id="loupe" width="180" height="180"></canvas>
+  </div>
+  <aside>
+    <div id="status" class="status">Loading…</div>
+    <h2>Where the corners go</h2>
+    <p>Where the wall in front of the camera meets the ceiling and the side walls. In a kitchen, the <b>bottom corners go where the floor visibly meets the cabinets</b> (the inside corner at floor level), not behind them.</p>
+    <div class="corners">
+      <button data-i="0">1 Top left</button><button data-i="1">2 Top right</button>
+      <button data-i="3">4 Bottom left</button><button data-i="2">3 Bottom right</button>
+    </div>
+    <h2>Keys</h2>
+    <ul class="keys">
+      <li><kbd>1</kbd>–<kbd>4</kbd> pick a corner, then <b>click</b> the photo to put it there, or <b>drag</b> any dot</li>
+      <li><kbd>←</kbd><kbd>↑</kbd><kbd>→</kbd><kbd>↓</kbd> nudge 1 px (<kbd>Shift</kbd> 10 px)</li>
+      <li><kbd>Enter</kbd> save and go to the next photo</li>
+      <li><kbd>M</kbd> back to the model's guess · <kbd>X</kbd> skip this photo</li>
+      <li><kbd>N</kbd> / <kbd>P</kbd> next / previous without saving</li>
+    </ul>
+    <p class="muted">The loupe follows the pointer at 4×. Marks are saved beside each photo as <code>.json</code>; nothing leaves this computer.</p>
+  </aside>
+</main>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const img = $('photo'), svg = $('overlay'), loupe = $('loupe'), lctx = loupe.getContext('2d');
+  const NAMES = ['top-left', 'top-right', 'bottom-right', 'bottom-left'];
+  let list = [], index = 0, item = null, pts = null, sel = 0, dirty = false, full = new Image();
+
+  async function api(path, body) {
+    const r = await fetch(path, body ? { method: 'POST', body: JSON.stringify(body) } : {});
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.status);
+    return j;
+  }
+
+  function scale() { return { sx: img.clientWidth / item.photo_px[0], sy: img.clientHeight / item.photo_px[1] }; }
+
+  function draw() {
+    const { sx, sy } = scale();
+    svg.setAttribute('width', img.clientWidth); svg.setAttribute('height', img.clientHeight);
+    svg.style.left = img.offsetLeft + 'px'; svg.style.top = img.offsetTop + 'px';
+    let s = `<polygon points="${pts.map(p => `${p[0]*sx},${p[1]*sy}`).join(' ')}"/>`;
+    pts.forEach((p, i) => {
+      s += `<circle class="dot${i===sel?' sel':''}" data-i="${i}" cx="${p[0]*sx}" cy="${p[1]*sy}" r="11"/>`;
+      s += `<text class="label" x="${p[0]*sx+14}" y="${p[1]*sy-10}">${i+1}</text>`;
+    });
+    svg.innerHTML = s;
+    document.querySelectorAll('.corners button').forEach(b => b.classList.toggle('sel', +b.dataset.i === sel));
+  }
+
+  function setStatus(text, warn) { $('status').textContent = text; $('status').className = 'status' + (warn ? ' warn' : ''); }
+
+  function describe() {
+    const m = item.marks, g = item.guess;
+    if (m && m.skip) return setStatus(`Skipped: ${m.skip}. Mark it to un-skip.`, true);
+    if (m && m.wall_corners_px) return setStatus(`Already marked by hand${m.marked_at ? ' on ' + m.marked_at.slice(0,10) : ''}. Save again only if you change it.`);
+    if (g) {
+      const e = Math.max(...g.expected) * 100;
+      return setStatus(`Model's guess shown; it expects to be about ${e.toFixed(1)}% of the width off${e > 3 ? ' (the app would not use this one)' : ''}. Check each dot with the loupe.`, e > 3);
+    }
+    setStatus('No guess for this photo: place the four dots.', true);
+  }
+
+  async function load(i) {
+    if (!list.length) return;
+    index = Math.max(0, Math.min(list.length - 1, i));
+    const name = list[index].name;
+    $('name').textContent = name;
+    setStatus('Loading…');
+    item = await api('/api/item/' + encodeURIComponent(name));
+    const [w, h] = item.photo_px;
+    const start = item.marks && item.marks.wall_corners_px ? item.marks.wall_corners_px
+      : item.guess ? item.guess.wall_corners_px
+      : [[w*.15, h*.15], [w*.85, h*.15], [w*.85, h*.85], [w*.15, h*.85]];
+    // The model's guess can fall just off the photo: pulled onto its edge.
+    pts = start.map(p => [Math.max(0, Math.min(w, p[0])), Math.max(0, Math.min(h, p[1]))]);
+    sel = 0; dirty = false;
+    loupe.style.display = 'none';
+    full = new Image();
+    full.onload = () => { img.src = full.src; img.onload = () => { draw(); describe(); }; };
+    full.src = '/api/photo/' + encodeURIComponent(name) + '?t=' + Date.now();
+    $('reset').disabled = !item.guess;
+    progress();
+  }
+
+  function progress() {
+    const marked = list.filter(x => x.marked).length, skipped = list.filter(x => x.skipped).length;
+    $('progress').textContent = `${index + 1} of ${list.length} · ${marked} marked` + (skipped ? `, ${skipped} skipped` : '');
+  }
+
+  function clamp(p) { p[0] = Math.max(0, Math.min(item.photo_px[0], p[0])); p[1] = Math.max(0, Math.min(item.photo_px[1], p[1])); return p; }
+
+  function toPhoto(ev) {
+    const r = img.getBoundingClientRect(), { sx, sy } = scale();
+    return clamp([(ev.clientX - r.left) / sx, (ev.clientY - r.top) / sy]);
+  }
+
+  function showLoupe(ev) {
+    if (!item || !full.complete) return;
+    const p = toPhoto(ev), r = $('stage').getBoundingClientRect(), Z = 4, R = 90;
+    loupe.style.display = 'block';
+    let x = ev.clientX - r.left + 24, y = ev.clientY - r.top + 24;
+    if (x + 180 > r.width) x = ev.clientX - r.left - 204;
+    if (y + 180 > r.height) y = ev.clientY - r.top - 204;
+    loupe.style.left = x + 'px'; loupe.style.top = y + 'px';
+    lctx.fillStyle = '#000'; lctx.fillRect(0, 0, 180, 180);
+    lctx.imageSmoothingEnabled = false;
+    lctx.drawImage(full, p[0] - R / Z, p[1] - R / Z, 2 * R / Z, 2 * R / Z, 0, 0, 180, 180);
+    lctx.strokeStyle = '#5de39a'; lctx.lineWidth = 1;
+    lctx.beginPath(); lctx.moveTo(90, 0); lctx.lineTo(90, 180); lctx.moveTo(0, 90); lctx.lineTo(180, 90); lctx.stroke();
+  }
+
+  // Dragging a dot, or clicking the photo to place the selected corner.
+  let drag = null;
+  svg.addEventListener('pointerdown', ev => {
+    if (!item) return;
+    const t = ev.target.closest('.dot');
+    if (t) { sel = +t.dataset.i; drag = sel; svg.setPointerCapture(ev.pointerId); }
+    else { pts[sel] = toPhoto(ev); dirty = true; }
+    draw(); showLoupe(ev);
+  });
+  svg.addEventListener('pointermove', ev => {
+    if (drag !== null) { pts[drag] = toPhoto(ev); dirty = true; draw(); }
+    showLoupe(ev);
+  });
+  svg.addEventListener('pointerup', () => { drag = null; });
+  svg.addEventListener('pointerleave', () => { if (drag === null) loupe.style.display = 'none'; });
+
+  async function save() {
+    try {
+      const r = await api('/api/save/' + encodeURIComponent(list[index].name), { wall_corners_px: pts });
+      list[index].marked = true; list[index].skipped = false; dirty = false;
+      await load(index + 1);
+    } catch (e) { setStatus('Could not save: ' + e.message, true); }
+  }
+  async function skip() {
+    const why = prompt('Why skip this photo? (no clear front wall, people in it, not a room, …)', 'no clear front wall');
+    if (why === null) return;
+    try {
+      await api('/api/save/' + encodeURIComponent(list[index].name), { skip: why || 'skipped' });
+      list[index].marked = false; list[index].skipped = true; dirty = false;
+      await load(index + 1);
+    } catch (e) { setStatus('Could not save: ' + e.message, true); }
+  }
+  function go(i) { if (dirty && !confirm('Leave without saving the marks on this photo?')) return; load(i); }
+
+  $('save').onclick = save; $('skip').onclick = skip;
+  $('next').onclick = () => go(index + 1); $('prev').onclick = () => go(index - 1);
+  $('reset').onclick = () => { if (item.guess) { pts = item.guess.wall_corners_px.map(p => [p[0], p[1]]); dirty = true; draw(); } };
+  document.querySelectorAll('.corners button').forEach(b => b.onclick = () => { sel = +b.dataset.i; draw(); });
+  window.addEventListener('resize', () => item && draw());
+  window.addEventListener('keydown', ev => {
+    if (!item || ev.target.tagName === 'INPUT') return;
+    const k = ev.key, step = ev.shiftKey ? 10 : 1;
+    if (k >= '1' && k <= '4') { sel = +k - 1; draw(); }
+    else if (k === 'ArrowLeft') pts[sel][0] -= step;
+    else if (k === 'ArrowRight') pts[sel][0] += step;
+    else if (k === 'ArrowUp') pts[sel][1] -= step;
+    else if (k === 'ArrowDown') pts[sel][1] += step;
+    else if (k === 'Enter') return save();
+    else if (k === 'n' || k === 'N') return go(index + 1);
+    else if (k === 'p' || k === 'P') return go(index - 1);
+    else if (k === 'm' || k === 'M') return $('reset').onclick();
+    else if (k === 'x' || k === 'X') return skip();
+    else return;
+    ev.preventDefault(); clamp(pts[sel]); dirty = true; draw();
+  });
+
+  api('/api/list').then(l => { list = l; load(l.findIndex(x => !x.marked && !x.skipped) >= 0 ? l.findIndex(x => !x.marked && !x.skipped) : 0); })
+    .catch(e => setStatus('Could not load the photo list: ' + e.message, true));
+})();
+</script>
+</body>
+</html>
