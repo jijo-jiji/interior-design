@@ -56,7 +56,8 @@
     <!-- ── Left: Interactive 3D Orbit Viewport ─────────────────────────────── -->
     <main class="flex-1 relative bg-[#FAF7F2] flex flex-col min-h-[420px]">
       <!-- Viewport Badges & Hint -->
-      <div class="absolute top-4 left-4 z-10 flex items-center gap-2 pointer-events-none">
+      <!-- The hint only where there is room: on a phone the buttons on the right cover it. -->
+      <div class="absolute top-4 left-4 z-10 hidden sm:flex items-center gap-2 pointer-events-none">
         <div class="px-3 py-1.5 rounded-xl bg-[#FFFFFF]/90 backdrop-blur border border-[#DDD5CA] text-xs font-medium text-[#7A6A5C] flex items-center gap-2 shadow-sm">
           <span class="w-2 h-2 rounded-full bg-[#3D6B69] animate-pulse"></span>
           <span>Rotate 360° & Zoom with finger or mouse</span>
@@ -86,7 +87,9 @@
       </div>
 
       <!-- 3D Canvas -->
-      <div id="canvas-container" class="w-full h-full"></div>
+      <!-- flex-1, not h-full: on a phone the box above has a minimum height but no set one,
+           so "full height" came out as 0 and the client saw no 3D. -->
+      <div id="canvas-container" class="w-full flex-1 min-h-0"></div>
 
       <!-- Live Dimension Ticker at Bottom -->
       <div class="absolute bottom-4 left-4 z-10 bg-[#FFFFFF]/90 backdrop-blur border border-[#DDD5CA] px-3.5 py-2 rounded-xl text-xs flex items-center gap-3 text-[#7A6A5C] shadow-sm">
@@ -648,7 +651,7 @@
       const add = (src, label) => {
         const figure = document.createElement('figure');
         const img = document.createElement('img');
-        img.src = src; img.alt = label; img.loading = 'lazy';
+        img.src = src; img.alt = label;  // a few pictures: loaded straight away
         img.className = 'w-full h-auto max-h-[60vh] object-contain rounded-xl border border-[#DDD5CA] bg-[#F7F3ED]';
         const caption = document.createElement('figcaption');
         caption.className = 'text-[11px] text-[#7A6A5C] mt-1 flex justify-between gap-2';

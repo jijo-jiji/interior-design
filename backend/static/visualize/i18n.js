@@ -13,6 +13,7 @@
     'Studio': 'Studio',
     'Sales app': 'Aplikasi jualan',
     'Open in Studio': 'Buka dalam Studio',
+    'Measure, design, quote and picture kitchens': 'Ukur, reka, sebut harga dan gambar dapur',
     // ─── Front page (/) ───
     'What would you like to do?': 'Apa yang anda mahu buat?',
     'Every client is in one list: their measure, 3D design, quote and AI pictures.':
