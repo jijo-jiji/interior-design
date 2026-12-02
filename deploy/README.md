@@ -1,5 +1,9 @@
 # Putting the visualizer online
 
+Both ways below put **only the visualizer** online (`backend/visualize_app.py`).
+The office's quotes, prices and Studio stay in `backend/main.py`, which belongs on
+the office network and never online.
+
 ## Free, from this PC (for demos and the first companies)
 
 This PC does everything: your graphics card makes the pictures for free, and a
@@ -42,13 +46,30 @@ prints the public address and copies it:
 powershell -ExecutionPolicy Bypass -File deploy\start_from_pc.ps1
 ```
 
-Paid engines stay off. Add `-AllowPaidEngines` only if you want OpenAI or Gemini.
+Paid engines stay off. Add `-AllowPaidEngines` only if you want OpenAI or Gemini,
+and switch the engine on for each company that may use it (see
+[Paid engines](#paid-engines-who-may-use-them)).
+
+Running it again while it's online changes nothing and shows the address.
+
+After pulling new code, install what it needs and restart just the app. The
+address stays the same:
+
+```powershell
+python -m pip install -r backend\requirements.txt
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File deploy\start_from_pc.ps1 -AppOnly
+```
 
 **3. Go offline:**
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File deploy\stop_from_pc.ps1
 ```
+
+It says "Offline" only when the app and every tunnel to it have really stopped.
 
 Logs are in `C:\Users\User\StaticTraceData\logs`.
 
@@ -135,17 +156,30 @@ sudo viz-admin add-company lovely "Lovely Cabinet" --quota 100
 sudo viz-admin add-user lovely boss@example.com --name "Boss" --admin
 ```
 
-Salespeople make pictures with the engine you choose for their company. It starts
-as the free local GPU, which a cloud server doesn't have, so on the server pick a
-paid one once its key is set (step 5). You can also change it on the page, under
-Engine settings, when logged in as the admin:
-
-```bash
-sudo viz-admin engine lovely openai
-```
-
 It asks you to type a password (at least 10 characters). Use `sudo viz-admin list`
 to see everyone. Use `sudo viz-admin password <email>` to reset a password.
+
+### Paid engines: who may use them
+
+Every company may use the free local GPU. A paid engine (OpenAI, Gemini) is
+charged to **you**, so it works for a company only when both are true:
+
+- you switched it on for that company, and
+- the company has a monthly limit (`--quota`, or `viz-admin quota`).
+
+A picture counts when it's started, so pictures started together can't go past
+the limit. One that fails is given back, unless the engine already charged for it.
+
+Salespeople get the engine chosen for their company. It starts as the local GPU,
+which a cloud server doesn't have, so on the server choose a paid one once its
+key is set (step 5). This also switches it on for the company:
+
+```bash
+sudo viz-admin engine lovely gemini
+```
+
+To only let the company's own admin choose it, under Engine settings on the page,
+use `sudo viz-admin allow lovely gemini`. Take it away again with `disallow`.
 
 ## 5. Turn on a picture engine
 
@@ -165,7 +199,9 @@ Without a key, the app runs in demo mode and makes no real pictures.
 ## Updating after code changes
 
 On this PC, commit and then run the make_bundle step again. Copy the new bundle
-over and run setup again. It keeps accounts, client projects and keys:
+over and run setup again. It keeps accounts, client projects, keys, and anything
+the app saved in its own folder; the old version stays in
+`/opt/visualizer/backend.previous` until the next update:
 
 ```bash
 rm -rf viz && mkdir viz && tar -xzf visualizer-bundle.tgz -C viz && cd viz && bash deploy/setup.sh

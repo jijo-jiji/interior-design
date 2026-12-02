@@ -4,7 +4,8 @@
 #     sudo bash deploy/setup.sh [your-domain]
 # Without a domain it uses <server-ip>.sslip.io, a free name that points at
 # the server, so HTTPS works from day one.
-# Running it again is safe: it updates the code and keeps the data and keys.
+# Running it again is safe: it updates the code and keeps the data and keys
+# (see update_app.sh).
 set -euo pipefail
 
 [ "$(id -u)" -eq 0 ] || { echo "Run with sudo."; exit 1; }
@@ -38,22 +39,17 @@ apt-get install -y -qq python3-venv python3-pip caddy ufw unattended-upgrades >/
 id viz >/dev/null 2>&1 || useradd --system --home "$APP" --shell /usr/sbin/nologin viz
 mkdir -p "$APP" "$DATA/visualizer"
 
-echo "==> Copying the app"
-rm -rf "$APP/backend.new"
-cp -r "$SRC/backend" "$APP/backend.new"
-# Keep models already on the server when the bundle has none.
-if [ ! -f "$APP/backend.new/models/wall_segment.onnx" ] && [ -d "$APP/backend/models" ]; then
-  cp -rn "$APP/backend/models/." "$APP/backend.new/models/"
-fi
-rm -rf "$APP/backend.new/data" "$APP/backend.old"
-[ -d "$APP/backend" ] && mv "$APP/backend" "$APP/backend.old"
-mv "$APP/backend.new" "$APP/backend"
-rm -rf "$APP/backend.old"
-
 echo "==> Installing Python packages (a few minutes the first time)"
 [ -d "$APP/venv" ] || python3 -m venv "$APP/venv"
 "$APP/venv/bin/pip" install -q --upgrade pip
-"$APP/venv/bin/pip" install -q -r "$APP/backend/requirements.txt"
+"$APP/venv/bin/pip" install -q -r "$SRC/backend/requirements.txt"
+
+echo "==> Copying the app"
+# Stopped, so nothing is saved into the old folder meanwhile. If anything fails
+# from here on, the app is started again instead of being left off.
+trap 'echo "Setup stopped early; starting the app again."; systemctl start visualizer 2>/dev/null || true' ERR
+systemctl stop visualizer 2>/dev/null || true
+bash "$SRC/deploy/update_app.sh" "$SRC/backend" "$APP"
 
 if [ ! -f "$ENV_FILE" ]; then
   cat > "$ENV_FILE" <<EOF
@@ -98,6 +94,7 @@ chmod 755 /etc/cron.daily/visualizer-backup
 systemctl daemon-reload
 systemctl enable -q visualizer caddy
 systemctl restart visualizer caddy
+trap - ERR
 
 echo "==> Checking it started"
 for _ in $(seq 1 30); do

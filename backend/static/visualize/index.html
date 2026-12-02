@@ -289,11 +289,25 @@ const ENGINE_NAME = { comfyui: 'the local GPU', openai: 'OpenAI', gemini: 'Googl
 const OFF_TEXT = 'Pictures are off · ask your boss';
 // A salesperson whose engine isn't ready gets a clear message, not a fake demo picture.
 const salesOff = () => !isOwner() && Object.keys(providers).length > 0 && !providers[choice.provider]?.ready;
+// The owner of the server pays for the paid engines and switches them on per company.
+const mayUse = p => !me.auth || !me.engines || me.engines.includes(p);
+function applyEngines() {
+  [...$('provider').children].forEach(b => {
+    const ok = mayUse(b.dataset.p);
+    b.disabled = !ok;
+    b.classList.toggle('opacity-50', !ok);
+    const st = b.querySelector('[data-status]');
+    if (!ok) { st.textContent = 'Not switched on for your company'; st.className = 'block text-[11px] mt-1 font-bold text-[#B0623F]'; }
+  });
+  [...$('salesEngine').options].forEach(o => { o.disabled = !mayUse(o.value); });
+  if (choice.provider && !mayUse(choice.provider)) selectProvider('comfyui');
+}
 function applyRole() {
   $('engineBox').classList.toggle('hidden', !isOwner());
   const admin = me.auth && me.role === 'admin';
   $('salesEngineRow').classList.toggle('hidden', !admin);
   if (admin) $('salesEngine').value = me.sales_engine || 'comfyui';
+  applyEngines();
   if (isOwner() || !Object.keys(providers).length) return;
   selectProvider(me.sales_engine || 'comfyui');  // the owner's choice; the server enforces it too
   if (salesOff()) { $('go').disabled = $('goMany').disabled = true; $('goText').textContent = OFF_TEXT; }

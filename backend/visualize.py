@@ -31,17 +31,17 @@ import os
 import random
 import time
 import uuid
-from typing import Any
+from typing import Any, Callable
 
 import httpx
-from fastapi import APIRouter, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from PIL import Image, ImageFilter, ImageOps, UnidentifiedImageError
 
 try:
-    from backend.visualize_auth import check_quota, count_picture, current_user, engine_for, router as auth_router
+    from backend.visualize_auth import current_user, engine_for, give_back, reserve_picture, router as auth_router
     from backend.visualize_projects import own_project, router as projects_router, save_version, share_router
 except ImportError:  # run from inside backend/
-    from visualize_auth import check_quota, count_picture, current_user, engine_for, router as auth_router
+    from visualize_auth import current_user, engine_for, give_back, reserve_picture, router as auth_router
     from visualize_projects import own_project, router as projects_router, save_version, share_router
 
 router = APIRouter(prefix="/api/visualize", tags=["visualize"])
@@ -171,7 +171,9 @@ def build_prompt(style: str, finish: str, countertop: str, hardware: str, notes:
 
 # ─── OpenAI ──────────────────────────────────────────────────────────────────
 
-async def _openai_edit(data: bytes, filename: str, content_type: str, prompt: str, quality: str) -> dict:
+async def _openai_edit(data: bytes, filename: str, content_type: str, prompt: str, quality: str,
+                       charged: Callable[[], None] = lambda: None) -> dict:
+    """``charged`` is called once OpenAI may have charged for the picture."""
     api_key = os.environ.get("OPENAI_API_KEY")
     if not api_key:
         return {
@@ -190,6 +192,8 @@ async def _openai_edit(data: bytes, filename: str, content_type: str, prompt: st
                 files={"image": (filename, data, content_type)},
             )
     except httpx.HTTPError as exc:
+        if isinstance(exc, httpx.ReadTimeout):  # it was sent, and may have been made
+            charged()
         raise HTTPException(status_code=502, detail=f"Image service unreachable: {exc}") from exc
 
     if resp.status_code != 200:
@@ -199,6 +203,7 @@ async def _openai_edit(data: bytes, filename: str, content_type: str, prompt: st
             detail = resp.text
         raise HTTPException(status_code=502, detail=f"Image service error: {detail}")
 
+    charged()
     b64 = resp.json()["data"][0]["b64_json"]
     return {"mode": "live", "model": model, "image": f"data:image/png;base64,{b64}"}
 
@@ -223,7 +228,9 @@ def _gemini_image(body: dict) -> str | None:
     return None
 
 
-async def _gemini_edit(data: bytes, prompt: str, quality: str, mask: bytes | None) -> dict:
+async def _gemini_edit(data: bytes, prompt: str, quality: str, mask: bytes | None,
+                       charged: Callable[[], None] = lambda: None) -> dict:
+    """``charged`` is called once Google may have charged for the picture."""
     api_key = os.environ.get("GEMINI_API_KEY")
     if not api_key:
         raise HTTPException(status_code=400, detail="Gemini needs GEMINI_API_KEY set on the server.")
@@ -250,6 +257,8 @@ async def _gemini_edit(data: bytes, prompt: str, quality: str, mask: bytes | Non
         async with httpx.AsyncClient(timeout=180) as client:
             resp = await client.post(GEMINI_URL, headers={"x-goog-api-key": api_key}, json=body)
     except httpx.HTTPError as exc:
+        if isinstance(exc, httpx.ReadTimeout):  # it was sent, and may have been made
+            charged()
         raise HTTPException(status_code=502, detail=f"Gemini unreachable: {exc}") from exc
     if resp.status_code != 200:
         try:
@@ -260,6 +269,7 @@ async def _gemini_edit(data: bytes, prompt: str, quality: str, mask: bytes | Non
     b64 = _gemini_image(resp.json())
     if not b64:
         raise HTTPException(status_code=502, detail="Gemini answered without a picture (it may have refused the photo).")
+    charged()
     result = base64.b64decode(b64)
     mime = "image/jpeg"  # the only output type Gemini offers
     if masked is not None:  # the same paste-back as the local engine
@@ -687,7 +697,9 @@ def auto_cabinet_mask(data: bytes) -> bytes | None:
 
 # ─── Routes ──────────────────────────────────────────────────────────────────
 
-@router.get("/options")
+# The gate asks for a login before any route. These two need nothing from the
+# login itself, so they ask for it here as well as relying on the gate.
+@router.get("/options", dependencies=[Depends(current_user)])
 async def options():
     """Option lists for the page's pickers, plus which providers are ready."""
     return {
@@ -751,28 +763,37 @@ async def visualize(
         own_project(project_id, request)  # 404 now, not after a 3-minute render
     provider = engine_for(request, provider)  # salespeople get the engine their owner picked
     company = current_user(request)["company"]
-    check_quota(company)
     prompt = build_prompt(style, finish, countertop, hardware, notes, mode, RECIPES[recipe]["wording"])
     filename = os.path.basename(photo.filename or "room.png")
     content_type = photo.content_type
+    counted_in = reserve_picture(company, provider)  # last: anything refused above isn't counted
 
     async def render() -> dict[str, Any]:
-        if provider == "comfyui":
-            result = await _comfyui_edit(data, filename, content_type, prompt, quality, local_model,
-                                         mask_bytes or None, recipe, seed)
-        elif provider == "gemini":
-            result = await _gemini_edit(data, prompt, quality, mask_bytes or None)
-        else:
-            result = await _openai_edit(data, filename, content_type, prompt, quality)
-        out = {"prompt": prompt, "provider": provider, "recipe": recipe, "seed": seed, **result}
-        if project_id and result.get("mode") != "demo":
-            meta = {"style": style, "finish": finish, "countertop": countertop, "hardware": hardware, "notes": notes,
-                    "mode": mode, "quality": quality, "provider": provider, "local_model": local_model,
-                    "recipe": recipe, "seed": seed, "prompt": prompt}
-            out["version"] = save_version(project_id, result, meta, mask_bytes or None)
-        if result.get("mode") != "demo":
-            count_picture(company)
-        return out
+        made = False  # made or charged: it counts, even if something fails after that
+
+        def charged() -> None:
+            nonlocal made
+            made = True
+
+        try:
+            if provider == "comfyui":
+                result = await _comfyui_edit(data, filename, content_type, prompt, quality, local_model,
+                                             mask_bytes or None, recipe, seed)
+            elif provider == "gemini":
+                result = await _gemini_edit(data, prompt, quality, mask_bytes or None, charged)
+            else:
+                result = await _openai_edit(data, filename, content_type, prompt, quality, charged)
+            made = result.get("mode") != "demo"
+            out = {"prompt": prompt, "provider": provider, "recipe": recipe, "seed": seed, **result}
+            if project_id and made:
+                meta = {"style": style, "finish": finish, "countertop": countertop, "hardware": hardware, "notes": notes,
+                        "mode": mode, "quality": quality, "provider": provider, "local_model": local_model,
+                        "recipe": recipe, "seed": seed, "prompt": prompt}
+                out["version"] = save_version(project_id, result, meta, mask_bytes or None)
+            return out
+        finally:
+            if not made:
+                give_back(company, counted_in)
 
     if background:
         return {"job": _start_job(render(), company)}
@@ -821,7 +842,7 @@ def job_status(jid: str, request: Request):
     return {"status": "done", "result": job["result"]}
 
 
-@router.post("/auto-mask")
+@router.post("/auto-mask", dependencies=[Depends(current_user)])
 async def auto_mask(photo: UploadFile = File(...)):
     """Find the cabinets in a photo, as a starting mask the user can touch up."""
     if photo.content_type not in ALLOWED_TYPES:

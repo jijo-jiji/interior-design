@@ -59,7 +59,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-# Login for every page and API (see visualize_auth.py; VIZ_AUTH=off for local use only).
+# Login for the visualizer's pages and API (see visualize_auth.py; VIZ_AUTH=off for
+# local use only). Quotes, prices and the Studio have no login: keep this server on
+# the office network, and put visualize_app.py online instead.
 app.middleware("http")(login_gate)
 
 # ─── Pricing table (AUD, mock values) ────────────────────────────────────────

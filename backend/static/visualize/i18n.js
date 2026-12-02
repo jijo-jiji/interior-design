@@ -75,6 +75,11 @@
     // engine status (the ● / ○ in front is kept as it is)
     'No key (demo)': 'Tiada kunci (demo)', 'Not running': 'Tidak berjalan', 'Key set': 'Kunci dipasang',
     'Running': 'Berjalan', 'No key': 'Tiada kunci',
+    'Not switched on for your company': 'Belum dibuka untuk syarikat anda',
+    "This engine isn't switched on for your company. Ask the owner of this server.":
+      'Enjin ini belum dibuka untuk syarikat anda. Tanya pemilik pelayan ini.',
+    'Paid pictures need a monthly limit first. Ask the owner of this server to set one.':
+      'Gambar berbayar perlu had bulanan dahulu. Minta pemilik pelayan ini tetapkan.',
     // box hints
     'Client name': 'Nama pelanggan', 'Phone (WhatsApp)': 'Telefon (WhatsApp)', 'Search name or phone': 'Cari nama atau telefon',
     'e.g. tall pantry on the left, open shelf above the sink': 'cth. pantri tinggi di kiri, rak terbuka atas sinki',
@@ -184,6 +189,8 @@
     [/^Generating… (\d+:\d+)$/, m => `Sedang buat… ${m[1]}`],
     [/^Rendering on your GPU… (\d+:\d+)$/, m => `Sedang lukis di GPU… ${m[1]}`],
     [/^Version (\d+) of (\d+)… (\d+:\d+)$/, m => `Versi ${m[1]} daripada ${m[2]}… ${m[3]}`],
+    [/^This month's (\d+) pictures are used up\. Ask your admin to add more\.$/,
+      m => `Had ${m[1]} gambar bulan ini sudah habis. Minta admin anda tambah.`],
     [/^((?:\d+(?: \w+)? · )*\d+(?: \w+)?)$/, m => m[1].replace(/[a-z]+/g, w => BM[w] || w)],  // "900 sink · 700"
     // site measure checks
     [/^(.+): window (\d+) goes past the end of the wall\.$/, m => `${W(m[1])}: tingkap ${m[2]} melepasi hujung dinding.`],
