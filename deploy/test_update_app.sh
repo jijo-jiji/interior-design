@@ -11,7 +11,7 @@ has() { [ -e "$1" ] && echo yes || echo no; }
 
 version() {  # a new backend: version number, then the sample quotes
   rm -rf "$T/new"; mkdir -p "$T/new/static/visualize" "$T/new/comfy_workflows" "$T/new/models"
-  echo "app $1" > "$T/new/visualize_app.py"; echo "main $1" > "$T/new/main.py"
+  echo "app $1" > "$T/new/visualize.py"; echo "main $1" > "$T/new/main.py"
   echo "page $1" > "$T/new/static/visualize/index.html"; echo "flow $1" > "$T/new/comfy_workflows/qwen.json"
   echo "sample quotes" > "$T/new/projects_db.json"; echo "sizes $1" > "$T/new/catalog_sizes.json"
   mkdir -p "$T/new/data"; echo "must not be shipped" > "$T/new/data/accounts.json"

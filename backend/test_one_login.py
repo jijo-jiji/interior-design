@@ -273,6 +273,47 @@ def test_a_quote_from_before_the_links_gets_one():
     assert client("boss@kayu.test").post("/api/projects/QT-OLD-1/client-link").status_code == 404
 
 
+# ─── The sales app: a token it keeps ─────────────────────────────────────────
+
+def test_the_sales_app_logs_in_with_a_token_it_keeps():
+    r = TestClient(main.app).post("/api/visualize/auth/login", json={"email": "ali@mine.test", "password": PASSWORD, "app": True})
+    token = r.json()["session"]
+    assert r.json()["days"] == A.SESSION_DAYS
+    app = TestClient(main.app, cookies=None)
+    app.cookies.clear()
+    bearer = {"Authorization": f"Bearer {token}"}
+    assert app.get("/api/projects", headers=bearer).status_code == 200
+    assert app.post("/quote", json=quote_body("QT-APP-1"), headers=bearer).status_code == 200
+    assert app.get("/api/visualize/auth/me", headers=bearer).json()["email"] == "ali@mine.test"
+    assert main._load_projects_db()["QT-APP-1"]["made_by"] == "ali@mine.test"
+
+
+def test_who_is_logged_in_says_the_login_covers_everything(monkeypatch):
+    me = client("ali@mine.test")
+    assert me.get("/api/visualize/auth/me").json()["everywhere"] is True
+    monkeypatch.delenv("STATIC_TRACE_LOGIN")
+    assert me.get("/api/visualize/auth/me").json()["everywhere"] is False
+
+
+def test_a_browser_login_doesnt_show_the_token():
+    r = TestClient(main.app).post("/api/visualize/auth/login", json={"email": "ali@mine.test", "password": PASSWORD})
+    assert r.status_code == 200 and "session" not in r.json()
+
+
+@pytest.mark.parametrize("header", ["Bearer nonsense", "Bearer ", "Basic abc", "bearer" + "x" * 40, ""])
+def test_a_bad_token_is_refused(header):
+    c = TestClient(main.app)
+    assert c.get("/api/projects", headers={"Authorization": header} if header else {}).status_code == 401
+
+
+def test_a_token_ends_with_a_password_change():
+    token = TestClient(main.app).post("/api/visualize/auth/login", json={"email": "ali@mine.test", "password": PASSWORD, "app": True}).json()["session"]
+    data = A.load()
+    data["users"]["ali@mine.test"]["password"] = A.hash_password("a-new-password")
+    A.save(data)
+    assert TestClient(main.app).get("/api/projects", headers={"Authorization": f"Bearer {token}"}).status_code == 401
+
+
 # ─── One login, and the office as before ─────────────────────────────────────
 
 def test_one_login_opens_the_studio_the_quotes_and_the_visualizer():

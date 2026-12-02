@@ -31,6 +31,12 @@ export interface ProjectItem {
   floor_plan?: unknown;
   /** The wall's finish from the sales app's wall card (see pricing.ts). */
   wall_finish?: unknown;
+  /** The client's own link (/c/…): their proposal, without a login. */
+  client_url?: string | null;
+  /** The client file in the visualizer (AI pictures of their room). */
+  client_id?: string | null;
+  /** How many AI pictures that file has. */
+  ai_pictures?: number;
 }
 
 interface ProjectPipelineDrawerProps {

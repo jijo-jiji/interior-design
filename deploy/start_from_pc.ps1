@@ -1,7 +1,8 @@
-# Puts the visualizer online from this PC, for free:
+# Puts Static Trace online from this PC, for free:
 #   1. ComfyUI on the graphics card (free pictures), if it isn't running yet
-#   2. the visualizer alone (visualize_app.py: no quotes, prices or Studio), with
-#      logins on, on this PC only (127.0.0.1)
+#   2. the whole system (main.py: sales app, AI pictures, Studio, client links) with
+#      the login on everything (STATIC_TRACE_LOGIN=everything: each company sees
+#      only its own clients, quotes and price list), on this PC only (127.0.0.1)
 #   3. a Cloudflare quick tunnel: a public https address for it
 #
 #   powershell -ExecutionPolicy Bypass -File deploy\start_from_pc.ps1
@@ -34,7 +35,7 @@ if (-not $Python) {
   $Python = if (Test-Path $own) { $own } else { 'python' }
 }
 $logs = Join-Path $Data 'logs'
-New-Item -ItemType Directory -Force $logs, (Join-Path $Data 'visualizer') | Out-Null
+New-Item -ItemType Directory -Force $logs, (Join-Path $Data 'visualizer'), (Join-Path $Data 'office'), (Join-Path $Data 'catalog') | Out-Null
 $state = Join-Path $Data 'running.json'
 $urlFile = Join-Path $Data 'public_url.txt'
 $health = "http://127.0.0.1:$Port/health"
@@ -73,7 +74,7 @@ if ($AppOnly) {
 } elseif ($LocalOnly -and $tunnelUp) {
   throw 'It is online now. Stop it first (deploy\stop_from_pc.ps1) to run it on this PC only.'
 } elseif ($tunnelUp -and (Test-Up $health)) {
-  Write-Host "Already online at: $(Get-Content $urlFile -ErrorAction SilentlyContinue)/visualize/"
+  Write-Host "Already online at: $(Get-Content $urlFile -ErrorAction SilentlyContinue)/"
   Write-Host 'After an update, restart just the app with -AppOnly. To go offline: deploy\stop_from_pc.ps1'
   exit 0
 } else {
@@ -98,9 +99,14 @@ if ($AppOnly) {
 }
 $running | ConvertTo-Json | Set-Content $state
 
-# 2. The app, logins on, only reachable on this PC (the tunnel connects to it)
+# 2. The app, the login on everything, only reachable on this PC (the tunnel connects to it).
+# Everything it saves is in the data folder, apart from the code: logins and client
+# files, quotes and their PDFs and pictures (office), each company's price list (catalog).
 $env:VISUALIZE_DATA_DIR = $Data
 $env:VISUALIZE_PROJECTS_DIR = Join-Path $Data 'visualizer'
+$env:STATIC_TRACE_DATA_DIR = Join-Path $Data 'office'
+$env:CATALOG_STORE_DIR = Join-Path $Data 'catalog'
+$env:STATIC_TRACE_LOGIN = 'everything'
 if ($LocalOnly) { Remove-Item env:VIZ_SECURE_COOKIE -ErrorAction SilentlyContinue } else { $env:VIZ_SECURE_COOKIE = '1' }
 Remove-Item env:VIZ_AUTH -ErrorAction SilentlyContinue
 $keys = @{ OPENAI_API_KEY = 'openai.key'; GEMINI_API_KEY = 'gemini.key' }
@@ -123,7 +129,7 @@ if ($AllowPaidEngines) {
   Write-Host 'Paid engines are off (start with -AllowPaidEngines to use them).'
 }
 Start-Process -FilePath $Python -WorkingDirectory $repo -WindowStyle Hidden `
-  -ArgumentList '-m', 'uvicorn', 'visualize_app:app', '--app-dir', 'backend', '--host', '127.0.0.1', '--port', $Port, '--proxy-headers', '--forwarded-allow-ips', '127.0.0.1' `
+  -ArgumentList '-m', 'uvicorn', 'main:app', '--app-dir', 'backend', '--host', '127.0.0.1', '--port', $Port, '--proxy-headers', '--forwarded-allow-ips', '127.0.0.1' `
   -RedirectStandardOutput (Join-Path $logs 'app.log') -RedirectStandardError (Join-Path $logs 'app.err.log')
 foreach ($name in $ours) { Remove-Item "env:$name" }
 foreach ($i in 1..60) { if (Test-Up $health) { break }; Start-Sleep -Milliseconds 500 }
@@ -134,12 +140,12 @@ if (-not (Test-Up $health)) {
 }
 Write-Host "App running on http://127.0.0.1:$Port"
 if ($LocalOnly) {
-  Write-Host "On this PC only: http://127.0.0.1:$Port/visualize/"
+  Write-Host "On this PC only: http://127.0.0.1:$Port/"
   Write-Host 'Stop it with: powershell -ExecutionPolicy Bypass -File deploy\stop_from_pc.ps1'
   exit 0
 }
 if ($AppOnly) {
-  Write-Host "App restarted. Same address: $(Get-Content $urlFile -ErrorAction SilentlyContinue)/visualize/"
+  Write-Host "App restarted. Same address: $(Get-Content $urlFile -ErrorAction SilentlyContinue)/"
   exit 0
 }
 
@@ -162,6 +168,6 @@ if (-not $url) {
 Set-Content $urlFile $url
 try { Set-Clipboard $url } catch {}
 Write-Host ''
-Write-Host "Online at: $url/visualize/   (copied)"
+Write-Host "Online at: $url/   (copied)"
 Write-Host 'Give this to salespeople with their login. It changes if the PC or the tunnel restarts.'
 Write-Host 'Stop it all with: powershell -ExecutionPolicy Bypass -File deploy\stop_from_pc.ps1'

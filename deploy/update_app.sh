@@ -9,7 +9,7 @@
 set -euo pipefail
 NEW="${1:?folder of the new backend}"
 APP="${2:?app folder}"
-[ -f "$NEW/visualize_app.py" ] || { echo "Not the app's backend: $NEW"; exit 1; }
+[ -f "$NEW/main.py" ] && [ -f "$NEW/visualize.py" ] || { echo "Not the app's backend: $NEW"; exit 1; }
 MANIFEST="$APP/installed.sha256"  # what the last update put in place
 
 mkdir -p "$APP"

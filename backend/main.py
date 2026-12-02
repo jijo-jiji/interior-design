@@ -37,6 +37,7 @@ import os
 import re
 import secrets
 import tempfile
+import threading
 import base64
 from pathlib import Path
 
@@ -45,13 +46,17 @@ try:
     from backend.cutlist_generator import generate_cutlist_csv
     from backend import catalog as catalog_lib
     from backend.visualize import owner_pages, router as visualize_router
-    from backend.visualize_auth import current_user, gate as login_gate, home_company, login_everywhere
+    from backend.visualize_auth import (LOCAL_COMPANY, auth_on, current_user, gate as login_gate, home_company,
+                                        load as load_accounts, login_everywhere, read_json, write_json)
+    from backend import visualize_projects as client_files
 except ImportError:
     from dxf_exporter import generate_dxf
     from cutlist_generator import generate_cutlist_csv
     import catalog as catalog_lib
     from visualize import owner_pages, router as visualize_router
-    from visualize_auth import current_user, gate as login_gate, home_company, login_everywhere
+    from visualize_auth import (LOCAL_COMPANY, auth_on, current_user, gate as login_gate, home_company,
+                                load as load_accounts, login_everywhere, read_json, write_json)
+    import visualize_projects as client_files
 
 # HTTPS for the browser sales app (needs the `cryptography` package; without
 # it the server still runs, over http only).
@@ -64,6 +69,11 @@ except ImportError:
     office_https = None
 
 # ─── App ─────────────────────────────────────────────────────────────────────
+
+if os.environ.get("STATIC_TRACE_LOGIN", "").strip().lower() == "everything" and not auth_on():
+    # Online with nobody logged in would show every company's quotes to anyone.
+    raise RuntimeError("STATIC_TRACE_LOGIN=everything is for putting it online, so it doesn't run with "
+                       "VIZ_AUTH=off. Without logins, run it on the office network only.")
 
 app = FastAPI(
     title="Static Trace API",
@@ -188,6 +198,9 @@ class PlacedCabinet(BaseModel):
 
 class QuoteRequest(BaseModel):
     quote_id: str | None = None
+    # The client file the quote is for (the visualizer's client), when the quote was
+    # started from one. Without it the quote gets its own, or keeps the one it had.
+    client_id: str | None = None
     wall: WallSpec
     obstacles: list[ObstacleSpec] = []
     placed_cabinets: list[PlacedCabinet] = []
@@ -239,6 +252,7 @@ class LineItem(BaseModel):
 
 class QuoteResponse(BaseModel):
     client_url: str | None = None  # the link for the client: /c/<token>, opens without a login
+    client_id: str | None = None  # the client file (AI pictures): /visualize/?p=<client_id>
     quote_id: str
     salesperson_id: str
     created_at: str
@@ -292,6 +306,8 @@ def price_quote(
 @app.post("/quote", response_model=QuoteResponse)
 def create_quote(request: QuoteRequest, http: Request):
     quote_id = request.quote_id if (request.quote_id and request.quote_id.startswith("QT-")) else f"QT-{uuid.uuid4().hex[:8].upper()}"
+    if not _QUOTE_ID.fullmatch(quote_id):  # it names the quote's files: QT- and letters, digits, dashes only
+        raise HTTPException(status_code=400, detail="A quote number is QT- followed by letters, digits and dashes.")
 
     # A quote sent again keeps its company and client link; another company's
     # quote number can't be taken over.
@@ -373,9 +389,19 @@ def create_quote(request: QuoteRequest, http: Request):
         record["wall_finish"] = wall_finish
     if pictures:
         record["pictures"] = [f"/api/projects/{quote_id}/picture/{n}" for n in range(1, len(pictures) + 1)]
-    db = _load_projects_db()
-    db[quote_id] = record
-    _save_projects_db(db)
+    with _db_lock:
+        db = _load_projects_db()
+        now = db.get(quote_id)
+        if now is not None and company is not None and (now.get("company") or home_company()) != company:
+            raise HTTPException(status_code=409, detail="That quote number belongs to someone else.")
+        record["client_token"] = (now or {}).get("client_token") or record["client_token"]
+        # A client file named by the request only counts for a logged-in company (on the
+        # office network nobody logs in, so a quote keeps the file it had or gets its own).
+        named = request.client_id if company is not None else None
+        record["client_id"] = named or (now or before or {}).get("client_id")
+        record["client_id"] = _link_client_file(record)
+        db[quote_id] = record
+        _save_projects_db(db)
 
     return QuoteResponse(
         quote_id=quote_id,
@@ -387,17 +413,21 @@ def create_quote(request: QuoteRequest, http: Request):
         total_price=total_price,
         pdf_url=f"/pdf/{quote_id}",
         client_url=f"/c/{record['client_token']}",
+        client_id=record["client_id"],
     )
 
 
 # ─── Persistent Project Database ──────────────────────────────────────────────
-DB_PATH = os.path.join(os.path.dirname(__file__), "projects_db.json")
-PDF_DIR = os.path.join(os.path.dirname(__file__), "generated_pdfs")
+# Where quotes and their files live: next to this file on the office PC, or, online,
+# STATIC_TRACE_DATA_DIR (the data folder with the logins, kept apart from the code).
+_DATA_DIR = os.environ.get("STATIC_TRACE_DATA_DIR") or os.path.dirname(os.path.abspath(__file__))
+DB_PATH = os.path.join(_DATA_DIR, "projects_db.json")
+PDF_DIR = os.path.join(_DATA_DIR, "generated_pdfs")
 # Floor plan pictures, one per quote: kept out of projects_db.json, which
 # would grow by hundreds of KB per plan.
-PLAN_DIR = os.path.join(os.path.dirname(__file__), "plan_images")
+PLAN_DIR = os.path.join(_DATA_DIR, "plan_images")
 # Pictures of the design, a few per quote, kept out of projects_db.json too.
-PICTURE_DIR = os.path.join(os.path.dirname(__file__), "design_pictures")
+PICTURE_DIR = os.path.join(_DATA_DIR, "design_pictures")
 MAX_PICTURES = 6
 MAX_PICTURE_BYTES = 6 * 1024 * 1024
 _pdf_store: dict[str, str] = {}
@@ -406,7 +436,7 @@ _QUOTE_ID = re.compile(r"^QT-[A-Za-z0-9-]{1,40}$")
 MAX_PLAN_IMAGE_BYTES = 8 * 1024 * 1024
 # Wall photos the camera route measured from, kept with their corners as
 # labelled photos for training a corner finder (see _store_wall_photo).
-WALL_PHOTO_DIR = os.path.join(os.path.dirname(__file__), "wall_photos")
+WALL_PHOTO_DIR = os.path.join(_DATA_DIR, "wall_photos")
 MAX_WALL_PHOTO_BYTES = 8 * 1024 * 1024
 WALL_PHOTO_LONG_SIDE = 2400
 
@@ -620,22 +650,71 @@ def _store_pictures(quote_id: str, images: list[str]) -> list[tuple[str, str]]:
     return _picture_files(quote_id)
 
 
+# Requests run side by side (online, several companies at once): whatever reads the
+# quotes file, changes it and saves it holds this, so no change is lost.
+_db_lock = threading.RLock()
+
+
 def _load_projects_db() -> dict[str, Any]:
-    if os.path.exists(DB_PATH):
-        try:
-            with open(DB_PATH, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except Exception:
-            pass
-    return {}
+    try:
+        return read_json(DB_PATH)
+    except FileNotFoundError:
+        return {}
+    except ValueError as exc:  # never save over a file that can't be read
+        raise HTTPException(status_code=500, detail="The quotes file can't be read. Nothing was changed.") from exc
 
 
 def _save_projects_db(data: dict[str, Any]) -> None:
     try:
-        with open(DB_PATH, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
-    except Exception as e:
+        write_json(DB_PATH, data)
+    except OSError as e:
         print("[DB Error]", e)
+
+
+def _file_company(record: dict[str, Any]) -> str:
+    """Whose the quote's client file is: the quote's company; quotes from before the
+    logins, the server owner's company (with logins off, this PC's)."""
+    return record.get("company") or (home_company() if auth_on() else LOCAL_COMPANY)
+
+
+def _link_client_file(record: dict[str, Any]) -> str:
+    """The quote's client file, made or brought up to date (visualize_projects.link_quote)."""
+    return client_files.link_quote(record, _file_company(record), record.get("made_by") or "",
+                                   f"/c/{record['client_token']}" if record.get("client_token") else None)
+
+
+def link_old_quotes() -> int:
+    """Old data moved over: every quote that has no client file yet gets one. Runs when
+    the server starts; does nothing the second time. Returns how many it made."""
+    made = 0
+    with _db_lock:
+        try:
+            db = _load_projects_db()
+        except HTTPException as exc:
+            print("[client files]", exc.detail)
+            return 0
+        for quote_id, record in db.items():
+            if not isinstance(record, dict) or record.get("draft"):
+                continue
+            if client_files.has_file(record.get("client_id"), _file_company(record)):
+                continue
+            if not record.get("client_token"):
+                record["client_token"] = secrets.token_urlsafe(16)
+            record.setdefault("quote_id", quote_id)
+            record["client_id"] = client_files.link_quote(
+                record, _file_company(record), record.get("made_by") or "", f"/c/{record['client_token']}",
+                when=record.get("updated_at") or record.get("created_at"))
+            made += 1
+        if made:
+            _save_projects_db(db)
+    return made
+
+
+@app.on_event("startup")
+def _move_old_quotes_over() -> None:
+    made = link_old_quotes()
+    if made:
+        print(f"[client files] {made} quote(s) got their client file")
 
 
 def _normalize_project(project: dict[str, Any]) -> dict[str, Any]:
@@ -744,6 +823,7 @@ def _normalize_project(project: dict[str, Any]) -> dict[str, Any]:
 def _with_link(project: dict[str, Any]) -> dict[str, Any]:
     p = _normalize_project(project)
     p["client_url"] = f"/c/{p['client_token']}" if p.get("client_token") else None
+    p["ai_pictures"] = client_files.picture_count(p.get("client_id"))
     return p
 
 
@@ -768,11 +848,12 @@ def get_project(quote_id: str, request: Request):
 @app.post("/api/projects/{quote_id}/client-link")
 def make_client_link(quote_id: str, request: Request):
     """The client's link for a quote made before there were links."""
-    db = _load_projects_db()
-    project = _own(db.get(quote_id), request)
-    if not project.get("client_token"):
-        project["client_token"] = secrets.token_urlsafe(16)
-        _save_projects_db(db)
+    with _db_lock:
+        db = _load_projects_db()
+        project = _own(db.get(quote_id), request)
+        if not project.get("client_token"):
+            project["client_token"] = secrets.token_urlsafe(16)
+            _save_projects_db(db)
     return {"client_url": f"/c/{project['client_token']}"}
 
 
@@ -823,17 +904,19 @@ def upload_pictures(quote_id: str, body: PicturesUpload, request: Request):
         raise HTTPException(status_code=422, detail="No usable pictures (JPEG or PNG, within the size limit)")
     _write_pictures(quote_id, accepted)
     urls = [f"/api/projects/{quote_id}/picture/{n}" for n in range(1, len(accepted) + 1)]
-    db = _load_projects_db()
-    if quote_id in db:
-        db[quote_id]["pictures"] = urls
-    elif company is not None:
-        # Not sent yet: a draft that is this company's, so the pictures have an owner
-        # and a client link. The Studio doesn't list drafts; sending the quote takes it over.
-        db[quote_id] = {"quote_id": quote_id, "draft": True, "company": company, "made_by": current_user(request)["email"],
-                        "client_name": "", "created_at": datetime.utcnow().isoformat() + "Z", "pictures": urls,
-                        "client_token": secrets.token_urlsafe(16)}
-    if quote_id in db:
-        _save_projects_db(db)
+    with _db_lock:
+        db = _load_projects_db()
+        if quote_id in db:
+            db[quote_id]["pictures"] = urls
+        elif company is not None:
+            # Not sent yet: a draft that is this company's, so the pictures have an owner
+            # and a client link. The Studio doesn't list drafts; sending the quote takes it over.
+            db[quote_id] = {"quote_id": quote_id, "draft": True, "company": company,
+                            "made_by": current_user(request)["email"], "client_name": "",
+                            "created_at": datetime.utcnow().isoformat() + "Z", "pictures": urls,
+                            "client_token": secrets.token_urlsafe(16)}
+        if quote_id in db:
+            _save_projects_db(db)
     page = f"/api/client/{db[quote_id]['client_token']}/pictures" if company is not None else f"/pictures/{quote_id}"
     return {"count": len(urls), "urls": urls, "page_url": page}
 
@@ -879,42 +962,45 @@ def _pictures_html(quote_id: str, base: str) -> HTMLResponse:
 @app.put("/api/projects/{quote_id}")
 def update_project(quote_id: str, updated: dict[str, Any], request: Request):
     """Saves studio modifications (repositioned cabinets, style changes)."""
-    db = _load_projects_db()
-    project = _own(db.get(quote_id), request)
-    
-    # Handle cabinets update from either web or mobile schema
-    if "cabinets" in updated or "placed_cabinets" in updated:
-        raw_cabs = updated.get("cabinets") or updated.get("placed_cabinets") or []
-        project["cabinets"] = raw_cabs
-        project["placed_cabinets"] = raw_cabs
+    with _db_lock:
+        db = _load_projects_db()
+        project = _own(db.get(quote_id), request)
 
-    if "style" in updated or "style_archetype" in updated:
-        style = updated.get("style") or updated.get("style_archetype")
-        project["style"] = style
-        project["style_archetype"] = style
+        # Handle cabinets update from either web or mobile schema
+        if "cabinets" in updated or "placed_cabinets" in updated:
+            raw_cabs = updated.get("cabinets") or updated.get("placed_cabinets") or []
+            project["cabinets"] = raw_cabs
+            project["placed_cabinets"] = raw_cabs
 
-    # Explicit `in` check so the studio can clear the benchtop with null.
-    if "benchtop_material" in updated:
-        project["benchtop_material"] = updated["benchtop_material"]
+        if "style" in updated or "style_archetype" in updated:
+            style = updated.get("style") or updated.get("style_archetype")
+            project["style"] = style
+            project["style_archetype"] = style
 
-    if "wall" in updated:
-        project["wall"] = updated["wall"]
-    if "wall_finish" in updated:
-        project["wall_finish"] = _clean_wall_finish(updated["wall_finish"])
-    if "subtotal" in updated:
-        project["subtotal"] = updated["subtotal"]
-    if "gst" in updated:
-        project["gst"] = updated["gst"]
-    if "total_price" in updated:
-        project["total_price"] = updated["total_price"]
-    if "line_items" in updated:
-        project["line_items"] = updated["line_items"]
-    
-    project["updated_at"] = datetime.utcnow().isoformat() + "Z"
-    
-    normalized = _normalize_project(project)
-    db[quote_id] = normalized
-    _save_projects_db(db)
+        # Explicit `in` check so the studio can clear the benchtop with null.
+        if "benchtop_material" in updated:
+            project["benchtop_material"] = updated["benchtop_material"]
+
+        if "wall" in updated:
+            project["wall"] = updated["wall"]
+        if "wall_finish" in updated:
+            project["wall_finish"] = _clean_wall_finish(updated["wall_finish"])
+        if "subtotal" in updated:
+            project["subtotal"] = updated["subtotal"]
+        if "gst" in updated:
+            project["gst"] = updated["gst"]
+        if "total_price" in updated:
+            project["total_price"] = updated["total_price"]
+        if "line_items" in updated:
+            project["line_items"] = updated["line_items"]
+
+        project["updated_at"] = datetime.utcnow().isoformat() + "Z"
+
+        normalized = _normalize_project(project)
+        if normalized.get("client_token"):  # the client file shows the quote as it is now
+            normalized["client_id"] = _link_client_file(normalized)
+        db[quote_id] = normalized
+        _save_projects_db(db)
     return {"status": "updated", "project": normalized}
 
 
@@ -926,13 +1012,14 @@ def pay_project_deposit(quote_id: str, request: Request):
 
 
 def _deposit(quote_id: str):
-    db = _load_projects_db()
-    project = db[quote_id]
-    project["deposit_paid"] = 250.0
-    project["deposit_paid_at"] = datetime.utcnow().isoformat() + "Z"
-    project["updated_at"] = datetime.utcnow().isoformat() + "Z"
-    db[quote_id] = project
-    _save_projects_db(db)
+    with _db_lock:
+        db = _load_projects_db()
+        project = db[quote_id]
+        project["deposit_paid"] = 250.0
+        project["deposit_paid_at"] = datetime.utcnow().isoformat() + "Z"
+        project["updated_at"] = datetime.utcnow().isoformat() + "Z"
+        db[quote_id] = project
+        _save_projects_db(db)
     return {"status": "success", "deposit_paid": 250.0, "message": "Manufacturing queue reserved"}
 
 
@@ -1042,6 +1129,8 @@ def get_pdf(quote_id: str, request: Request):
 
 
 def _pdf_response(quote_id: str):
+    if not _QUOTE_ID.fullmatch(quote_id):  # never a path: "..\\x" would leave the folder on Windows
+        raise HTTPException(status_code=404, detail="PDF not found")
     path = _pdf_store.get(quote_id)
     if not path or not os.path.exists(path):
         # _pdf_store is in-memory, so after a restart fall back to the stored
@@ -1361,8 +1450,11 @@ app.mount("/portal", StaticFiles(directory=PORTAL_DIR, html=True), name="portal"
 # The sales app in a browser (Flutter web build): tool/build_web.sh or
 # tool/build_web.ps1 writes it here. Same server, so no CORS or address setup.
 SALES_DIR = os.path.join(os.path.dirname(__file__), "static", "sales")
-os.makedirs(SALES_DIR, exist_ok=True)
-app.mount("/sales", StaticFiles(directory=SALES_DIR, html=True), name="sales")
+try:
+    os.makedirs(SALES_DIR, exist_ok=True)
+except OSError:  # a read-only code folder online, without the build: /sales/ answers 404
+    pass
+app.mount("/sales", StaticFiles(directory=SALES_DIR, html=True, check_dir=False), name="sales")
 
 # ─── Device setup (trust the office server, once per tablet) ────────────────
 
@@ -1405,7 +1497,7 @@ app.mount("/visualize", StaticFiles(directory=VISUALIZE_DIR, html=True), name="v
 
 # ─── The client's link (opens without a login) ────────────────────────────────
 _CLIENT_TOKEN = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
-_NOT_FOR_CLIENTS = ("pdf_path", "client_token", "company", "made_by", "capture")
+_NOT_FOR_CLIENTS = ("pdf_path", "client_token", "company", "made_by", "capture", "client_id")
 
 
 def _by_client_token(token: str) -> dict[str, Any]:
@@ -1426,10 +1518,36 @@ def client_link(token: str):
 
 @app.get("/api/client/{token}")
 def client_proposal(token: str):
-    project = _normalize_project(_by_client_token(token))
+    """Everything the client sees on one page: the 3D design, the price, the PDF, and
+    the AI pictures of their own room (the one chosen, or all until one is)."""
+    found = _by_client_token(token)
+    project = _normalize_project(found)
     for key in _NOT_FOR_CLIENTS:
         project.pop(key, None)
+    photo, pictures = client_files.client_pictures(found.get("client_id"))
+    project["room_pictures"] = [f"/api/client/{token}/ai/{n}" for n in range(1, len(pictures) + 1)]
+    project["room_photo"] = f"/api/client/{token}/before" if photo else None
+    company = load_accounts()["companies"].get(_file_company(found)) or {}
+    project["company_name"] = company.get("name") or ""
     return project
+
+
+@app.get("/api/client/{token}/ai/{n}")
+def client_ai_picture(token: str, n: int):
+    found = _by_client_token(token)
+    _, pictures = client_files.client_pictures(found.get("client_id"))
+    if n < 1 or n > len(pictures):
+        raise HTTPException(status_code=404, detail="No such picture.")
+    return client_files.client_picture_file(found["client_id"], pictures[n - 1])
+
+
+@app.get("/api/client/{token}/before")
+def client_room_photo(token: str):
+    found = _by_client_token(token)
+    photo, _ = client_files.client_pictures(found.get("client_id"))
+    if not photo:
+        raise HTTPException(status_code=404, detail="No photo.")
+    return client_files.client_picture_file(found["client_id"], photo)
 
 
 @app.post("/api/client/{token}/deposit")
@@ -1468,8 +1586,13 @@ def download_mobile_apk():
         return FileResponse(target, filename="StaticTrace.apk", media_type="application/vnd.android.package-archive")
     raise HTTPException(status_code=404, detail="APK build not found")
 
+HOME_PAGE = os.path.join(os.path.dirname(__file__), "static", "home", "index.html")
+
+
 @app.get("/")
 def root_redirect():
+    if login_everywhere():  # online: the front page, with the sales app, the AI pictures and the Studio
+        return FileResponse(HOME_PAGE, headers={"Cache-Control": "no-cache"})
     return RedirectResponse(url="/studio")  # the office's front page; the visualizer is at /visualize/
 
 
@@ -1488,7 +1611,7 @@ async def _serve_all(servers: list[uvicorn.Server]) -> None:
 def _print_addresses(https_running: bool) -> None:
     ip = office_https.primary_lan_ip() if office_https else None
     host = ip or "localhost"
-    print("\nSS Love office server")
+    print("\nStatic Trace office server")
     if https_running:
         print(f"  Sales app (browser):    https://{host}:{HTTPS_PORT}/sales/")
         print(f"  Set up a tablet once:   http://{host}:{HTTP_PORT}/setup")
@@ -1533,7 +1656,7 @@ def serve(https: bool = True) -> None:
 if __name__ == "__main__":
     import argparse
 
-    parser = argparse.ArgumentParser(description="SS Love office server")
+    parser = argparse.ArgumentParser(description="Static Trace office server")
     parser.add_argument(
         "--dev",
         action="store_true",

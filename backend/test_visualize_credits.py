@@ -22,7 +22,8 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ.pop("VIZ_AUTH", None)  # logins on, as on a real server
 
-from backend import visualize as V, visualize_app, visualize_auth as A, visualize_credits as C, visualize_projects as P  # noqa: E402
+from backend import visualize as V, visualize_auth as A, visualize_credits as C, visualize_projects as P  # noqa: E402
+from backend.testing_modes import Online  # noqa: E402
 
 PASSWORD = "a-test-password"
 HASH = A.hash_password(PASSWORD)
@@ -44,6 +45,9 @@ def scratch(tmp_path, monkeypatch):
     monkeypatch.setattr(A, "SECRET_FILE", str(tmp_path / "session.key"))
     monkeypatch.setattr(A, "_fails", {})
     monkeypatch.setattr(P, "PROJECTS_DIR", str(tmp_path / "visualizer"))
+    # Starting the server (with TestClient(...)) gives old quotes their client files: not the sample's.
+    from backend import main
+    monkeypatch.setattr(main, "DB_PATH", str(tmp_path / "projects_db.json"))
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("GEMINI_IMAGE_MODEL", raising=False)
     monkeypatch.setenv("OPENAI_API_KEY", "dummy")  # OpenAI costs money here
@@ -78,7 +82,7 @@ def engine(monkeypatch):
 
 
 def client(email: str) -> TestClient:
-    c = TestClient(visualize_app.app)
+    c = Online()
     assert c.post("/api/visualize/auth/login", json={"email": email, "password": PASSWORD}).status_code == 200
     return c
 
@@ -396,7 +400,7 @@ def test_with_damaged_credits_nothing_is_spent_or_counted(owner, engine, damage)
     credit(owner, 4)
     with open(os.path.join(A.DATA_DIR, "credits.json"), "w") as f:
         f.write(damage)
-    c = TestClient(visualize_app.app, raise_server_exceptions=False)
+    c = Online(raise_server_exceptions=False)
     assert c.post("/api/visualize/auth/login", json={"email": "ali@alpha.test", "password": PASSWORD}).status_code == 200
     assert ask(c).status_code == 500
     assert engine["qualities"] == [] and A.pictures_this_month("alpha")[0] == 0
@@ -408,7 +412,7 @@ def test_when_the_cost_cant_be_set_aside_nothing_is_sent_or_counted(owner, engin
     def full(*args):
         raise OSError("disk full")
     monkeypatch.setattr(C, "_save", full)
-    c = TestClient(visualize_app.app, raise_server_exceptions=False)
+    c = Online(raise_server_exceptions=False)
     assert c.post("/api/visualize/auth/login", json={"email": "ali@alpha.test", "password": PASSWORD}).status_code == 200
     assert ask(c).status_code == 500
     assert engine["qualities"] == [] and A.pictures_this_month("alpha")[0] == 0
@@ -624,7 +628,7 @@ def test_while_yours_is_being_made_the_page_doesnt_say_you_cant(owner, ali, engi
 
 
 def test_mine_needs_a_login_and_a_known_engine(ali):
-    assert TestClient(visualize_app.app).get("/api/visualize/mine").status_code == 401
+    assert Online().get("/api/visualize/mine").status_code == 401
     assert ali.get("/api/visualize/mine?engine=nope").status_code == 400
 
 
@@ -638,7 +642,7 @@ def test_only_the_owner_sees_or_changes_the_credits(who, engine):
               c.put("/api/visualize/owner/company/bravo", json={"quota": 9999, "engines": ["openai", "gemini"]})):
         assert r.status_code == 403
     assert left() is None and A.load()["companies"]["bravo"]["quota"] == 100 and C._read()["limits"]["stopped"] is False
-    out = TestClient(visualize_app.app)
+    out = Online()
     assert out.get("/api/visualize/owner/credits").status_code == 401
     assert out.get("/visualize/credits.html", follow_redirects=False).status_code == 307
     assert c.get("/visualize/credits.html").status_code == 404

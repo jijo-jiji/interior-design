@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sun, Moon, Compass, RefreshCw, ChevronDown, Users, Factory, CloudOff, Tags, Camera } from 'lucide-react';
+import { Sun, Moon, Compass, RefreshCw, ChevronDown, Users, Factory, CloudOff, Tags, Camera, Sparkles } from 'lucide-react';
 import type { CameraView } from '../canvas/SceneCanvas';
 import type { RoomView } from '../canvas/floorPlan';
 import { SegmentedControl } from './ui';
@@ -23,6 +23,11 @@ interface HeaderProps {
   /** Saves a picture of the 3D view; off in Plan and Elevation. */
   onSavePicture: () => void;
   canSavePicture: boolean;
+  /** The client's proposal page: their own link, or the office's by quote number. */
+  clientPageHref: string;
+  /** The client's file in the visualizer, for AI pictures of their room (none yet: null). */
+  aiPictureHref: string | null;
+  aiPictures: number;
 }
 
 const VIEW_OPTIONS: { value: CameraView; label: string; title: string }[] = [
@@ -60,13 +65,16 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenPriceList,
   onSavePicture,
   canSavePicture,
+  clientPageHref,
+  aiPictureHref,
+  aiPictures,
 }) => {
   return (
     <header className="z-30 flex items-center gap-3 border-b border-line bg-surface-muted px-4 py-2">
       {/* ── Brand and client ──────────────────────────────────────────── */}
       <div className="flex min-w-0 shrink items-center gap-3">
         <div className="flex shrink-0 items-baseline gap-1.5 leading-none">
-          <span className="text-[15px] font-bold tracking-tight text-ink">SS Love</span>
+          <span className="text-[15px] font-bold tracking-tight text-ink">Static Trace</span>
           <span className="text-[13px] font-medium text-ink-muted">Studio</span>
         </div>
 
@@ -134,6 +142,19 @@ export const Header: React.FC<HeaderProps> = ({
           <Camera className="h-4 w-4 text-clay" aria-hidden />
           <span className={wideLabel}>Picture</span>
         </button>
+        {aiPictureHref && (
+          <a
+            href={aiPictureHref}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={`AI picture of the client's room, following this design (${aiPictures} so far; opens in a new tab)`}
+            title="AI picture of the client's room, following this design (opens in a new tab)"
+            className={actionClass}
+          >
+            <Sparkles className="h-4 w-4 text-clay" aria-hidden />
+            <span className={wideLabel}>AI picture{aiPictures > 0 ? ` (${aiPictures})` : ''}</span>
+          </a>
+        )}
         <button
           type="button"
           onClick={onOpenPriceList}
@@ -145,7 +166,7 @@ export const Header: React.FC<HeaderProps> = ({
           <span className={wideLabel}>Price list</span>
         </button>
         <a
-          href={`/portal/?id=${quoteId}`}
+          href={clientPageHref}
           target="_blank"
           rel="noreferrer"
           aria-label="Client's 3D page (opens in a new tab)"

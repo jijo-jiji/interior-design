@@ -1,8 +1,12 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:static_trace/features/intake/providers/consultation_provider.dart';
 import 'package:static_trace/features/intake/screens/intake_hub_screen.dart';
 import 'package:static_trace/features/viewer/utils/offline_store.dart';
@@ -122,5 +126,36 @@ void main() {
     await tester.tap(find.text("Continue Puan Aminah's design"));
     await tester.pumpAndSettle();
     expect(find.textContaining('QT-NEWEST'), findsOneWidget);
+  });
+
+  testWidgets("a client with a file in the visualizer gets an AI picture button",
+      (tester) async {
+    // The office answers the client list: one quote with its client file, one
+    // from an older office without.
+    final office = MockClient((request) async {
+      if (request.url.path == '/api/projects') {
+        return http.Response(
+            jsonEncode([
+              {'quote_id': 'QT-WITH', 'client_name': 'Puan Aminah', 'status': 'quote',
+               'total_price': 1000, 'client_id': 'abcdefgh23', 'ai_pictures': 2},
+              {'quote_id': 'QT-WITHOUT', 'client_name': 'Encik Lim', 'status': 'quote', 'total_price': 900},
+            ]),
+            200);
+      }
+      return http.Response('{}', 404);
+    });
+    await http.runWithClient(() async {
+      await pumpHome(tester);
+      await tester.tap(find.textContaining('Clients').first);
+      for (var i = 0; i < 5; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pump(const Duration(seconds: 1));
+      }
+    }, () => office);
+
+    expect(find.byKey(const Key('ai-picture-QT-WITH')), findsOneWidget);
+    expect(find.text('AI pictures (2)'), findsOneWidget);
+    expect(find.byKey(const Key('ai-picture-QT-WITHOUT')), findsNothing);
   });
 }

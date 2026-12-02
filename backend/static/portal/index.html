@@ -102,6 +102,13 @@
     <aside class="w-full lg:w-[420px] bg-[#FFFFFF] border-t lg:border-t-0 lg:border-l border-[#DDD5CA] flex flex-col shrink-0 overflow-y-auto max-h-[50vh] lg:max-h-full">
       <div class="p-5 space-y-5">
 
+        <!-- 0. Pictures of the client's own kitchen (AI), when the salesperson made some -->
+        <div id="ai-box" class="hidden space-y-2">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C]">Your kitchen, pictured</h3>
+          <div id="ai-pictures" class="space-y-3"></div>
+          <p class="text-[11px] text-[#7A6A5C]">Pictures for illustration. The sizes, the cabinets and the price follow the 3D design and this quote.</p>
+        </div>
+
         <!-- 1. Style & Material Customizer -->
         <div>
           <div class="flex items-center justify-between mb-2.5">
@@ -491,7 +498,8 @@
         // Update Header
         document.getElementById('header-client-name').textContent = `Proposal for ${project.client_name || 'Homeowner'}`;
         document.getElementById('header-quote-id').textContent = project.quote_id;
-        document.getElementById('portal-salesperson').textContent = project.salesperson_id || 'Static Trace Consultant';
+        document.getElementById('portal-salesperson').textContent = project.company_name || project.salesperson_id || 'Static Trace Consultant';
+        showRoomPictures(project);
 
         // Update Wall Info
         const wall = project.wall || {};
@@ -629,6 +637,33 @@
           btn.innerHTML = '<span>Authorize $250.00 & Lock Production Slot</span>';
         }
       }
+    }
+
+    // The AI pictures of the client's own kitchen: the photo as it is now, then the new cabinets.
+    function showRoomPictures(p) {
+      const pictures = Array.isArray(p.room_pictures) ? p.room_pictures : [];
+      if (!pictures.length) return;
+      const list = document.getElementById('ai-pictures');
+      list.innerHTML = '';
+      const add = (src, label) => {
+        const figure = document.createElement('figure');
+        const img = document.createElement('img');
+        img.src = src; img.alt = label; img.loading = 'lazy';
+        img.className = 'w-full h-auto max-h-[60vh] object-contain rounded-xl border border-[#DDD5CA] bg-[#F7F3ED]';
+        const caption = document.createElement('figcaption');
+        caption.className = 'text-[11px] text-[#7A6A5C] mt-1 flex justify-between gap-2';
+        const words = document.createElement('span');
+        words.textContent = label;
+        const save = document.createElement('a');
+        save.href = src; save.download = ''; save.textContent = 'Save';
+        save.className = 'font-semibold text-[#8f5238]';
+        caption.append(words, save);
+        figure.append(img, caption);
+        list.append(figure);
+      };
+      if (p.room_photo) add(p.room_photo, 'Your kitchen now');
+      pictures.forEach((src, i) => add(src, pictures.length > 1 ? `With the new cabinets (${i + 1} of ${pictures.length})` : 'With the new cabinets'));
+      document.getElementById('ai-box').classList.remove('hidden');
     }
 
     function downloadClientPdf() {

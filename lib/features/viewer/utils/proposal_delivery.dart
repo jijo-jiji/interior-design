@@ -2,10 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../shared/config.dart';
+import '../../../shared/platform/api_client.dart';
 
 /// Handing the finished proposal to the client.
 ///
@@ -26,6 +26,9 @@ class ProposalDelivery {
     required bool isOfflineQueued,
     // The page with the pictures of the design, when the office has them.
     String? picturesUrl,
+    // The client's own link from the office (/c/…), which opens without a
+    // login; without it, the office's link by quote number.
+    String? clientUrl,
   }) {
     final greeting =
         clientName.trim().isEmpty ? 'Hi!' : 'Hi ${clientName.trim()}!';
@@ -44,7 +47,7 @@ class ProposalDelivery {
     if (!isOfflineQueued) {
       buffer
         ..writeln()
-        ..writeln('View it in 3D: ${AppConfig.portalUrl(quoteId)}');
+        ..writeln('View it in 3D: ${clientUrl ?? AppConfig.portalUrl(quoteId)}');
     }
     if (picturesUrl != null && !isOfflineQueued) {
       buffer
@@ -103,17 +106,15 @@ class ProposalDelivery {
   /// Throws [ProposalUnavailable] with a message fit to show the salesperson.
   /// Works on Android and in a browser (no files involved).
   static Future<Uint8List> downloadProposalPdf(String quoteId) async {
-    final http.Response response;
-    try {
-      response = await http
-          .get(Uri.parse(AppConfig.pdfEndpoint(quoteId)))
-          .timeout(const Duration(seconds: 10));
-    } on TimeoutException {
-      throw const ProposalUnavailable('Cannot reach the studio.');
-    } catch (_) {
+    // With the app's login, like every request to the office.
+    final response = await ApiClient.getBytes(Uri.parse(AppConfig.pdfEndpoint(quoteId)));
+    if (response == null) {
       throw const ProposalUnavailable(
         'Cannot reach the studio. Reconnect and try again.',
       );
+    }
+    if (response.statusCode == 401) {
+      throw const ProposalUnavailable('Log in to the office first.');
     }
     if (response.statusCode == 404) {
       throw const ProposalUnavailable(
@@ -125,7 +126,7 @@ class ProposalDelivery {
         'The studio returned an error (${response.statusCode}).',
       );
     }
-    return response.bodyBytes;
+    return response.bytes ?? Uint8List(0);
   }
 
   /// In a browser, the browser's own PDF viewer (new tab) prints and saves.

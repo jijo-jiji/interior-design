@@ -96,7 +96,7 @@ Notes for the browser:
 Normally the office server's login covers only the AI visualizer: on the office
 network the tablets, the Studio and the quotes work without one. Started with
 `STATIC_TRACE_LOGIN=everything`, the login covers everything, with the same
-companies and people as the visualizer (`deploydmin_from_pc.ps1`, or the
+companies and people as the visualizer (`deploy\admin_from_pc.ps1`, or the
 Credits page):
 
 - Every page and the API need a login. A page sends you to the login page and
@@ -112,8 +112,34 @@ Credits page):
 - Open without a login: the login and invite pages, a client's link, a
   tablet's set-up (`/setup`) and the app's download.
 
-The sales app can't log in yet, so the tablets stop working in this mode. Use
-it for the server put online until the app has its login screen.
+The sales app logs in too: on a tablet it keeps its login (a token, for 30
+days), in a browser it uses the browser's. **Log out** is at the top of its home
+screen, which shows the company's name. When a login ends, the app, the Studio
+and the visualizer all go to the login and back.
+
+Online, `/` is a front page leading to the three parts: the sales app, the AI
+pictures and the Studio. `deploy\start_from_pc.ps1` and the rented server start
+it this way (see deploy/README.md).
+
+## One client file
+
+Every quote has a client file in the AI visualizer, made the first time it is
+sent from the sales app or the Studio, and kept up to date with it (old quotes
+get theirs when the server starts). So the visualizer's **Clients** list holds
+every client, with their quote number and price, and the quotes show how many
+AI pictures the client has.
+
+- **AI picture** (sales app client list, Studio header) opens the client's file
+  in the visualizer. Its picture follows the quote's cabinet plan: the cabinets,
+  their order and widths go into the picture's instructions (untick *The picture
+  follows the cabinet plan* to leave it out). The credit limits and the client's
+  consent work as before.
+- **One client link:** `/c/<link>` shows the 3D design, the price, the PDF and,
+  once there are some, the AI pictures of the client's own kitchen (the one
+  chosen, or all of them until one is). The visualizer's WhatsApp and link
+  buttons send this link for a client who has a quote.
+- Deleting a client with a quote in the visualizer removes their photo and
+  pictures; the client and the quote stay.
 
 ## The price list (catalogue)
 

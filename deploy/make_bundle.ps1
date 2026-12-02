@@ -1,7 +1,9 @@
-# Packs the visualizer for the server: the committed code plus the AI model
-# files (not kept in git). Client data and accounts are never included.
+# Packs Static Trace for the server: the committed code, the AI model files and
+# the sales app's browser build (neither kept in git). Client data, accounts and
+# the office's quotes are never included.
 #   powershell -File deploy\make_bundle.ps1
-# Makes visualizer-bundle.tgz in the repo folder; copy it to the server with scp.
+# Makes static-trace-bundle.tgz in the repo folder; copy it to the server with scp.
+# Build the sales app first (tool\build_web.ps1), or the server has none at /sales/.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
@@ -17,11 +19,14 @@ try {
     if (Test-Path "$models\$m") { Copy-Item -Recurse -Force "$models\$m" "$stage\backend\models\" }
     else { Write-Warning "Missing backend\models\$m - the automatic cabinet outline will be off on the server." }
   }
-  # The online server is the visualizer only: no client data, and none of the office's quotes.
+  $sales = Join-Path $root 'backend\static\sales\index.html'
+  if (Test-Path $sales) { Copy-Item -Recurse -Force (Join-Path $root 'backend\static\sales') "$stage\backend\static\" }
+  else { Write-Warning 'No sales app build (backend\static\sales): run tool\build_web.ps1 first, or /sales/ is empty on the server.' }
+  # No client data, and none of the office's quotes: online, each company starts with its own.
   Remove-Item -Recurse -Force "$stage\backend\data", "$stage\backend\projects_db.json" -ErrorAction SilentlyContinue
-  & $tar -czf visualizer-bundle.tgz -C $stage backend deploy
-  $mb = [math]::Round((Get-Item visualizer-bundle.tgz).Length / 1MB)
-  Write-Host "Made visualizer-bundle.tgz ($mb MB)"
+  & $tar -czf static-trace-bundle.tgz -C $stage backend deploy
+  $mb = [math]::Round((Get-Item static-trace-bundle.tgz).Length / 1MB)
+  Write-Host "Made static-trace-bundle.tgz ($mb MB)"
 } finally {
   Remove-Item -Recurse -Force $stage
 }

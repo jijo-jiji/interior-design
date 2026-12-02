@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# One-time setup of the AI Room Visualizer on a fresh Ubuntu 24.04 server.
+# One-time setup of Static Trace (sales app, AI pictures, Studio, client links) on a
+# fresh Ubuntu 24.04 server.
 # Run as root from the folder you unpacked the bundle into:
 #     sudo bash deploy/setup.sh [your-domain]
 # Without a domain it uses <server-ip>.sslip.io, a free name that points at
@@ -37,7 +38,7 @@ apt-get update -qq
 apt-get install -y -qq python3-venv python3-pip caddy ufw unattended-upgrades >/dev/null
 
 id viz >/dev/null 2>&1 || useradd --system --home "$APP" --shell /usr/sbin/nologin viz
-mkdir -p "$APP" "$DATA/visualizer"
+mkdir -p "$APP" "$DATA/visualizer" "$DATA/office" "$DATA/catalog"
 
 echo "==> Installing Python packages (a few minutes the first time)"
 [ -d "$APP/venv" ] || python3 -m venv "$APP/venv"
@@ -53,16 +54,23 @@ bash "$SRC/deploy/update_app.sh" "$SRC/backend" "$APP"
 
 if [ ! -f "$ENV_FILE" ]; then
   cat > "$ENV_FILE" <<EOF
-# Settings for the visualizer. Edit with: sudo nano $ENV_FILE
+# Settings for Static Trace. Edit with: sudo nano $ENV_FILE
 # then restart with: sudo systemctl restart visualizer
 VISUALIZE_DATA_DIR=$DATA
 VISUALIZE_PROJECTS_DIR=$DATA/visualizer
+STATIC_TRACE_DATA_DIR=$DATA/office
+CATALOG_STORE_DIR=$DATA/catalog
+STATIC_TRACE_LOGIN=everything
 VIZ_SECURE_COOKIE=1
 # Picture engines: paste a key after the = sign to turn one on.
 OPENAI_API_KEY=
 GEMINI_API_KEY=
 EOF
 fi
+# A server set up before the whole system went online: add what it needs now.
+for setting in "STATIC_TRACE_DATA_DIR=$DATA/office" "CATALOG_STORE_DIR=$DATA/catalog" "STATIC_TRACE_LOGIN=everything"; do
+  grep -q "^${setting%%=*}=" "$ENV_FILE" || echo "$setting" >> "$ENV_FILE"
+done
 chmod 600 "$ENV_FILE"
 chown -R viz:viz "$APP" "$DATA"
 chmod 700 "$DATA"
@@ -82,7 +90,7 @@ echo "==> Firewall: only SSH and web open"
 ufw allow OpenSSH >/dev/null && ufw allow 80/tcp >/dev/null && ufw allow 443/tcp >/dev/null
 ufw --force enable >/dev/null
 
-# Nightly copy of accounts and client projects, last 14 kept.
+# Nightly copy of logins, clients, quotes and price lists, last 14 kept.
 cat > /etc/cron.daily/visualizer-backup <<EOF
 #!/bin/sh
 mkdir -p /var/backups/visualizer

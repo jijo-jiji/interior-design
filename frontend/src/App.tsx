@@ -20,6 +20,7 @@ import { fromEntry, newModule, toEntry } from './layout/model';
 import { benchtopLinearMetres, benchtopNames, benchtopRates, priceLayout, readWallFinish, styleMultipliers, styleNames } from './pricing';
 import type { ServedCatalog, WallFinishChoice } from './pricing';
 import { FALLBACK_CATALOG } from './defaultCatalog';
+import { linksFor } from './clientLinks';
 
 const DEMO_PROJECT_ID = 'QT-992AC14B';
 const NUDGE_M = 0.05;
@@ -140,7 +141,9 @@ export const App: React.FC = () => {
       setIsOffline(false);
       // Only the first refresh opens a client; later ones leave the open work alone.
       if (!hasLoadedInitialProject.current) {
-        const initial = data.find((p) => (p.quote_id || p.id) === DEMO_PROJECT_ID) || data[0];
+        // ?quote=QT-… (from the visualizer's "Open in Studio") opens that client.
+        const wanted = new URLSearchParams(window.location.search).get('quote') || DEMO_PROJECT_ID;
+        const initial = data.find((p) => (p.quote_id || p.id) === wanted) || data[0];
         if (initial) {
           hasLoadedInitialProject.current = true;
           loadProject(initial);
@@ -359,6 +362,7 @@ export const App: React.FC = () => {
         onToggleMood={() => setLightingMood((m) => (m === 'day' ? 'evening' : 'day'))}
         quoteId={activeProjectId}
         clientName={clientName}
+        {...linksFor(projects.find((p) => (p.quote_id || p.id) === activeProjectId), activeProjectId)}
         onSync={handleSync}
         isSyncing={isSyncing}
         isOffline={isOffline}

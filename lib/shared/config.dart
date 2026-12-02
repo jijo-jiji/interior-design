@@ -56,4 +56,23 @@ class AppConfig {
   /// Client-facing 3D proposal the customer can open on their own phone.
   /// Reachable only from the same network as the backend.
   static String portalUrl(String quoteId) => '$backendBaseUrl/view/$quoteId';
+
+  /// Logging in to the office server (when its login covers everything).
+  static String get loginEndpoint => '$backendBaseUrl/api/visualize/auth/login';
+  static String get logoutEndpoint => '$backendBaseUrl/api/visualize/auth/logout';
+  static String get meEndpoint => '$backendBaseUrl/api/visualize/auth/me';
+
+  /// The client's file in the visualizer: AI pictures of their room that follow
+  /// the quote's cabinets (inside the owner's picture limits and the client's consent).
+  static String visualizerUrl(String clientId) =>
+      '$backendBaseUrl/visualize/?p=${Uri.encodeQueryComponent(clientId)}';
+
+  /// [path] from the server ("/c/…") as a full address.
+  static String absolute(String path) =>
+      path.startsWith('http') ? path : '$backendBaseUrl$path';
+
+  /// The client's own pictures page, from their link ("/c/<token>"): like
+  /// that link, it opens without a login.
+  static String clientPicturesUrl(String clientUrl) =>
+      '${absolute(clientUrl.replaceFirst('/c/', '/api/client/'))}/pictures';
 }

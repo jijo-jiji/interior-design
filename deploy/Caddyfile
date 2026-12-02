@@ -2,7 +2,8 @@
 {DOMAIN} {
 	encode gzip
 	request_body {
-		max_size 25MB
+		# A quote can carry its design pictures, the wall photo and the floor plan.
+		max_size 64MB
 	}
 	header {
 		Strict-Transport-Security "max-age=31536000"

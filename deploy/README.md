@@ -1,8 +1,19 @@
-# Putting the visualizer online
+# Putting Static Trace online
 
-Both ways below put **only the visualizer** online (`backend/visualize_app.py`).
-The office's quotes, prices and Studio stay in `backend/main.py`, which belongs on
-the office network and never online.
+Both ways below put **the whole system** online: the sales app (`/sales/`), the AI
+pictures (`/visualize/`), the Studio (`/studio/`), the clients' own links (`/c/…`)
+and a front page (`/`) that leads to all of them. It is `backend/main.py` with
+`STATIC_TRACE_LOGIN=everything`: one login for everything, and each company sees
+only its own clients, quotes, pictures and price list. A client's own link opens
+without a login, and shows only that client's proposal.
+
+Everything it saves stays in the data folder, apart from the code: logins and
+client files (`visualizer`), quotes with their PDFs and pictures (`office`), and
+each company's price list (`catalog`). The office's own quotes on this PC are not
+copied online: online, each company starts empty.
+
+On the office network nothing changes: `python backend/main.py` runs as before,
+with the login on the AI pictures only.
 
 ## Free, from this PC (for demos and the first companies)
 
@@ -19,10 +30,12 @@ address. You need no account and no payment.
   your own domain, or the rented server below.
 
 **What's needed:**
-- `cloudflared` at `C:\Users\User\cloudflared\cloudflared.exe`. This is
-  Cloudflare's signed release 2026.11.2, already downloaded.
-- ComfyUI at `C:\Users\User\ComfyUI`.
-- Accounts and client data go in `C:\Users\User\StaticTraceData`, kept apart
+- `cloudflared` at `%USERPROFILE%\cloudflared\cloudflared.exe` (Cloudflare's own
+  signed release).
+- ComfyUI at `%USERPROFILE%\ComfyUI` (optional: without it, pictures need a paid engine).
+- The sales app's browser build, made once after each change to the app:
+  `powershell -ExecutionPolicy Bypass -File tool\build_web.ps1`.
+- Accounts and client data go in `%USERPROFILE%\StaticTraceData`, kept apart
   from the code.
 
 **1. Try it on this PC first** (nobody else can open it). The first time, it asks for
@@ -33,7 +46,7 @@ never shown), and makes you the owner of this server:
 powershell -ExecutionPolicy Bypass -File deploy\start_from_pc.ps1 -LocalOnly -AllowPaidEngines
 ```
 
-**2. Set the limits.** Log in at <http://127.0.0.1:8013/visualize/> and open
+**2. Set the limits.** Log in at <http://127.0.0.1:8013/> and open
 **Credits**. Type the credit you have at OpenAI or Google, tick that engine for your
 company, choose what its salespeople use, and save. Then make a picture.
 
@@ -50,8 +63,8 @@ powershell -ExecutionPolicy Bypass -File deploy\admin_from_pc.ps1 add-user lovel
 Their boss gets `--admin` too. A company that should use a paid engine is ticked on
 the Credits page.
 
-**4. Go online.** This starts ComfyUI, the app (logins on) and the tunnel, then
-prints the public address and copies it:
+**4. Go online.** This starts ComfyUI, the app (the login on everything) and the
+tunnel, then prints the public address and copies it:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File deploy\start_from_pc.ps1
@@ -84,7 +97,7 @@ powershell -ExecutionPolicy Bypass -File deploy\stop_from_pc.ps1
 
 It says "Offline" only when the app and every tunnel to it have really stopped.
 
-Logs are in `C:\Users\User\StaticTraceData\logs`.
+Logs are in `%USERPROFILE%\StaticTraceData\logs`.
 
 ## Inviting companies to try it
 
@@ -115,8 +128,8 @@ link**). Photos are kept without the place and phone details the camera wrote in
 
 ## Rented cloud server
 
-These steps put the AI Room Visualizer on a rented Linux server with HTTPS,
-logins and a nightly backup. You do the account sign-up and payment yourself;
+These steps put Static Trace on a rented Linux server with HTTPS, logins and a
+nightly backup. You do the account sign-up and payment yourself;
 everything after that is copy and paste.
 
 ## Before you rent: how pictures get made on a cloud server
@@ -151,7 +164,7 @@ ssh-keygen -t ed25519
 ```
 
 Press Enter at each question. Then paste the contents of
-`C:\Users\User\.ssh\id_ed25519.pub` (the **.pub** file only) into the provider's
+`%USERPROFILE%\.ssh\id_ed25519.pub` (the **.pub** file only) into the provider's
 "SSH key" box. Keep the file without .pub private.
 
 ## 2. Pack the app on this PC
@@ -162,15 +175,16 @@ From the repo folder:
 powershell -ExecutionPolicy Bypass -File deploy\make_bundle.ps1
 ```
 
-This makes `visualizer-bundle.tgz` (about 175 MB). It contains the committed code
-plus the AI model files. It never includes client photos or accounts.
+This makes `static-trace-bundle.tgz` (about 200 MB). It contains the committed code,
+the AI model files and the sales app's browser build (make that first:
+`tool\build_web.ps1`). It never includes client photos, accounts or the office's quotes.
 
 ## 3. Copy it to the server and set it up
 
 Replace `SERVER_IP` with the address the provider shows:
 
 ```powershell
-scp visualizer-bundle.tgz root@SERVER_IP:/root/
+scp static-trace-bundle.tgz root@SERVER_IP:/root/
 ```
 
 ```powershell
@@ -180,7 +194,7 @@ ssh root@SERVER_IP
 Then, on the server:
 
 ```bash
-mkdir -p viz && tar -xzf visualizer-bundle.tgz -C viz && cd viz
+mkdir -p viz && tar -xzf static-trace-bundle.tgz -C viz && cd viz
 bash deploy/setup.sh
 ```
 
@@ -282,12 +296,12 @@ then; the page says so when the model is gone.
 ## Updating after code changes
 
 On this PC, commit and then run the make_bundle step again. Copy the new bundle
-over and run setup again. It keeps accounts, client projects, keys, and anything
-the app saved in its own folder; the old version stays in
+over and run setup again. It keeps accounts, clients, quotes, price lists, keys, and
+anything the app saved in its own folder; the old version stays in
 `/opt/visualizer/backend.previous` until the next update:
 
 ```bash
-rm -rf viz && mkdir viz && tar -xzf visualizer-bundle.tgz -C viz && cd viz && bash deploy/setup.sh
+rm -rf viz && mkdir viz && tar -xzf static-trace-bundle.tgz -C viz && cd viz && bash deploy/setup.sh
 ```
 
 ## Useful checks
@@ -306,5 +320,5 @@ scp root@SERVER_IP:/var/backups/visualizer/data-*.tgz .
 
 - Installs Python and Caddy, the web server that handles HTTPS.
 - Runs the app as its own locked-down user `viz` on 127.0.0.1:8000, behind Caddy.
-- Stores data in `/var/lib/visualizer` (accounts and client projects) and settings in `/etc/visualizer.env`.
+- Stores data in `/var/lib/visualizer` (logins and client files, `office` for quotes, `catalog` for price lists) and settings in `/etc/visualizer.env`.
 - Opens only SSH and web in the firewall, and turns on automatic security updates.

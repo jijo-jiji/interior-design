@@ -85,7 +85,7 @@ $('form').onsubmit = async e => {
     const d = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(d.detail || 'That did not work. Try again.');
     try { sessionStorage.removeItem('viz-invite'); } catch {}
-    location.href = '/visualize/';
+    location.href = d.everywhere ? '/' : '/visualize/';  // the front page when the login covers everything
   } catch (err) { fail(err.message); }
   finally { $('go').disabled = false; }
 };

@@ -42,6 +42,8 @@
     <div class="shrink-0 flex items-center gap-2">
       <span id="modeBadge" class="hidden sm:inline text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#EDE6DC] text-[#7A6A5C]">…</span>
       <span id="who" class="hidden text-[11px] text-[#7A6A5C] max-w-[14rem] truncate"></span>
+      <a href="/studio/" class="hidden xl:inline text-xs font-bold text-[#7A6A5C] px-2 py-1.5 hover:text-[#2C2724]">Studio</a>
+      <a href="/sales/" class="hidden xl:inline text-xs font-bold text-[#7A6A5C] px-2 py-1.5 hover:text-[#2C2724]">Sales app</a>
       <a id="creditsLink" href="/visualize/credits.html" class="hidden text-xs font-bold text-[#7A6A5C] px-2 py-1.5 hover:text-[#2C2724]">Credits</a>
       <button id="feedbackBtn" type="button" class="text-xs font-bold text-[#7A6A5C] px-2 py-1.5 hover:text-[#2C2724]">Feedback</button>
       <button id="logout" type="button" class="hidden text-xs font-bold text-[#7A6A5C] px-2 py-1.5 hover:text-[#2C2724]">Log out</button>
@@ -93,6 +95,13 @@
           </select>
         </label>
         <p id="projectState" class="text-[11px] text-[#7A6A5C] mt-1">Every picture is saved under this client. Open old clients from <b>Clients</b> at the top.</p>
+        <div id="quoteBox" class="hidden mt-2 border border-[#EDE6DC] bg-[#F7F3ED] rounded-xl p-3 space-y-2">
+          <p id="quoteRow" class="text-xs"><b id="quoteLine" data-no-i18n></b> <a id="toQuote" href="/studio/" target="_blank" rel="noopener" class="ml-1 font-bold underline">Open in Studio</a></p>
+          <div id="planRow" class="space-y-1">
+            <label class="flex items-start gap-2 text-[12px]"><input id="followPlan" type="checkbox" checked class="mt-0.5 accent-[#2C2724]" /> <span>The picture follows the cabinet plan:</span></label>
+            <p id="planText" data-no-i18n class="text-[11px] text-[#7A6A5C]"></p>
+          </div>
+        </div>
         <div class="flex items-center gap-3 mt-2">
           <a id="measure" href="/visualize/measure.html" class="text-sm font-bold border border-[#2C2724] rounded-lg px-3 py-1.5">Measure walls (3D)</a>
           <button id="delClient" type="button" class="hidden text-[11px] text-[#B0623F] underline">Delete this client</button>
@@ -310,6 +319,8 @@ fetch('/api/visualize/auth/me').then(r => r.ok ? r.json() : null).then(m => {
   if (!m.auth) return;
   $('teamBox').classList.toggle('hidden', m.role !== 'admin');
   $('who').textContent = `${m.name || m.email} · ${m.company_name}`;
+  // The name the client sees in the message: the company's own, until someone types another.
+  if (!$('company').value.trim() && m.company_name) $('company').value = m.company_name;
   $('who').classList.add('md:inline'); $('logout').classList.remove('hidden');
   if (!$('company').value) { $('company').value = m.company_name; updateWhatsApp(); }
 }).finally(() => applyRole());
@@ -579,6 +590,7 @@ async function generate(count = 1, quality = null) {
       fd.append('local_model', $('localModel').value);
       if (mask) fd.append('mask', mask, 'mask.png');
       if (project) fd.append('project_id', project.id);
+      if (project?.plan) fd.append('follow_plan', String($('followPlan').checked));
       fd.append('consent_cloud', String(sample || $('consentCloud').checked));
       fd.append('consent_training', String(!sample && $('consentTraining').checked));
       fd.append('background', 'true');  // the picture is made as a job; we ask for it below
@@ -758,7 +770,21 @@ function setProject(p) {
   $('delClient').classList.toggle('hidden', !p);
   $('measure').href = p ? `/visualize/measure.html?p=${p.id}` : '/visualize/measure.html';
   if (p) $('clientLang').value = p.lang || $('clientLang').value;
+  showQuote(p);
   updateWhatsApp();
+}
+const money = n => Number(n || 0).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// The client's quote (from the sales app or the Studio) and the cabinet plan the picture follows.
+function showQuote(p) {
+  const q = p?.quote, plan = p?.plan || '';
+  $('quoteBox').classList.toggle('hidden', !(q || plan));
+  $('quoteRow').classList.toggle('hidden', !q);
+  if (q) {
+    $('quoteLine').textContent = I18N.t('Quote {0} · RM {1}', q.id, money(q.total));
+    $('toQuote').href = '/studio/?quote=' + encodeURIComponent(q.id);
+  }
+  $('planRow').classList.toggle('hidden', !plan);
+  $('planText').textContent = plan;
 }
 async function api(url, opts) {
   const res = await fetch(url, opts);
@@ -839,9 +865,11 @@ async function loadProjects() {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'w-full flex gap-3 items-center text-left border border-[#DDD5CA] rounded-xl p-2 hover:border-[#2C2724]' + (project?.id === p.id ? ' bg-[#F7F3ED]' : '');
-      b.innerHTML = `<img src="${p.thumb_url || ''}" alt="" class="w-20 h-14 object-cover rounded-lg shrink-0 bg-[#EDE6DC]" />` +
+      b.innerHTML = (p.thumb_url ? `<img src="${p.thumb_url}" alt="" class="w-20 h-14 object-cover rounded-lg shrink-0 bg-[#EDE6DC]" />`
+        : '<span class="w-20 h-14 rounded-lg shrink-0 bg-[#EDE6DC]"></span>') +
         `<span class="min-w-0"><span class="block font-bold text-sm truncate">${esc(p.client)}</span>` +
-        `<span class="block text-[11px] text-[#7A6A5C] truncate">${esc(p.phone || 'No phone')} · ${p.versions} picture${p.versions === 1 ? '' : 's'} · ${ago(p.updated)}</span></span>`;
+        `<span class="block text-[11px] text-[#7A6A5C] truncate">${esc(p.phone || 'No phone')} · ${p.versions} picture${p.versions === 1 ? '' : 's'} · ${ago(p.updated)}</span>` +
+        (p.quote_id ? `<span class="block text-[11px] font-bold text-[#3D6B69] truncate">${esc(p.quote_id)} · RM ${money(p.total)}</span>` : '') + '</span>';
       b.onclick = () => openProject(p.id);
       list.appendChild(b);
     });
@@ -876,7 +904,7 @@ async function openProject(id) {
     if (!p.photo_url) {  // measured, no photo yet
       file = null;
       $('paintBox').classList.add('hidden');
-      $('dropText').textContent = 'Walls measured · tap to add the room photo';
+      $('dropText').textContent = p.measure ? 'Walls measured · tap to add the room photo' : "Tap to upload or drop a photo of the client's kitchen";
       $('go').disabled = $('goMany').disabled = true;
       $('goText').textContent = 'Add a room photo first';
       $('result').classList.add('hidden'); $('empty').classList.remove('hidden');
@@ -911,15 +939,20 @@ async function openProject(id) {
 $('logout').onclick = async () => { await fetch('/api/visualize/auth/logout', { method: 'POST' }); location.href = '/visualize/login.html'; };
 $('delClient').onclick = async () => {
   if (!project || busy) return;
-  if (!confirm(I18N.t('Delete {0} and all {1} pictures? This cannot be undone.', project.client, project.versions.length))) return;
+  const asked = project.quote
+    ? I18N.t('Delete the photo and all {0} pictures of {1}? The client and quote {2} stay. This cannot be undone.', project.versions.length, project.client, project.quote.id)
+    : I18N.t('Delete {0} and all {1} pictures? This cannot be undone.', project.client, project.versions.length);
+  if (!confirm(asked)) return;
   try {
-    await api(`/api/visualize/projects/${project.id}`, { method: 'DELETE' });
+    const kept = (await api(`/api/visualize/projects/${project.id}`, { method: 'DELETE' })).kept ? project.id : null;
     $('newClient').click();
+    if (kept) openProject(kept);
   } catch (err) { showError(err.message); }
 };
 
 // ─── Client link: the client opens the before/after on their own phone ───
-const linkUrl = () => project?.share_url ? location.origin + project.share_url : '';
+const proposalUrl = () => project?.quote?.client_url ? location.origin + project.quote.client_url : '';
+const linkUrl = () => proposalUrl() || (project?.share_url ? location.origin + project.share_url : '');
 // The link only goes out once a real picture is saved, so the client never opens an empty page.
 async function ensureLink() {
   if (!project || !project.versions.length) {
@@ -927,6 +960,7 @@ async function ensureLink() {
       ? I18N.t('This demo picture is not saved, so it cannot be sent. The owner needs to turn on a picture engine.')
       : I18N.t('Make a picture first. The link would show the client an empty page.'));
   }
+  if (proposalUrl()) return proposalUrl();  // their proposal shows the pictures too
   if (!project.share_url) {
     const p = await api(`/api/visualize/projects/${project.id}/share`, { method: 'POST' });
     project.share_url = p.share_url; project.share_until = p.share_until;
@@ -949,6 +983,7 @@ $('link').onclick = async () => {
     const url = await ensureLink();
     try { await navigator.clipboard.writeText(url); noteShow(I18N.t('Link copied: {0}', url)); }
     catch { noteShow(I18N.t('Client link: {0}', url)); }
+    if (proposalUrl()) { $('shareNote').textContent += I18N.t(' It shows the design, the price and the pictures.'); return; }
     if (project.share_until) $('shareNote').textContent += ' ' + I18N.t('It works until {0}.', niceDate(project.share_until.slice(0, 10)));
     if (!project.picked) $('shareNote').textContent += I18N.t(' (It shows every picture until you tick "This is the one I chose".)');
   } catch (err) { noteShow(err.message); }
@@ -965,6 +1000,11 @@ function waNumber(raw) {
 function waText() {
   const name = $('client').value.trim(), company = $('company').value.trim(), link = linkUrl();
   const ms = clientLang() === 'ms';
+  if (proposalUrl()) {  // one link: the design, the price and the pictures
+    const hey = ms ? `Hai${name ? ' ' + name : ''}, ini dapur anda: reka bentuk, harga dan gambar dapur anda sendiri.`
+      : `Hi${name ? ' ' + name : ''}, here is your kitchen: the design, the price and pictures of your own kitchen.`;
+    return `${hey} ${link}${company ? '\n' + company : ''}`;
+  }
   const hi = ms ? `Hai${name ? ' ' + name : ''}, ini gambaran dapur anda dengan kabinet baharu.` : `Hi${name ? ' ' + name : ''}, here is how your kitchen could look with the new cabinets.`;
   const see = ms ? `Lihat sebelum dan selepas di sini: ${link}` : `See the before and after here: ${link}`;
   return `${hi} ${see}${company ? '\n' + company : ''}`;

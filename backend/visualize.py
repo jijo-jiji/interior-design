@@ -49,13 +49,15 @@ try:
                                         sales_engine, router as auth_router)
     from backend.visualize_credits import (NoCredit, allowed_quality, for_user, gemini_cost, hold, openai_cost, out_of_credit,
                                            release, settle, add_feedback, pages as owner_pages, router as credits_router)
-    from backend.visualize_projects import own_project, record_consent, router as projects_router, save_version, share_router
+    from backend.visualize_projects import (own_project, plan_text, record_consent, router as projects_router,
+                                            save_version, share_router)
 except ImportError:  # run from inside backend/
     from visualize_auth import (ENGINES, costs_money, current_user, engine_for, give_back, pictures_this_month, reserve_picture,
                                 sales_engine, router as auth_router)
     from visualize_credits import (NoCredit, allowed_quality, for_user, gemini_cost, hold, openai_cost, out_of_credit,
                                    release, settle, add_feedback, pages as owner_pages, router as credits_router)
-    from visualize_projects import own_project, record_consent, router as projects_router, save_version, share_router
+    from visualize_projects import (own_project, plan_text, record_consent, router as projects_router, save_version,
+                                    share_router)
 
 router = APIRouter(prefix="/api/visualize", tags=["visualize"])
 
@@ -149,8 +151,10 @@ KEEP_ROOM = (
 
 
 def build_prompt(style: str, finish: str, countertop: str, hardware: str, notes: str,
-                 mode: str = "renovate", wording: str = "v1") -> str:
-    """Short, direct edit instructions; instruction-edit models follow these best."""
+                 mode: str = "renovate", wording: str = "v1", plan: str = "") -> str:
+    """Short, direct edit instructions; instruction-edit models follow these best.
+    ``plan`` is the client's cabinet plan in words (visualize_projects.plan_text):
+    with it, the new cabinets are laid out as in the quote."""
     try:
         door, colour, top, handles = (
             STYLES[style], FINISHES[finish], COUNTERTOPS[countertop], HARDWARE[hardware])
@@ -166,7 +170,8 @@ def build_prompt(style: str, finish: str, countertop: str, hardware: str, notes:
             f"Replace every existing kitchen cabinet door and drawer front with new {door}, "
             f"painted {colour}. None of the old door shape, panels or colour may remain. "
             f"Replace the existing countertop with a {top}. Use {handles}. "
-            + every + "Do not add an island or any new cabinets. " + KEEP_ROOM
+            + every + (f"Lay the new cabinets out as in this plan: {plan}. Do not add an island. " if plan
+                       else "Do not add an island or any new cabinets. ") + KEEP_ROOM
         )
     elif mode == "renovate":
         prompt = (
@@ -174,12 +179,15 @@ def build_prompt(style: str, finish: str, countertop: str, hardware: str, notes:
             f"painted {colour}. None of the old door shape, panels or colour may remain. "
             f"Replace the existing countertop with a {top}. Use {handles}. "
             "Change every cabinet in the photo, upper and lower, on every wall: none may keep its old "
-            "colour or doors. Do not add an island or any new cabinets. " + KEEP_ROOM
+            "colour or doors. "
+            + (f"Lay the new cabinets out as in this plan: {plan}. Do not add an island. " if plan
+               else "Do not add an island or any new cabinets. ") + KEEP_ROOM
         )
     else:
         prompt = (
             f"Add a fitted kitchen along the back wall: base and wall cabinets with {colour} {door}, "
-            f"a {top} and {handles}. " + KEEP_ROOM
+            f"a {top} and {handles}. "
+            + (f"Lay it out as in this plan: {plan}. " if plan else "") + KEEP_ROOM
         )
     if notes.strip():
         prompt += f" Also: {notes.strip()[:300]}"
@@ -871,6 +879,7 @@ async def visualize(
     background: bool = Form(False),
     consent_cloud: bool = Form(False),
     consent_training: bool = Form(False),
+    follow_plan: bool = Form(True),
 ):
     if local_model not in COMFYUI_WORKFLOWS:
         raise HTTPException(status_code=400, detail="local_model must be flux_kontext or qwen_edit.")
@@ -890,15 +899,18 @@ async def visualize(
     if len(mask_bytes) > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=400, detail="Mask is larger than 20 MB.")
 
+    plan = ""
     if project_id:
-        own_project(project_id, request)  # 404 now, not after a 3-minute render
+        client_file = own_project(project_id, request)  # 404 now, not after a 3-minute render
+        # The quote's cabinets (or the measure page's), so the picture matches what is sold.
+        plan = plan_text(client_file) if follow_plan else ""
     provider = engine_for(request, provider)  # salespeople get the engine their owner picked
     cloud = provider in CLOUD and costs_money(provider)  # the photo leaves this server
     if cloud and not consent_cloud:
         raise HTTPException(status_code=400, detail=NEEDS_CONSENT.format(CLOUD[provider]))
     user = current_user(request)
     company, owner = user["company"], bool(user.get("owner"))  # the owner of the server has no limits
-    prompt = build_prompt(style, finish, countertop, hardware, notes, mode, RECIPES[recipe]["wording"])
+    prompt = build_prompt(style, finish, countertop, hardware, notes, mode, RECIPES[recipe]["wording"], plan)
     filename = os.path.basename(photo.filename or "room.png")
     content_type = photo.content_type
     quality = allowed_quality(provider, quality, owner)
@@ -934,7 +946,7 @@ async def visualize(
             if project_id and made:
                 meta = {"style": style, "finish": finish, "countertop": countertop, "hardware": hardware, "notes": notes,
                         "mode": mode, "quality": quality, "provider": provider, "local_model": local_model,
-                        "recipe": recipe, "seed": seed, "prompt": prompt}
+                        "recipe": recipe, "seed": seed, "prompt": prompt, "followed_plan": bool(plan)}
                 out["version"] = save_version(project_id, result, meta, mask_bytes or None)
             return out
         except NoCredit:

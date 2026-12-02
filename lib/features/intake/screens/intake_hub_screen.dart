@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../shared/config.dart';
 import '../../../shared/labels.dart';
 import '../../../shared/money.dart';
@@ -78,6 +80,30 @@ class _IntakeHubScreenState extends ConsumerState<IntakeHubScreen> {
         _isLoading = false;
       });
     }
+  }
+
+  /// The client's file in the visualizer, for an AI picture of their room that
+  /// follows this quote. In a browser a new tab; on a tablet the browser app.
+  Future<void> _openAiPicture(String clientId) async {
+    var opened = false;
+    try {
+      opened = await launchUrl(Uri.parse(AppConfig.visualizerUrl(clientId)),
+          mode: kIsWeb ? LaunchMode.platformDefault : LaunchMode.externalApplication,
+          webOnlyWindowName: '_blank');
+    } catch (_) {
+      opened = false;
+    }
+    if (!opened && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text("Couldn't open the AI pictures. Try again from the office.")));
+    }
+  }
+
+  /// Logs out of the office (the browser's cookie too) and opens the login.
+  Future<void> _logOut() async {
+    await ApiClient.postJson(Uri.parse(AppConfig.logoutEndpoint), const {});
+    await ApiClient.setSession(null);
+    if (mounted) context.go('/login');
   }
 
   Future<void> _sendWaiting() async {
@@ -212,7 +238,7 @@ class _IntakeHubScreenState extends ConsumerState<IntakeHubScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  SalesConfig.brandName,
+                  ApiClient.companyName ?? SalesConfig.brandName,
                   style: context.textTheme.titleMedium
                       ?.copyWith(color: context.colors.onSurface),
                 ),
@@ -238,6 +264,13 @@ class _IntakeHubScreenState extends ConsumerState<IntakeHubScreen> {
             ),
             label: Text(waiting ? '$_waitingToSend to send' : 'All sent'),
           ),
+          if (ApiClient.hasSession)
+            IconButton(
+              key: const Key('log-out'),
+              tooltip: 'Log out',
+              icon: const Icon(Icons.logout_rounded, color: AppTheme.textSecondary),
+              onPressed: _logOut,
+            ),
         ],
       ),
     );
@@ -447,11 +480,17 @@ class _IntakeHubScreenState extends ConsumerState<IntakeHubScreen> {
                       padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
                       itemCount: visible.length,
                       separatorBuilder: (_, __) => const SizedBox(height: 10),
-                      itemBuilder: (context, i) => _ClientCard(
-                        project: visible[i],
-                        unsent: _isUnsent(visible[i]),
-                        onTap: () => _openProject(visible[i]),
-                      ),
+                      itemBuilder: (context, i) {
+                        final clientId = visible[i]['client_id'];
+                        return _ClientCard(
+                          project: visible[i],
+                          unsent: _isUnsent(visible[i]),
+                          onTap: () => _openProject(visible[i]),
+                          onAiPicture: clientId is String && clientId.isNotEmpty
+                              ? () => _openAiPicture(clientId)
+                              : null,
+                        );
+                      },
                     ),
         ),
       ],
@@ -726,10 +765,15 @@ class _ClientCard extends StatelessWidget {
   final bool unsent;
   final VoidCallback onTap;
 
+  /// Opens the client's file in the visualizer; null when the office has none
+  /// for them (not sent yet, or an older office).
+  final VoidCallback? onAiPicture;
+
   const _ClientCard({
     required this.project,
     required this.unsent,
     required this.onTap,
+    this.onAiPicture,
   });
 
   @override
@@ -817,12 +861,31 @@ class _ClientCard extends StatelessWidget {
                     color: AppTheme.accent, size: 18),
               ],
             ),
+            // On its own line: next to the status it doesn't fit on a phone.
+            if (onAiPicture != null)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: Key('ai-picture-${project['quote_id']}'),
+                  onPressed: onAiPicture,
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(48, 44),
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                  ),
+                  icon: const Icon(Icons.auto_awesome_outlined, size: 18),
+                  label: Text(_aiLabel(project['ai_pictures'])),
+                ),
+              ),
           ],
         ),
       ),
     );
   }
 }
+
+/// "AI picture", or "AI pictures (2)" once there are some.
+String _aiLabel(Object? count) =>
+    count is int && count > 0 ? 'AI pictures ($count)' : 'AI picture';
 
 class _EmptyClients extends StatelessWidget {
   final bool hasAny;

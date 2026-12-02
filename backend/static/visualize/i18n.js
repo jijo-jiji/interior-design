@@ -10,6 +10,30 @@
     '(owner only)': '(pemilik sahaja)',
     '(admins only)': '(admin sahaja)',
     '+ New client': '+ Pelanggan baharu',
+    'Studio': 'Studio',
+    'Sales app': 'Aplikasi jualan',
+    'Open in Studio': 'Buka dalam Studio',
+    // ─── Front page (/) ───
+    'What would you like to do?': 'Apa yang anda mahu buat?',
+    'Every client is in one list: their measure, 3D design, quote and AI pictures.':
+      'Semua pelanggan dalam satu senarai: ukuran, reka bentuk 3D, sebut harga dan gambar AI mereka.',
+    "At the client's home": 'Di rumah pelanggan',
+    'Clients and pictures': 'Pelanggan dan gambar',
+    'At the office': 'Di pejabat',
+    'AI pictures': 'Gambar AI',
+    'Measure the kitchen, design it in 3D and send the quote on WhatsApp.':
+      'Ukur dapur, reka dalam 3D dan hantar sebut harga melalui WhatsApp.',
+    "See the new cabinets in the client's own room, following their quote.":
+      'Lihat kabinet baharu dalam dapur pelanggan sendiri, ikut sebut harga mereka.',
+    'Fine-tune a design on a big screen, and keep your price list.':
+      'Kemaskan reka bentuk pada skrin besar, dan urus senarai harga anda.',
+    'On a tablet, open the sales app from its icon, or add this page to the home screen.':
+      'Di tablet, buka aplikasi jualan dari ikonnya, atau tambah halaman ini ke skrin utama.',
+    'The picture follows the cabinet plan:': 'Gambar ikut pelan kabinet:',
+    'Quote {0} · RM {1}': 'Sebut harga {0} · RM {1}',
+    'Delete the photo and all {0} pictures of {1}? The client and quote {2} stay. This cannot be undone.':
+      'Padam gambar dapur dan kesemua {0} gambar {1}? Pelanggan dan sebut harga {2} kekal. Ini tidak boleh dibatalkan.',
+    ' It shows the design, the price and the pictures.': ' Ia tunjuk reka bentuk, harga dan gambar.',
     '1 · Room photo': '1 · Gambar dapur',
     '2 · Door style': '2 · Jenis pintu',
     '3 · Colour / finish': '3 · Warna / kemasan',

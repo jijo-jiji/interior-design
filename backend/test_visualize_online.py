@@ -1,9 +1,10 @@
-"""The visualizer's logins, its picture limit, and the two servers it runs in.
+"""The visualizer's logins, its picture limit, and the two ways the server runs.
 
-main.py is the office server: the login covers the visualizer only, so the
-tablets and the clients' quote pages keep working. visualize_app.py is the one
-to put online: the visualizer alone. Engines here are stand-ins; nothing is sent
-anywhere and nothing is charged.
+On the office network (main.py as it is) the login covers the visualizer only, so
+the tablets and the clients' quote pages keep working. Online
+(STATIC_TRACE_LOGIN=everything, see testing_modes.Online) the login covers
+everything and each company sees only its own. Engines here are stand-ins; nothing
+is sent anywhere and nothing is charged.
 
 Run from the repo root:  python -m pytest backend/test_visualize_online.py
 """
@@ -29,7 +30,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 os.environ.pop("VIZ_AUTH", None)  # logins on, as on a real server
 
-from backend import main, visualize as V, visualize_app, visualize_auth as A, visualize_credits as C, visualize_projects as P  # noqa: E402
+from backend import main, visualize as V, visualize_auth as A, visualize_credits as C, visualize_projects as P  # noqa: E402
+from backend.testing_modes import Office, Online  # noqa: E402
 
 PASSWORD = "a-test-password"
 HASH = A.hash_password(PASSWORD)  # slow on purpose, so once
@@ -103,13 +105,13 @@ def login(client: TestClient, email: str) -> TestClient:
 
 @pytest.fixture
 def office():
-    with TestClient(main.app, follow_redirects=False) as c:
+    with Office(follow_redirects=False) as c:
         yield c
 
 
 @pytest.fixture
 def online():
-    with TestClient(visualize_app.app, follow_redirects=False) as c:
+    with Online(follow_redirects=False) as c:
         yield c
 
 
@@ -171,41 +173,68 @@ def test_options_and_mask_ask_for_a_login_even_without_the_gate(monkeypatch):
     assert c.get("/api/visualize/projects").status_code == 401
 
 
-# ─── 2. The online server: the visualizer and nothing else ───────────────────
+# ─── 2. Online: everything behind the login, each company its own ──────────────
 
-def test_the_online_server_has_none_of_the_offices_routes(online):
-    login(online, "boss@bravo.test")
-    office_only = sorted({r.path for r in main.app.routes if getattr(r, "path", "")
-                          and not r.path.startswith(("/visualize", "/api/visualize"))} - {"/", "/health"})
-    assert "/api/projects" in office_only and "/quote" in office_only and "/studio" in office_only
-    for path in office_only:
+# What stays open online: a client's own link (and the page that shows it), a
+# tablet's first set-up, the app download, the health check.
+OPEN_ONLINE = {"/c/{token}", "/api/client/{token}", "/api/client/{token}/deposit", "/api/client/{token}/pdf",
+               "/api/client/{token}/picture/{n}", "/api/client/{token}/pictures", "/api/client/{token}/ai/{n}",
+               "/api/client/{token}/before", "/setup", "/setup/{filename}", "/download/apk", "/health",
+               "/portal"}  # the proposal page itself: it shows nothing without a client's link
+
+
+def test_online_every_office_route_asks_for_a_login(online):
+    office_routes = sorted({r.path for r in main.app.routes if getattr(r, "path", "")
+                            and not r.path.startswith(("/visualize", "/api/visualize"))} - OPEN_ONLINE)
+    assert "/api/projects" in office_routes and "/quote" in office_routes and "/studio" in office_routes
+    for path in office_routes:
         url = path.replace("{quote_id}", "QT-816BB0DC").replace("{n}", "0").replace("{filename}", "x")
         for method in ("GET", "POST", "PUT"):
             for u in (url, url + "/", url + "/index.html"):
-                assert online.request(method, u, json={}).status_code in (404, 405), (method, u)
+                r = online.request(method, u, json={})
+                if method == "GET" and not u.startswith("/api/"):
+                    assert r.status_code == 307 and r.headers["location"].startswith("/visualize/login.html?next="), (u, r.status_code)
+                else:
+                    assert r.status_code == 401, (method, u, r.status_code)
 
 
 def test_a_login_from_another_company_cannot_reach_quotes_or_prices_online(online):
     login(online, "sales@bravo.test")
-    assert online.get("/api/projects").status_code == 404
+    assert online.get("/api/projects").json() == []  # the office's quotes are its owner's
     assert online.get("/api/projects/QT-816BB0DC").status_code == 404
-    assert online.put("/api/catalog", json={"cabinets": {"base_600": 1}}).status_code == 404
     assert online.put("/api/projects/QT-816BB0DC", json={"total_price": 1}).status_code == 404
+    assert online.get("/pdf/QT-816BB0DC").status_code == 404
+    assert online.put("/api/catalog", json={"cabinets": {"base_600": 1}}).status_code == 403  # a salesperson
 
 
-def test_the_measure_page_gets_its_3d_scripts_and_no_other_studio_file(online):
-    assert online.get("/studio/three.min.js").status_code == 307  # not without a login
+def test_online_the_studio_and_the_sales_app_need_a_login(online):
+    for path in ("/", "/studio/", "/studio/three.min.js", "/sales/", "/visualize/measure.html"):
+        assert online.get(path).status_code == 307, path
     login(online, "sales@bravo.test")
-    for name in ("three.min.js", "OrbitControls.global.js"):
-        r = online.get("/studio/" + name)
-        assert r.status_code == 200 and "javascript" in r.headers["content-type"]
-    for name in ("index.html", "factory.html", "OrbitControls.js", "..%2F..%2Fmain.py", "assets"):
-        assert online.get("/studio/" + name).status_code == 404, name
+    for path in ("/studio/", "/studio/three.min.js", "/visualize/measure.html"):
+        assert online.get(path).status_code == 200, path
 
 
-def test_the_online_server_does_not_run_without_logins():
-    r = subprocess.run([sys.executable, "-c", "import backend.visualize_app"], cwd=ROOT, capture_output=True, text=True,
-                       env={**os.environ, "VIZ_AUTH": "off", "PYTHONDONTWRITEBYTECODE": "1"})
+def test_online_the_front_page_shows_the_whole_system(online, office):
+    login(online, "sales@bravo.test")
+    page = online.get("/")
+    assert page.status_code == 200
+    for link in ('href="/sales/"', 'href="/visualize/"', 'href="/studio/"'):
+        assert link in page.text
+    assert office.get("/").headers["location"] == "/studio"  # the office keeps its own front page
+
+
+def test_a_login_says_where_to_go_after(online, office):
+    r = online.post("/api/visualize/auth/login", json={"email": "sales@bravo.test", "password": PASSWORD})
+    assert r.json() == {"ok": True, "everywhere": True}
+    r = office.post("/api/visualize/auth/login", json={"email": "sales@bravo.test", "password": PASSWORD})
+    assert r.json() == {"ok": True, "everywhere": False}
+
+
+def test_online_it_does_not_run_without_logins():
+    r = subprocess.run([sys.executable, "-c", "import backend.main"], cwd=ROOT, capture_output=True, text=True,
+                       env={**os.environ, "VIZ_AUTH": "off", "STATIC_TRACE_LOGIN": "everything",
+                            "PYTHONDONTWRITEBYTECODE": "1"})
     assert r.returncode != 0 and "VIZ_AUTH=off" in r.stderr
 
 
@@ -213,7 +242,7 @@ def test_clients_belong_to_one_company(online):
     login(online, "sales@alpha.test")
     pid = online.post("/api/visualize/projects", files={"photo": ("a.jpg", _photo(), "image/jpeg")},
                       data={"client": "Client One"}).json()["id"]
-    with TestClient(visualize_app.app) as other:
+    with Online() as other:
         login(other, "boss@bravo.test")
         assert other.get("/api/visualize/projects").json() == []
         for r in (other.get(f"/api/visualize/projects/{pid}"), other.delete(f"/api/visualize/projects/{pid}"),
@@ -226,15 +255,15 @@ def test_clients_belong_to_one_company(online):
 
 # ─── 4. Getting round the login ──────────────────────────────────────────────
 
-@pytest.mark.parametrize("app", [main.app, visualize_app.app], ids=["office", "online"])
-def test_a_made_up_host_header_opens_nothing(app, monkeypatch):
+@pytest.mark.parametrize("server", [Office, Online], ids=["office", "online"])
+def test_a_made_up_host_header_opens_nothing(server, monkeypatch):
     """Older Starlette rebuilds request.url from the Host header, so it must not
     decide what is open (CVE-2026-48710). Here request.url gives what such a
     header would: the open page /health."""
     import starlette.requests
     from starlette.datastructures import URL
     monkeypatch.setattr(starlette.requests.HTTPConnection, "url", property(lambda self: URL("http://x/health?/api/visualize")))
-    c = TestClient(app, follow_redirects=False)
+    c = server(follow_redirects=False)
     assert c.get("/api/visualize/projects", headers={"Host": "x/health?"}).status_code == 401
     assert c.get("/visualize/measure.html", headers={"Host": "x/health?"}).headers["location"] == login_page("/visualize/measure.html")
     login(c, "sales@bravo.test")
@@ -389,7 +418,7 @@ def test_a_paid_engine_is_switched_on_by_the_servers_owner_only(online, engines,
     assert online.get("/api/visualize/auth/me").json()["engines"] == ["comfyui", "openai", "gemini"]
     assert ask(online, provider="gemini").status_code == 200
     assert online.put("/api/visualize/auth/sales-engine", json={"engine": "gemini"}).status_code == 200
-    with TestClient(visualize_app.app) as sales:
+    with Online() as sales:
         login(sales, "sales@bravo.test")
         assert ask(sales, provider="comfyui").json()["provider"] == "gemini"  # what their admin picked
         allow("bravo")  # taken away again: back to the free engine

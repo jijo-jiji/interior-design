@@ -106,6 +106,9 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
   /// message to the client can link to them.
   bool _picturesAttached = false;
 
+  /// The client's own link from the office once the quote is sent ("/c/…").
+  String? _clientUrl;
+
   /// Layouts mode (default) or Edit mode (add, move and remove cabinets).
   /// Outside Edit, touching the 3D only looks around.
   bool _editing = false;
@@ -1634,8 +1637,12 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
       styleName: _cpqSummary.styleName,
       depositLocked: _status == ProjectStatus.deposit,
       isOfflineQueued: !sent,
-      picturesUrl:
-          _picturesAttached ? AppConfig.picturesPageUrl(_quoteId) : null,
+      picturesUrl: !_picturesAttached
+          ? null
+          : _clientUrl != null
+              ? AppConfig.clientPicturesUrl(_clientUrl!)
+              : AppConfig.picturesPageUrl(_quoteId),
+      clientUrl: _clientUrl == null ? null : AppConfig.absolute(_clientUrl!),
     );
     final result = await ProposalDelivery.sendViaWhatsApp(
       phone: _clientPhone,
@@ -1866,6 +1873,8 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
       final result = reply.json;
       if (result is Map<String, dynamic>) {
         pdfUrl = result['pdf_url'] as String? ?? '';
+        final link = result['client_url'];
+        if (link is String && link.isNotEmpty) _clientUrl = link;
       }
       sent = true;
       await OfflineStore.removeDraft(_quoteId);

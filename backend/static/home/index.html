@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Static Trace</title>
+  <script src="https://cdn.tailwindcss.com/3.4.5"></script>
+  <script src="/visualize/i18n.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <style>body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #FAF7F2; color: #2C2724; }</style>
+</head>
+<body class="min-h-screen antialiased">
+  <header class="h-16 border-b border-[#DDD5CA] bg-white/90 px-4 md:px-8 flex items-center justify-between gap-3">
+    <div class="flex items-center gap-3 min-w-0">
+      <div class="shrink-0 w-9 h-9 rounded-xl bg-[#2C2724] flex items-center justify-center text-[#FAF7F2] font-extrabold">ST</div>
+      <div class="min-w-0">
+        <div class="font-extrabold text-sm tracking-tight">STATIC TRACE</div>
+        <p id="company" data-no-i18n class="text-[11px] text-[#7A6A5C] truncate"></p>
+      </div>
+    </div>
+    <div class="flex items-center gap-1">
+      <a id="credits" href="/visualize/credits.html" class="hidden text-xs font-bold text-[#7A6A5C] px-2 py-1.5 hover:text-[#2C2724]">Credits</a>
+      <button id="logout" type="button" class="text-xs font-bold text-[#7A6A5C] px-2 py-1.5 hover:text-[#2C2724]">Log out</button>
+    </div>
+  </header>
+  <main class="max-w-4xl mx-auto px-4 py-8 md:py-12 space-y-6">
+    <div>
+      <h1 class="text-2xl font-extrabold">What would you like to do?</h1>
+      <p class="text-sm text-[#7A6A5C] mt-1">Every client is in one list: their measure, 3D design, quote and AI pictures.</p>
+    </div>
+    <div class="grid gap-4 md:grid-cols-3">
+      <a href="/sales/" class="block bg-white border border-[#DDD5CA] rounded-2xl p-5 hover:border-[#2C2724]">
+        <div class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C]">At the client's home</div>
+        <div class="text-lg font-extrabold mt-1">Sales app</div>
+        <p class="text-sm text-[#7A6A5C] mt-2">Measure the kitchen, design it in 3D and send the quote on WhatsApp.</p>
+      </a>
+      <a href="/visualize/" class="block bg-white border border-[#DDD5CA] rounded-2xl p-5 hover:border-[#2C2724]">
+        <div class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C]">Clients and pictures</div>
+        <div class="text-lg font-extrabold mt-1">AI pictures</div>
+        <p class="text-sm text-[#7A6A5C] mt-2">See the new cabinets in the client's own room, following their quote.</p>
+      </a>
+      <a href="/studio/" class="block bg-white border border-[#DDD5CA] rounded-2xl p-5 hover:border-[#2C2724]">
+        <div class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C]">At the office</div>
+        <div class="text-lg font-extrabold mt-1">Studio</div>
+        <p class="text-sm text-[#7A6A5C] mt-2">Fine-tune a design on a big screen, and keep your price list.</p>
+      </a>
+    </div>
+    <p class="text-[12px] text-[#7A6A5C]">On a tablet, open the sales app from its icon, or add this page to the home screen.</p>
+  </main>
+<script>
+const $ = id => document.getElementById(id);
+fetch('/api/visualize/auth/me').then(r => r.ok ? r.json() : null).then(me => {
+  if (!me) return;
+  $('company').textContent = [me.company_name, me.name].filter(Boolean).join(' · ');
+  $('credits').classList.toggle('hidden', !me.owner);
+  $('logout').classList.toggle('hidden', !me.auth);
+}).catch(() => {});
+$('logout').onclick = async () => { await fetch('/api/visualize/auth/logout', { method: 'POST' }); location.href = '/visualize/login.html'; };
+I18N.apply?.();
+</script>
+</body>
+</html>

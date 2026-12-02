@@ -3,9 +3,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'app.dart';
+import 'shared/config.dart';
+import 'shared/platform/api_client.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // The login kept from last time, if the office's login covers everything.
+  await ApiClient.loadSession();
+  // Who is logged in (and, in a browser, whether the page came through a login).
+  await ApiClient.checkLogin(Uri.parse(AppConfig.meEndpoint));
   // The wall-corner model ships inside the app (Apache 2.0): its licence goes
   // with it, alongside the packages' in the app's licence list.
   LicenseRegistry.addLicense(() async* {

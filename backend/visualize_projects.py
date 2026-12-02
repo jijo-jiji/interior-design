@@ -99,6 +99,7 @@ def _public(project: dict[str, Any]) -> dict[str, Any]:
                           if out["share_url"] else None)
     out.pop("share", None)
     out.pop("share_made", None)
+    out["plan"] = plan_text(project)
     return out
 
 
@@ -193,8 +194,9 @@ def list_projects(request: Request, q: str = ""):
             pub = _public(p)
             shown = next((v for v in pub["versions"] if v["n"] == p.get("picked")), None) or \
                 (pub["versions"][-1] if pub["versions"] else None)
+            quote = p.get("quote") or {}
             out.append({"id": p["id"], "client": p["client"], "phone": p["phone"], "updated": p["updated"],
-                        "versions": len(p["versions"]),
+                        "versions": len(p["versions"]), "quote_id": quote.get("id"), "total": quote.get("total"),
                         "thumb_url": shown["image_url"] if shown else pub["photo_url"]})
     out.sort(key=lambda p: p["updated"], reverse=True)
     return out
@@ -206,9 +208,8 @@ async def create_project(request: Request, photo: UploadFile | None = File(None)
     """A new client. The room photo can come now or later (measure first, photo after)."""
     user = current_user(request)
     data = await _read_photo(photo) if photo is not None else None
-    pid = "".join(secrets.choice("abcdefghijkmnpqrstuvwxyz23456789") for _ in range(10))
+    pid = _new_id()
     folder = os.path.join(PROJECTS_DIR, pid)
-    os.makedirs(folder)
     name = None
     if data is not None:
         name = f"photo.{_EXT[photo.content_type]}"
@@ -221,6 +222,17 @@ async def create_project(request: Request, photo: UploadFile | None = File(None)
                "lang": lang if lang in LANGS else "en"}
     _write(project)
     return _public(project)
+
+
+def _new_id() -> str:
+    """A new client file's id, with its folder made."""
+    while True:
+        pid = "".join(secrets.choice("abcdefghijkmnpqrstuvwxyz23456789") for _ in range(10))
+        try:
+            os.makedirs(os.path.join(PROJECTS_DIR, pid))
+            return pid
+        except FileExistsError:
+            continue
 
 
 async def _read_photo(photo: UploadFile) -> bytes:
@@ -449,14 +461,22 @@ def _file(pid: str, name: str):
 
 @router.delete("/{pid}")
 def delete_project(pid: str, request: Request):
-    """Remove the client and all their pictures."""
+    """Remove the client and all their pictures. A client with a quote keeps their
+    file (name, phone, the quote): only the photo, the pictures and the rest go."""
     with _lock:
-        own_project(pid, request)
+        p = own_project(pid, request)
         folder = _dir(pid)
         for name in os.listdir(folder):
-            os.remove(os.path.join(folder, name))
-        os.rmdir(folder)
-    return {"ok": True}
+            if not (p.get("quote") and name == "project.json"):
+                os.remove(os.path.join(folder, name))
+        if not p.get("quote"):
+            os.rmdir(folder)
+            return {"ok": True}
+        for key in ("consent", "measure", "share", "share_made"):
+            p.pop(key, None)
+        p.update(photo=None, has_mask=False, versions=[], picked=None, notes="", updated=_now())
+        _write(p)
+    return {"ok": True, "kept": True}
 
 
 @router.post("/{pid}/share")
@@ -520,3 +540,183 @@ def share_file(token: str, name: str):
     if (not p.get("photo") or name != p["photo"]) and name not in {v["file"] for v in _shown(p)}:
         raise HTTPException(status_code=404, detail="File not found.")
     return _file(p["id"], name)
+
+
+# ─── One client file: the visualizer's client and the quote are one ─────────
+# Every quote (sales app, Studio) has a client file here, made the first time it
+# is sent, and the file shows that quote. Old quotes get theirs when the office
+# server starts (main.link_old_quotes). The quote keeps the file's id as client_id.
+
+QUOTE_NAMES = {"", "Client Walk-in"}  # what a quote says when nobody typed a name
+
+
+def _valid_id(pid: Any) -> bool:
+    """A client file's id, exactly (no path, no line break)."""
+    return isinstance(pid, str) and _ID.fullmatch(pid) is not None and "\n" not in pid
+
+
+def link_quote(quote: dict[str, Any], company: str, made_by: str = "", client_url: str | None = None,
+               when: str | None = None) -> str:
+    """The client file for ``quote``, kept up to date with it: its client, phone, the
+    quote's number, total and link, and the cabinet plan (for the AI picture). The file
+    named by quote["client_id"] if it is the same company's, else a new one. Returns
+    its id."""
+    with _lock:
+        pid = quote.get("client_id")
+        p = None
+        missing = False  # named, but its folder isn't on this computer: made again with that id
+        if _valid_id(pid):
+            folder = os.path.join(PROJECTS_DIR, pid)
+            missing = not os.path.exists(folder)
+            if not missing:
+                try:
+                    p = _read(pid)
+                except (HTTPException, OSError, ValueError):
+                    p = None
+                if p is not None and p.get("company", LOCAL_COMPANY) != company:
+                    p = None
+        now = when or _now()
+        name = _clean(str(quote.get("client_name") or ""), 120)
+        if p is None:
+            if missing:
+                os.makedirs(os.path.join(PROJECTS_DIR, pid))
+            else:
+                pid = _new_id()
+            p = {"id": pid, "company": company, "made_by": made_by, "client": name or "New client", "phone": "",
+                 "notes": "", "photo": None, "has_mask": False, "created": now, "updated": now, "options": {},
+                 "versions": [], "picked": None, "lang": "en"}
+        if name not in QUOTE_NAMES:
+            p["client"] = name
+        phone = _clean(str(quote.get("client_phone") or ""), 40)
+        if phone:
+            p["phone"] = phone
+        p["quote"] = {"id": quote.get("quote_id"), "total": quote.get("total_price"),
+                      "at": quote.get("updated_at") or quote.get("created_at") or now, "client_url": client_url}
+        p["design"] = design_of(quote)
+        p["updated"] = max(str(p.get("updated") or ""), now)
+        _write(p)
+        return pid
+
+
+def _num(value: Any) -> float | None:
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return None
+    return v if -100000 < v < 100000 else None
+
+
+def design_of(quote: dict[str, Any]) -> dict[str, Any]:
+    """What the AI picture needs of a quote: the walls and the cabinets on them."""
+    wall = quote.get("wall") or {}
+    cabinets = []
+    for c in (quote.get("placed_cabinets") or [])[:80]:
+        if not isinstance(c, dict):
+            continue
+        kind = str(c.get("cabinet_type") or c.get("type") or "")[:40]
+        upper = ((_num(c.get("mount_mm")) or 0) > 0 or c.get("kind") in ("wall", "hood")
+                 or kind.startswith(("wall", "rangehood")))
+        on_return = c.get("run") == "return" or c.get("wall_index") == 1
+        cabinets.append({"type": kind, "width_mm": _num(c.get("width_mm")), "x_mm": _num(c.get("x_mm")) or 0,
+                         "row": "upper" if upper else "base", "wall": 1 if on_return else 0})
+    return {"wall": {"width_mm": _num(wall.get("width_mm")), "height_mm": _num(wall.get("height_mm")),
+                     "shape": str(wall.get("shape") or "singleWall")[:20], "return_mm": _num(wall.get("return_mm"))},
+            "cabinets": cabinets}
+
+
+# A cabinet type in words, by how its name starts. Fillers get no word.
+_WORDS = (("base_sink", "sink cabinet"), ("base_hob", "hob cabinet with the cooktop on it"),
+          ("base_drawer", "drawer unit"), ("rangehood", "cooker hood"), ("corner", "corner cabinet"),
+          ("tall", "tall cabinet"), ("fridge", "fridge space"), ("oven", "oven tower"),
+          ("wall", "wall cabinet"), ("base", "base cabinet"), ("sink", "sink cabinet"),
+          ("hob", "hob cabinet with the cooktop on it"), ("hood", "cooker hood"), ("cabinet", "cabinet"))
+
+
+def _what(kind: str) -> str | None:
+    return next((words for start, words in _WORDS if kind.startswith(start)), None)
+
+
+def _mm_words(v: float | None) -> str:
+    return f"{round(v)} mm" if v else ""
+
+
+def plan_text(project: dict[str, Any]) -> str:
+    """The cabinet plan in words, left to right, for the AI picture: from the quote
+    when the client has one, else from the visualizer's own measure page. Empty when
+    there is no plan."""
+    design = project.get("design")
+    walls: list[tuple[str, list[tuple[str, str, float]]]] = []
+    if design and design.get("cabinets"):
+        w = design.get("wall") or {}
+        for index, title in ((0, "Main wall"), (1, "Return wall")):
+            units = []
+            for c in design["cabinets"]:
+                words = _what(c.get("type") or "")
+                if c.get("wall", 0) == index and words:
+                    units.append((c.get("row", "base"), f"{words} {_mm_words(c.get('width_mm'))}".strip(),
+                                  c.get("x_mm") or 0))
+            if units:
+                size = w.get("width_mm") if index == 0 else w.get("return_mm")
+                walls.append((title + (f", {_mm_words(size)} wide" if size else ""), units))
+    else:
+        measure = project.get("measure") or {}
+        result = (measure.get("layout") or {}).get("result") or {}
+        measured = measure.get("walls") or []
+        for i, w in enumerate(result.get("walls") or []):
+            units = []
+            for row in ("base", "upper"):
+                for u in w.get(row) or []:
+                    words = _what(u.get("kind") or "")
+                    if words:
+                        units.append((row, f"{words} {_mm_words(u.get('width'))}".strip(), u.get("x") or 0))
+            if units:
+                size = (measured[i] if i < len(measured) else {}).get("length")
+                title = w.get("name") or f"Wall {chr(65 + i)}"
+                walls.append((title + (f", {_mm_words(size)} long" if size else ""), units))
+    parts = []
+    for title, units in walls:
+        rows = []
+        for row, label in (("base", "lower"), ("upper", "upper")):
+            line = [text for r, text, _ in sorted((u for u in units if u[0] == row), key=lambda u: u[2])]
+            if line:
+                rows.append(f"{label}: " + ", ".join(line))
+        parts.append(f"{title}, left to right, " + "; ".join(rows))
+    return ". ".join(parts)
+
+
+def client_pictures(pid: Any) -> tuple[str | None, list[str]]:
+    """For the client's own link: the room photo and the AI pictures to show (the one
+    chosen, or all of them until one is). Nothing without a picture."""
+    if not _valid_id(pid):
+        return None, []
+    try:
+        p = _read(pid)
+    except (HTTPException, OSError, ValueError):
+        return None, []
+    files = [v["file"] for v in _shown(p)]
+    return (p.get("photo") if files else None), files
+
+
+def picture_count(pid: Any) -> int:
+    """How many AI pictures the client file has (0 without one)."""
+    if not _valid_id(pid):
+        return 0
+    try:
+        return len(_read(pid).get("versions") or [])
+    except (HTTPException, OSError, ValueError):
+        return 0
+
+
+def has_file(pid: Any, company: str) -> bool:
+    """Whether ``pid`` is a client file of ``company`` on this computer."""
+    if not _valid_id(pid):
+        return False
+    try:
+        return _read(pid).get("company", LOCAL_COMPANY) == company
+    except (HTTPException, OSError, ValueError):
+        return False
+
+
+def client_picture_file(pid: str, name: str):
+    """One of those files (the caller checked it is one of them)."""
+    return _file(pid, name)

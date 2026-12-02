@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'shared/sales_config.dart';
 import 'shared/theme.dart';
 import 'features/intake/screens/intake_hub_screen.dart';
 import 'features/trace/screens/camera_screen.dart';
@@ -10,6 +9,8 @@ import 'features/trace/screens/trace_screen.dart';
 import 'features/floorplan/screens/floorplan_sizes_screen.dart';
 import 'features/template/screens/template_room_screen.dart';
 import 'features/viewer/screens/viewer_screen.dart';
+import 'features/login/login_screen.dart';
+import 'shared/platform/api_client.dart';
 
 // ─── Router ──────────────────────────────────────────────────────────────────
 
@@ -26,6 +27,11 @@ final _router = GoRouter(
       path: '/',
       name: 'intake',
       builder: (context, state) => const IntakeHubScreen(),
+    ),
+    GoRoute(
+      path: '/login',
+      name: 'login',
+      builder: (context, state) => const LoginScreen(),
     ),
     GoRoute(
       path: '/camera',
@@ -82,13 +88,22 @@ final _router = GoRouter(
 
 // ─── App ─────────────────────────────────────────────────────────────────────
 
+/// The office answered "please log in" (its login covers everything): the
+/// login screen, unless it is open already.
+void _askForLogin() {
+  if (_router.routerDelegate.currentConfiguration.uri.path != '/login') {
+    _router.go('/login');
+  }
+}
+
 class StaticTraceApp extends StatelessWidget {
   const StaticTraceApp({super.key});
 
   @override
   Widget build(BuildContext context) {
+    ApiClient.onLoginNeeded = _askForLogin;
     return MaterialApp.router(
-      title: SalesConfig.brandName,
+      title: 'Static Trace',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.dark,
       routerConfig: _router,

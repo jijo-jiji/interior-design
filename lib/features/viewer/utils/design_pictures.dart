@@ -43,7 +43,13 @@ class DesignPictures {
       timeout: const Duration(seconds: 20),
     );
     if (reply == null || !reply.ok) return null;
-    return AppConfig.picturesPageUrl(quoteId);
+    // The office's answer names the page: with its login on everything, the
+    // client's own link, which opens without one.
+    final json = reply.json;
+    final page = json is Map ? json['page_url'] : null;
+    return page is String && page.isNotEmpty
+        ? AppConfig.absolute(page)
+        : AppConfig.picturesPageUrl(quoteId);
   }
 }
 

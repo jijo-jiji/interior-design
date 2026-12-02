@@ -20,7 +20,8 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ.pop("VIZ_AUTH", None)  # logins on, as on a real server
 
-from backend import visualize as V, visualize_app, visualize_auth as A, visualize_credits as C, visualize_projects as P  # noqa: E402
+from backend import visualize as V, visualize_auth as A, visualize_credits as C, visualize_projects as P  # noqa: E402
+from backend.testing_modes import Online  # noqa: E402
 
 PASSWORD = "a-test-password"
 HASH = A.hash_password(PASSWORD)
@@ -74,7 +75,7 @@ def engine(monkeypatch):
 
 
 def client(email=None) -> TestClient:
-    c = TestClient(visualize_app.app, follow_redirects=False)
+    c = Online(follow_redirects=False)
     if email:
         r = c.post("/api/visualize/auth/login", json={"email": email, "password": PASSWORD})
         assert r.status_code == 200, r.text
@@ -172,7 +173,7 @@ def test_a_link_works_once(owner):
     for r in (client().get("/api/visualize/auth/invite", params={"t": token(link)}),
               client().post("/api/visualize/auth/join", json={"t": token(link), "password": "another-password"})):
         assert r.status_code == 404 and "expired or was used" in r.json()["detail"]
-    r = TestClient(visualize_app.app).post("/api/visualize/auth/login", json={"email": "boss@kayu.test", "password": "another-password"})
+    r = Online().post("/api/visualize/auth/login", json={"email": "boss@kayu.test", "password": "another-password"})
     assert r.status_code == 401  # the second try changed nothing
 
 
@@ -291,7 +292,7 @@ def test_after_the_last_day_logins_and_pictures_stop(owner, engine, monkeypatch)
     monkeypatch.setattr(A, "today", lambda: A.day_after(ends, 1))
     assert boss.get("/api/visualize/projects").status_code == 401
     assert ask(boss).status_code == 401 and engine == []
-    r = TestClient(visualize_app.app).post("/api/visualize/auth/login", json={"email": "boss@kayu.test", "password": PASSWORD})
+    r = Online().post("/api/visualize/auth/login", json={"email": "boss@kayu.test", "password": PASSWORD})
     assert r.status_code == 403 and "This trial ended on" in r.json()["detail"]
     assert client("ali@mine.test").get("/api/visualize/projects").status_code == 200  # nobody else
 

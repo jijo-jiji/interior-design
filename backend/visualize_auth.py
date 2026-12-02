@@ -1,4 +1,4 @@
-"""Logins for the online visualizer: companies, their salespeople, and sessions.
+"""Logins for Static Trace: companies, their salespeople, and sessions.
 
 Each cabinet company is one account with its own clients; each salesperson
 logs in with an email and password. Accounts live in
@@ -6,15 +6,15 @@ logs in with an email and password. Accounts live in
 are managed with ``python backend/visualize_admin.py``.
 
 Login is ON unless the server is started with ``VIZ_AUTH=off`` (only for
-running on your own PC). What it covers depends on which server runs:
+running on your own PC). What it covers depends on how main.py runs:
 
-* ``main.py``, the office server, has the tablets' quotes, the Studio and the
-  clients' quote pages beside the visualizer. There the login covers the
-  visualizer's pages and API, and the rest works as it does without it.
-* ``visualize_app.py``, the one to put online, has the visualizer only. There
-  every page needs a login.
+* On the office network (as it is): the login covers the visualizer's pages and
+  API; the tablets' quotes, the Studio and the clients' quote pages work as they
+  do without it.
+* Online (``STATIC_TRACE_LOGIN=everything``, as deploy/ starts it): every page
+  needs a login, and each company sees only its own clients, quotes and prices.
 
-Either way the login page, the client view links (/share) and /health are open.
+Either way the login page, the client links (/c, /share) and /health are open.
 
     VIZ_AUTH=off            no login (local use only; never put this online)
     STATIC_TRACE_LOGIN=everything
@@ -329,11 +329,21 @@ def read_session(token: str | None) -> dict[str, Any] | None:
             "owner": bool(user.get("owner"))}  # of this server: sees what everyone spends, sets the limits
 
 
+def session_of(request: Request) -> str | None:
+    """The session: the browser's cookie, or the token the sales app keeps and sends
+    as "Authorization: Bearer <token>" (an app on a tablet has no cookies)."""
+    cookie = request.cookies.get(COOKIE)
+    if cookie:
+        return cookie
+    auth = request.headers.get("authorization", "")
+    return auth[7:].strip() if auth[:7].lower() == "bearer " else None
+
+
 def current_user(request: Request) -> dict[str, Any]:
     """The user for this request. With login off, a stand-in for the local company."""
     if not auth_on():
         return {"email": "", "name": "", "company": LOCAL_COMPANY, "company_name": "", "role": "admin", "owner": True}
-    user = getattr(request.state, "user", None) or read_session(request.cookies.get(COOKIE))
+    user = getattr(request.state, "user", None) or read_session(session_of(request))
     if not user:
         raise HTTPException(status_code=401, detail="Please log in.")
     return user
@@ -365,14 +375,14 @@ def _login_page(request: Request) -> str:
 
 
 async def gate_everything(request: Request, call_next):
-    """Middleware for the online server (visualize_app.py): with login on, only
-    logged-in users get past the open paths."""
+    """The login itself: with login on, only logged-in users get past the open
+    paths. (gate decides, per path, whether it applies.)"""
     # The path the app routes by. Not request.url.path: older Starlette rebuilds
     # that from the Host header, so a made-up Host could pass for an open page
     # (CVE-2026-48710).
     path = request.scope["path"]
     if auth_on() and not _OPEN.fullmatch(path):
-        user = read_session(request.cookies.get(COOKIE))
+        user = read_session(session_of(request))
         if not user:
             if path.startswith("/api/") or request.method != "GET":
                 return JSONResponse({"detail": "Please log in."}, status_code=401)
@@ -412,12 +422,17 @@ def login(request: Request, body: dict[str, Any] = Body(...)):
                                                     "Ask the person who invited you to extend it.")
     if company.get("disabled"):
         raise HTTPException(status_code=403, detail="This company's logins are switched off.")
-    return _logged_in(email, user)
+    return _logged_in(email, user, app=body.get("app") is True)
 
 
-def _logged_in(email: str, user: dict[str, Any]) -> JSONResponse:
-    resp = JSONResponse({"ok": True})
-    resp.set_cookie(COOKIE, make_session(email, user["password"][-12:]), max_age=SESSION_DAYS * 86400,
+def _logged_in(email: str, user: dict[str, Any], app: bool = False) -> JSONResponse:
+    """Logged in: the session as a cookie, and for the sales app ({"app": true}) also
+    in the answer, for it to keep and send back as a token."""
+    session = make_session(email, user["password"][-12:])
+    # "everywhere": the login covers the whole system, so the pages go to its front page after.
+    resp = JSONResponse({"ok": True, "everywhere": login_everywhere(),
+                         **({"session": session, "days": SESSION_DAYS} if app else {})})
+    resp.set_cookie(COOKIE, session, max_age=SESSION_DAYS * 86400,
                     httponly=True, samesite="lax", path="/",
                     secure=os.environ.get("VIZ_SECURE_COOKIE", "") == "1")
     return resp
@@ -434,11 +449,13 @@ def logout():
 def me(request: Request):
     if not auth_on():
         return {"auth": False, "owner": True}
-    user = read_session(request.cookies.get(COOKIE))
+    user = read_session(session_of(request))
     if not user:
         raise HTTPException(status_code=401, detail="Please log in.")
     c = load()["companies"].get(user["company"]) or {}
-    return {"auth": True, **user, "quota": c.get("quota"), "used": (c.get("usage") or {}).get(month(), 0),
+    # "everywhere": the login covers the sales app too, so the browser version shows Log out.
+    return {"auth": True, "everywhere": login_everywhere(), **user, "quota": c.get("quota"),
+            "used": (c.get("usage") or {}).get(month(), 0),
             "sales_engine": sales_engine(user["company"]), "engines": allowed_engines(user["company"]),
             "trial": trial_info(c)}
 
