@@ -84,9 +84,9 @@ everything after that is copy and paste.
 A normal cloud server has **no graphics card**, so the free **Local GPU (ComfyUI)**
 engine that runs on your PC will **not** work there. On the server, pictures come from:
 
-- **OpenAI**: works, but OpenAI charges for every picture. Check their current
-  image prices before you turn it on.
-- **Gemini**: also charged per picture. It needs Google billing, which isn't working yet.
+- **OpenAI**: charged per picture. Check their current image prices before you
+  turn it on. OpenAI may ask you to verify your organisation first.
+- **Gemini**: charged per picture. It needs Google billing with credit on it.
 
 The monthly picture limit per company (`--quota`) caps how many pictures each
 company can make, which also caps what you pay the engine.
@@ -187,14 +187,19 @@ use `sudo viz-admin allow lovely gemini`. Take it away again with `disallow`.
 sudo nano /etc/visualizer.env
 ```
 
-Paste your key after `OPENAI_API_KEY=` on the server yourself. Never send it in a
-chat. Save with Ctrl+O and Enter, exit with Ctrl+X, then restart:
+Paste your key after `OPENAI_API_KEY=` or `GEMINI_API_KEY=` on the server yourself
+(one or both). Never send it in a chat. Save with Ctrl+O and Enter, exit with
+Ctrl+X, then restart:
 
 ```bash
 sudo systemctl restart visualizer
 ```
 
 Without a key, the app runs in demo mode and makes no real pictures.
+
+OpenAI's pictures are made with `gpt-image-2.6-sunburst`. To use another of their
+models, add a line `OPENAI_IMAGE_MODEL=` with its name. OpenAI retires models now and
+then; the page says so when the model is gone.
 
 ## Updating after code changes
 

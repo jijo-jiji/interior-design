@@ -1,18 +1,24 @@
 """AI room visualizer: put proposed cabinets into a client's room photo.
 
 The client's photo goes to an image-edit model with a prompt built from the
-chosen cabinet options. Two providers:
+chosen cabinet options. Three engines:
 
-* ``openai``  - OpenAI Images "edits" endpoint (paid per image).
+* ``openai``  - OpenAI's image models (paid per image), Images "edits" endpoint.
 * ``comfyui`` - a ComfyUI server on this machine (free, uses your GPU).
 * ``gemini``  - Google's Gemini image models (paid per image), Interactions API.
+
+The two cloud engines get the photo as a fresh JPEG, without what the phone wrote
+in the file (place, device), and a painted mask is held to by pasting only the
+painted part of their picture into the photo.
 
 Without an OpenAI key the ``openai`` provider runs in demo mode and returns the
 uploaded photo, so the page can be tested end to end for free.
 
 Environment:
     OPENAI_API_KEY        enables real OpenAI generation
-    OPENAI_IMAGE_MODEL    defaults to "gpt-image-1"
+    OPENAI_IMAGE_MODEL    defaults to "gpt-image-2.6-sunburst"
+    OPENAI_IMAGE_COMPLEXITY  low, medium or high, for the 2.6 models; defaults to
+                          "low": OpenAI says higher "can introduce unwanted changes"
     GEMINI_API_KEY        enables the gemini provider (Google AI Studio key)
     GEMINI_IMAGE_MODEL    defaults to "gemini-nano-banana-2.1"
     COMFYUI_URL           defaults to "http://127.0.0.1:8188"
@@ -29,6 +35,7 @@ import io
 import json
 import os
 import random
+import re
 import time
 import uuid
 from typing import Any, Callable
@@ -48,6 +55,8 @@ router = APIRouter(prefix="/api/visualize", tags=["visualize"])
 
 OPENAI_EDITS_URL = "https://api.openai.com/v1/images/edits"
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
+OPENAI_IMAGE_MODEL = "gpt-image-2.6-sunburst"  # their detailed-editing model
+OPENAI_PIXELS = 1536 * 1024  # about this many in the picture, whatever its shape
 # Output sizes Gemini offers; the photo's shape is matched to the nearest one.
 GEMINI_RATIOS = ["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"]
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
@@ -169,9 +178,71 @@ def build_prompt(style: str, finish: str, countertop: str, hardware: str, notes:
     return prompt
 
 
+# ─── What the cloud engines share ────────────────────────────────────────────
+
+def _photo_to_send(data: bytes) -> tuple[Image.Image, bytes]:
+    """The photo upright, and a fresh JPEG of it to send: at most 2048 px, and
+    without what the phone wrote in the file (place, device)."""
+    img = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
+    send = img.copy()
+    send.thumbnail((2048, 2048))
+    buf = io.BytesIO()
+    send.save(buf, format="JPEG", quality=92)
+    return img, buf.getvalue()
+
+
+async def _cloud_photo(data: bytes, mask: bytes | None) -> tuple[Image.Image, bytes, tuple[Image.Image, Image.Image] | None]:
+    """The upright photo, the JPEG to send, and with a painted mask what pasting
+    back needs. In a thread: a big photo takes seconds, and the server goes on."""
+    try:
+        img, jpeg = await asyncio.to_thread(_photo_to_send, data)
+        masked = (await asyncio.to_thread(_prep_mask, data, mask, "blur"))[1:] if mask else None
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
+        raise HTTPException(status_code=400, detail="Could not read the photo.") from exc
+    return img, jpeg, masked
+
+
+async def _cloud_result(result: bytes, mime: str, masked: tuple[Image.Image, Image.Image] | None) -> tuple[bytes, str]:
+    """The engine's picture. With a painted mask only its painted part, pasted into
+    the photo the same way as the local engine's."""
+    if masked is None:
+        return result, mime
+    return await asyncio.to_thread(_finish_masked, result, *masked, RECIPES[DEFAULT_RECIPE]["paste"]), "image/png"
+
+
 # ─── OpenAI ──────────────────────────────────────────────────────────────────
 
-async def _openai_edit(data: bytes, filename: str, content_type: str, prompt: str, quality: str,
+def _openai_size(w: int, h: int) -> tuple[int, int]:
+    """The picture size to ask for: the photo's own shape, about OPENAI_PIXELS.
+    OpenAI takes sides in multiples of 16, up to 3:1 (checked by the caller)."""
+    sizes = [(a, max(16, round(a * h / w / 16) * 16)) for a in range(16 * 30, 16 * 150, 16)]
+    near = [(a, b) for a, b in sizes if 0.75 < a * b / OPENAI_PIXELS < 1.35]
+    return min(near, key=lambda s: (round(abs(s[0] * h / (s[1] * w) - 1), 3), abs(s[0] * s[1] - OPENAI_PIXELS)))
+
+
+def _openai_error(resp: httpx.Response, model: str) -> str:
+    """OpenAI's refusal in plain words. Its own text about a wrong key holds part of
+    the key, so that text is never passed on."""
+    try:
+        err = resp.json().get("error")
+    except (ValueError, AttributeError):
+        err = None
+    err = err if isinstance(err, dict) else {}
+    code, text = str(err.get("code") or ""), str(err.get("message") or "")
+    if resp.status_code == 401:
+        return "OpenAI didn't accept the key on the server. Ask the owner of this server."
+    if code in ("insufficient_quota", "billing_hard_limit_reached"):
+        return "The OpenAI account has no credit left. Ask the owner of this server."
+    if resp.status_code == 429:
+        return "OpenAI is busy. Try again in a minute."
+    if code == "moderation_blocked":
+        return "OpenAI refused this photo or note. Try another photo or other words."
+    if code == "model_not_found" or resp.status_code == 404:
+        return f"OpenAI doesn't have the model {model}. Ask the owner of this server."
+    return "OpenAI error: " + re.sub(r"\bsk-[\w*-]+", "(key)", text or f"status {resp.status_code}")[:300]
+
+
+async def _openai_edit(data: bytes, content_type: str, prompt: str, quality: str, mask: bytes | None,
                        charged: Callable[[], None] = lambda: None) -> dict:
     """``charged`` is called once OpenAI may have charged for the picture."""
     api_key = os.environ.get("OPENAI_API_KEY")
@@ -182,30 +253,35 @@ async def _openai_edit(data: bytes, filename: str, content_type: str, prompt: st
             "message": "Demo mode: set OPENAI_API_KEY on the server to generate real images.",
         }
 
-    model = os.environ.get("OPENAI_IMAGE_MODEL", "gpt-image-1")
+    model = os.environ.get("OPENAI_IMAGE_MODEL") or OPENAI_IMAGE_MODEL
+    started = time.monotonic()
+    img, jpeg, masked = await _cloud_photo(data, mask)
+    if max(img.size) > 3 * min(img.size):
+        raise HTTPException(status_code=400, detail="This photo is too long and narrow for OpenAI. Crop it first.")
+    size = "{}x{}".format(*_openai_size(*img.size))
+    fields = {"model": model, "prompt": prompt, "quality": quality, "size": size, "n": "1", "output_format": "jpeg"}
+    if model.startswith("gpt-image-2.6"):  # the only ones that have it
+        fields["complexity"] = os.environ.get("OPENAI_IMAGE_COMPLEXITY") or "low"
     try:
-        async with httpx.AsyncClient(timeout=180) as client:
-            resp = await client.post(
-                OPENAI_EDITS_URL,
-                headers={"Authorization": f"Bearer {api_key}"},
-                data={"model": model, "prompt": prompt, "quality": quality, "size": "auto", "n": "1"},
-                files={"image": (filename, data, content_type)},
-            )
+        # OpenAI: "complex prompts may take up to 2 minutes".
+        async with httpx.AsyncClient(timeout=httpx.Timeout(300, connect=30)) as client:
+            resp = await client.post(OPENAI_EDITS_URL, headers={"Authorization": f"Bearer {api_key}"}, data=fields,
+                                     files={"image": ("photo.jpg", jpeg, "image/jpeg")})
     except httpx.HTTPError as exc:
         if isinstance(exc, httpx.ReadTimeout):  # it was sent, and may have been made
             charged()
-        raise HTTPException(status_code=502, detail=f"Image service unreachable: {exc}") from exc
-
+        raise HTTPException(status_code=502, detail="OpenAI can't be reached. Try again.") from exc
     if resp.status_code != 200:
-        try:
-            detail = resp.json().get("error", {}).get("message", resp.text)
-        except ValueError:
-            detail = resp.text
-        raise HTTPException(status_code=502, detail=f"Image service error: {detail}")
-
+        raise HTTPException(status_code=502, detail=_openai_error(resp, model))
     charged()
-    b64 = resp.json()["data"][0]["b64_json"]
-    return {"mode": "live", "model": model, "image": f"data:image/png;base64,{b64}"}
+    try:
+        result = base64.b64decode(resp.json()["data"][0]["b64_json"])
+    except (ValueError, KeyError, IndexError, TypeError) as exc:
+        raise HTTPException(status_code=502, detail="OpenAI answered without a picture.") from exc
+    result, mime = await _cloud_result(result, "image/jpeg", masked)
+    return {"mode": "live", "model": f"OpenAI · {model} · {size} {quality}" + (" · cabinet mask" if masked is not None else ""),
+            "seconds": round(time.monotonic() - started),
+            "image": f"data:{mime};base64,{base64.b64encode(result).decode()}"}
 
 
 # ─── Google Gemini ───────────────────────────────────────────────────────────
@@ -236,20 +312,12 @@ async def _gemini_edit(data: bytes, prompt: str, quality: str, mask: bytes | Non
         raise HTTPException(status_code=400, detail="Gemini needs GEMINI_API_KEY set on the server.")
     model = os.environ.get("GEMINI_IMAGE_MODEL", "gemini-nano-banana-2.1")
     started = time.monotonic()
-    try:
-        img = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
-        masked = _prep_mask(data, mask, "blur")[1:] if mask else None
-    except (UnidentifiedImageError, OSError) as exc:
-        raise HTTPException(status_code=400, detail="Could not read the photo.") from exc
-    send = img.copy()
-    send.thumbnail((2048, 2048))
-    buf = io.BytesIO()
-    send.save(buf, format="JPEG", quality=92)
+    img, jpeg, masked = await _cloud_photo(data, mask)
     ratio = min(GEMINI_RATIOS, key=lambda r: abs(img.width / img.height - int(r.split(":")[0]) / int(r.split(":")[1])))
     body = {
         "model": model,
         "input": [{"type": "text", "text": prompt},
-                  {"type": "image", "mime_type": "image/jpeg", "data": base64.b64encode(buf.getvalue()).decode()}],
+                  {"type": "image", "mime_type": "image/jpeg", "data": base64.b64encode(jpeg).decode()}],
         "response_format": {"type": "image", "mime_type": "image/jpeg", "aspect_ratio": ratio,
                             "image_size": "2K" if quality == "high" else "1K"},
     }
@@ -270,10 +338,7 @@ async def _gemini_edit(data: bytes, prompt: str, quality: str, mask: bytes | Non
     if not b64:
         raise HTTPException(status_code=502, detail="Gemini answered without a picture (it may have refused the photo).")
     charged()
-    result = base64.b64decode(b64)
-    mime = "image/jpeg"  # the only output type Gemini offers
-    if masked is not None:  # the same paste-back as the local engine
-        result, mime = _finish_masked(result, *masked, RECIPES[DEFAULT_RECIPE]["paste"]), "image/png"
+    result, mime = await _cloud_result(base64.b64decode(b64), "image/jpeg", masked)  # JPEG is what Gemini gives
     return {"mode": "live", "model": f"Gemini · {model} · {body['response_format']['image_size']} {ratio}"
                                      + (" · cabinet mask" if masked is not None else ""),
             "seconds": round(time.monotonic() - started),
@@ -782,7 +847,7 @@ async def visualize(
             elif provider == "gemini":
                 result = await _gemini_edit(data, prompt, quality, mask_bytes or None, charged)
             else:
-                result = await _openai_edit(data, filename, content_type, prompt, quality, charged)
+                result = await _openai_edit(data, content_type, prompt, quality, mask_bytes or None, charged)
             made = result.get("mode") != "demo"
             out = {"prompt": prompt, "provider": provider, "recipe": recipe, "seed": seed, **result}
             if project_id and made:

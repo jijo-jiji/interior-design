@@ -5,8 +5,8 @@
 (function (root) {
   const BM = {
     // ─── Visualizer page ───
-    '(optional, local engine). Paint the cabinet doors and countertop, not the appliances. Suggest cabinets can paint a first try for you to touch up. The painted parts are hidden from the AI, so it draws brand-new cabinets there instead of copying the old doors.':
-      '(pilihan, enjin GPU sendiri). Warnakan pintu kabinet dan kaunter, bukan perkakas. "Cadang kabinet" boleh warnakan cubaan pertama untuk anda kemaskan. Bahagian yang diwarna disembunyikan daripada AI, jadi ia lukis kabinet baharu di situ dan tidak meniru pintu lama.',
+    '(optional). Paint the cabinet doors and countertop, not the appliances: only the painted parts change. Suggest cabinets can paint a first try for you to touch up. The local engine also hides the painted parts from its AI, so it draws brand-new cabinets there instead of copying the old doors.':
+      '(pilihan). Warnakan pintu kabinet dan kaunter, bukan perkakas: hanya bahagian yang diwarna akan berubah. "Cadang kabinet" boleh warnakan cubaan pertama untuk anda kemaskan. Enjin GPU sendiri juga sembunyikan bahagian yang diwarna daripada AI, jadi ia lukis kabinet baharu di situ dan tidak meniru pintu lama.',
     '(owner only)': '(pemilik sahaja)',
     '+ New client': '+ Pelanggan baharu',
     '1 · Room photo': '1 · Gambar dapur',
@@ -88,7 +88,13 @@
     'Walls measured · tap to add the room photo': 'Dinding sudah diukur · ketik untuk tambah gambar dapur',
     'Saved photo · tap to change (starts a new project)': 'Gambar disimpan · ketik untuk tukar (mula projek baharu)',
     'Mask ready: only the painted parts will change.': 'Siap: hanya bahagian yang diwarna akan berubah.',
-    'Mask is not used by the OpenAI engine yet.': 'Enjin OpenAI belum guna bahagian yang diwarna.',
+    "OpenAI didn't accept the key on the server. Ask the owner of this server.": 'OpenAI tidak terima kunci di pelayan. Tanya pemilik pelayan ini.',
+    'The OpenAI account has no credit left. Ask the owner of this server.': 'Akaun OpenAI kehabisan kredit. Tanya pemilik pelayan ini.',
+    'OpenAI is busy. Try again in a minute.': 'OpenAI sibuk. Cuba lagi sebentar.',
+    'OpenAI refused this photo or note. Try another photo or other words.': 'OpenAI menolak gambar atau nota ini. Cuba gambar atau ayat lain.',
+    "OpenAI can't be reached. Try again.": 'OpenAI tidak dapat dihubungi. Cuba lagi.',
+    'OpenAI answered without a picture.': 'OpenAI menjawab tanpa gambar.',
+    'This photo is too long and narrow for OpenAI. Crop it first.': 'Gambar ini terlalu panjang untuk OpenAI. Potong dahulu.',
     'Finding the cabinets…': 'Mencari kabinet…',
     'No cabinets found: paint them yourself, or leave it blank to edit the whole photo.': 'Tiada kabinet dijumpai: warnakan sendiri, atau biarkan kosong untuk ubah seluruh gambar.',
     'Shared.': 'Dikongsi.',

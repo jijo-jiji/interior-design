@@ -88,7 +88,7 @@
           <span id="dropText" class="text-sm text-[#7A6A5C]">Tap to upload or drop a photo of the client's kitchen</span>
         </label>
         <div id="paintBox" class="hidden mt-3 space-y-2">
-          <p class="text-xs"><b>Paint over the cabinets and countertop</b> <span class="text-[#7A6A5C]">(optional, local engine). Paint the cabinet doors and countertop, not the appliances. Suggest cabinets can paint a first try for you to touch up. The painted parts are hidden from the AI, so it draws brand-new cabinets there instead of copying the old doors.</span></p>
+          <p class="text-xs"><b>Paint over the cabinets and countertop</b> <span class="text-[#7A6A5C]">(optional). Paint the cabinet doors and countertop, not the appliances: only the painted parts change. Suggest cabinets can paint a first try for you to touch up. The local engine also hides the painted parts from its AI, so it draws brand-new cabinets there instead of copying the old doors.</span></p>
           <div id="paint" class="paint bg-[#EDE6DC]">
             <img id="thumb" alt="Room photo, paint over the cabinets" />
             <canvas id="maskCanvas"></canvas>
@@ -483,7 +483,7 @@ async function generate(count = 1, quality = null) {
   tick();
   const timer = setInterval(tick, 1000);
   $('go').insertAdjacentHTML('afterbegin', '<span class="spinner" id="spin"></span>');
-  const mask = painted && choice.provider !== 'openai' ? await new Promise(r => maskCanvas.toBlob(r, 'image/png')) : null;
+  const mask = painted ? await new Promise(r => maskCanvas.toBlob(r, 'image/png')) : null;
   try {
     await ensureProject();
     for (; k <= count; k++) {
@@ -523,7 +523,7 @@ let tool = 'paint', painted = false, last = null;
 function clearMask() { mctx.clearRect(0, 0, maskCanvas.width, maskCanvas.height); painted = false; updateMaskState(); }
 function updateMaskState() {
   $('maskState').textContent = painted
-    ? (choice.provider !== 'openai' ? 'Mask ready: only the painted parts will change.' : 'Mask is not used by the OpenAI engine yet.')
+    ? 'Mask ready: only the painted parts will change.'
     : 'Nothing painted: the AI will edit the whole photo.';
 }
 function maskPoint(e) { const r = maskCanvas.getBoundingClientRect(); return [(e.clientX - r.left) * maskCanvas.width / r.width, (e.clientY - r.top) * maskCanvas.height / r.height]; }
