@@ -12,6 +12,7 @@ import 'package:static_trace/features/floorplan/screens/floorplan_sizes_screen.d
 import 'package:static_trace/features/intake/screens/intake_hub_screen.dart';
 import 'package:static_trace/features/template/screens/template_room_screen.dart';
 import 'package:static_trace/features/trace/screens/camera_screen.dart';
+import 'package:static_trace/features/trace/screens/sheet_screen.dart';
 import 'package:static_trace/features/trace/screens/trace_screen.dart';
 import 'package:static_trace/features/trace/screens/wall_setup_screen.dart';
 import 'package:static_trace/features/viewer/screens/viewer_screen.dart';
@@ -38,6 +39,7 @@ final _screens = <String, Widget Function()>{
   'camera': () => const CameraScreen(),
   'wall setup': () => const WallSetupScreen(imagePath: _photo),
   'trace': () => const TraceScreen(imagePath: _photo),
+  'A4 sheet': () => const SheetScreen(imagePath: _photo),
   // Filled in from a reading: the plan drawing, origins under each field,
   // and the other sizes as buttons.
   'floor plan': () => FloorplanSizesScreen(
@@ -66,7 +68,7 @@ final _screens = <String, Widget Function()>{
 };
 
 Future<void> _pump(WidgetTester tester, Widget screen,
-    {double scale = 1}) async {
+    {double scale = 1, EdgeInsets bars = EdgeInsets.zero}) async {
   tester.view.physicalSize = const Size(1170, 2532);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
@@ -88,6 +90,9 @@ Future<void> _pump(WidgetTester tester, Widget screen,
         data: MediaQueryData(
           size: const Size(390, 844),
           textScaler: TextScaler.linear(scale),
+          // The system's bars, which Android draws over the app.
+          padding: bars,
+          viewPadding: bars,
         ),
         child: MaterialApp.router(theme: AppTheme.theme, routerConfig: router),
       ),
@@ -330,6 +335,8 @@ void main() {
       await _pump(tester, _screens['3D view']!(), scale: scale);
       await tester.tap(find.text('Edit'));
       await tester.pump();
+      await tester.ensureVisible(find.text('Clear all')); // the panel scrolls
+      await tester.pump();
       await tester.tap(find.text('Clear all'));
       await tester.pump();
       await tester.pump(const Duration(seconds: 6)); // the snack bar goes
@@ -382,6 +389,9 @@ void main() {
         {double scale = 1, bool prices = true}) async {
       await _pump(tester, _screens['3D view']!(), scale: scale);
       await tester.tap(find.text('Edit'));
+      await tester.pump();
+      // At 2x text the Edit panel scrolls, with Clear all at its foot.
+      await tester.ensureVisible(find.text('Clear all'));
       await tester.pump();
       await tester.tap(find.text('Clear all'));
       await tester.pump();
@@ -440,6 +450,109 @@ void main() {
         FlutterError.onError = previous;
       }
       expect(errors, isEmpty);
+      await _finish(tester);
+    });
+  });
+
+  // With the price shown, the estimate bar at 2x text once grew so tall
+  // (the total and its line wrapping a few characters at a time beside
+  // Quote) that it pushed the layouts bar, Edit and all, above the top of
+  // the screen.
+  group('3D view, price shown', () {
+    Future<void> showPrice(WidgetTester tester, {double scale = 1}) async {
+      await _pump(tester, _screens['3D view']!(), scale: scale);
+      await tester.tap(find.text('Show price'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1)); // the total counts up
+      expect(find.byTooltip('Hide price'), findsOneWidget);
+    }
+
+    testWidgets('tap targets are at least 48x48 and labelled at 2x text',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      await showPrice(tester, scale: 2);
+      await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+      semantics.dispose();
+      await _finish(tester);
+    });
+
+    testWidgets('at 2x text the panel stays on screen, Edit tappable',
+        (tester) async {
+      final errors = <String>[];
+      final previous = FlutterError.onError;
+      FlutterError.onError = (details) => errors.add(details.exceptionAsString());
+      try {
+        await showPrice(tester, scale: 2);
+      } finally {
+        FlutterError.onError = previous;
+      }
+      expect(errors, isEmpty);
+
+      // Under the app bar, on the screen, and nothing drawn over it.
+      final screen = tester.view.physicalSize / tester.view.devicePixelRatio;
+      final appBar = tester.getRect(find.byType(AppBar));
+      for (final label in ['Edit', 'Quote']) {
+        final rect = tester.getRect(find.text(label));
+        expect(rect.top, greaterThanOrEqualTo(appBar.bottom), reason: label);
+        expect(rect.bottom, lessThanOrEqualTo(screen.height), reason: label);
+        expect(find.text(label).hitTestable(), findsOneWidget, reason: label);
+      }
+      // The panel doesn't cover the style pills above it either.
+      expect(find.text('Japandi').hitTestable(), findsOneWidget);
+
+      await tester.tap(find.text('Edit'));
+      await tester.pump();
+      expect(find.text('Done').hitTestable(), findsOneWidget);
+      await _finish(tester);
+    });
+  });
+
+  // Android 15 and later draw the app under the system's navigation bar
+  // (on a Galaxy tablet, a taskbar about 48 dp tall): a Quote button under
+  // it couldn't be tapped.
+  group('clear of a 48 dp taskbar', () {
+    const bars = EdgeInsets.only(bottom: 48);
+    const bottom = 844.0 - 48;
+
+    void above(WidgetTester tester, String text) {
+      final f = find.text(text);
+      expect(f, findsOneWidget, reason: text);
+      expect(tester.getRect(f).bottom, lessThanOrEqualTo(bottom), reason: text);
+    }
+
+    testWidgets('3D view: the estimate bar and Edit', (tester) async {
+      await _pump(tester, _screens['3D view']!(), bars: bars);
+      await tester.tap(find.text('Show price'));
+      await tester.pump(const Duration(seconds: 1));
+      above(tester, 'Quote');
+      above(tester, 'Edit');
+      await _finish(tester);
+    });
+
+    testWidgets('trace: the corners step', (tester) async {
+      await _pump(tester, _screens['trace']!(), bars: bars);
+      above(tester, 'Next');
+      final panel = find.ancestor(
+          of: find.text('Next'), matching: find.byType(SingleChildScrollView));
+      expect(tester.getRect(panel.first).bottom, lessThanOrEqualTo(bottom));
+      await _finish(tester);
+    });
+
+    testWidgets('A4 sheet: its panel', (tester) async {
+      await _pump(tester, _screens['A4 sheet']!(), bars: bars);
+      final panel = find.ancestor(
+          of: find.text('Use this sheet'),
+          matching: find.byType(SingleChildScrollView));
+      expect(tester.getRect(panel.first).bottom, lessThanOrEqualTo(bottom));
+      await _finish(tester);
+    });
+
+    testWidgets('wall size: Next, scrolled to', (tester) async {
+      await _pump(tester, _screens['wall setup']!(), bars: bars);
+      await tester.ensureVisible(find.text('Next: windows & doors'));
+      await tester.pump();
+      above(tester, 'Next: windows & doors');
       await _finish(tester);
     });
   });
