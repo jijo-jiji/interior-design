@@ -171,6 +171,7 @@ function step(n, title, hint) {
   s.innerHTML = `<h3 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C]">${n} · ${title}</h3>` +
     (hint ? `<p class="text-[11px] text-[#7A6A5C]">${hint}</p>` : '');
   s.className = 'space-y-2';
+  s.dataset.step = n;
   return s;
 }
 function renderTabs() {
@@ -547,6 +548,9 @@ $('legend').innerHTML = Object.values(TYPES).map(t => `<span><span class="inline
     renderLook();
     render();
     $('saveState').textContent = p.measure ? 'Saved' : '';
+    // From the photo of the wall: steps 1 to 3 are done, carry on at step 4.
+    const at = new URLSearchParams(location.search).get('step');
+    if (at) document.querySelector(`#wall [data-step="${CSS.escape(at)}"]`)?.scrollIntoView({ block: 'start' });
   } catch (err) { showError(err.message); }
 })();
 </script>

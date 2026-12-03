@@ -617,3 +617,23 @@ def test_the_sales_app_starts_its_design_from_the_clients_measurements():
     d = ali.get(f"/api/visualize/projects/{pid}/design").json()
     assert d["client_id"] == pid and d["client"] == "Puan Aini" and d["wall"]["width_mm"] == 3200
     assert client("boss@kayu.test").get(f"/api/visualize/projects/{pid}/design").status_code == 404
+
+
+def test_the_photo_can_send_the_measurements_back_with_wall_a_changed():
+    # The photo of the wall reads the measurements, puts its Wall A in, and sends them all back.
+    ali = client("ali@mine.test")
+    pid = ali.post("/api/projects/QT-MEASURE-2/client-file", json={"client_name": "Encik Lim"}).json()["client_id"]
+    ali.put(f"/api/visualize/projects/{pid}/measure", json={
+        "walls": [wall("Wall A", 3000, items=[{"type": "gas", "from_left": 2000, "from_floor": 600}]), wall("Wall B", 2000)],
+        "layout": {"settings": {"counter": 870}, "walls": [{}, {"upper": False}]}})
+    measure = ali.get(f"/api/visualize/projects/{pid}").json()["measure"]
+    wall_a = {"name": "Wall A", "length": 3612.0, "height": 2698.0,
+              "windows": [{"from_left": 1200.0, "sill": 1050.0, "width": 1000.0, "height": 1100.0}],
+              "items": [{"type": "door", "label": "", "from_left": 2700.0, "from_floor": None, "width": 800.0,
+                         "height": 2100.0, "out": None}, *measure["walls"][0]["items"]]}
+    body = {k: v for k, v in measure.items() if k != "updated"} | {"walls": [wall_a, *measure["walls"][1:]]}
+    r = ali.put(f"/api/visualize/projects/{pid}/measure", json=body)
+    assert r.status_code == 200, r.text
+    d = ali.get(f"/api/visualize/projects/{pid}/design").json()
+    assert d["wall"]["return_mm"] == 3612 and d["wall"]["width_mm"] == 2000
+    assert d["site_points"] == [{"kind": "gas", "wall": 1, "from_left_mm": 2000, "from_floor_mm": 600}]

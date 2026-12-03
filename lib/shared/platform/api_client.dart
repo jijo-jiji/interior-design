@@ -161,6 +161,20 @@ class ApiClient {
         isLogin: isLogin,
       );
 
+  static Future<ApiReply?> putJson(
+    Uri url,
+    Object body, {
+    Duration timeout = const Duration(seconds: 5),
+  }) =>
+      _send(
+        () => http.put(
+          url,
+          headers: {'Content-Type': 'application/json', ..._auth},
+          body: jsonEncode(body),
+        ),
+        timeout,
+      );
+
   static Future<ApiReply?> _send(
     Future<http.Response> Function() request,
     Duration timeout, {

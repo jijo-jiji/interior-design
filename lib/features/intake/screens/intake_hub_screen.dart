@@ -17,12 +17,13 @@ import '../../catalog/catalog_repository.dart';
 import '../../viewer/models/cpq_engine.dart';
 import '../../viewer/utils/offline_store.dart';
 import '../../visualize/ai_picture_screen.dart';
-import '../../visualize/measure_screen.dart';
+import '../../visualize/measure_flow.dart';
 import '../providers/consultation_provider.dart';
 
 /// Home screen.
 /// - New client: enter the client's name, then choose how to measure the
-///   room (photo of the wall, floor plan, or sizes only).
+///   room (step by step, a photo of the wall that then goes on step by step,
+///   or a floor plan).
 /// - Clients: every saved design, quote and order, on this phone and from
 ///   the office, to search and reopen in 3D.
 class IntakeHubScreen extends ConsumerStatefulWidget {
@@ -143,12 +144,13 @@ class _IntakeHubScreenState extends ConsumerState<IntakeHubScreen> {
   Future<void> _measureStepByStep() async {
     final c = ref.read(consultationProvider);
     if (c == null) return;
-    final clientId = await _clientFileFor(c.quoteId, {
+    final clientId = await MeasureFlow.clientFile(c.quoteId, {
       'client_name': c.clientName,
       'client_phone': c.clientPhone,
     });
-    if (clientId == null || !mounted) return;
-    await _measureThenDesign(clientId, quoteId: c.quoteId);
+    if (!mounted) return;
+    if (clientId == null) return _offline();
+    await MeasureFlow.measureThenDesign(context, clientId, quoteId: c.quoteId);
   }
 
   /// A saved client measured (again) step by step. A design with cabinets
@@ -156,94 +158,19 @@ class _IntakeHubScreenState extends ConsumerState<IntakeHubScreen> {
   Future<void> _measureClient(Map<String, dynamic> project) async {
     final quoteId = project['quote_id'] as String? ?? '';
     if (quoteId.isEmpty) return;
-    final clientId = await _clientFileFor(quoteId, {
+    final clientId = await MeasureFlow.clientFile(quoteId, {
       for (final k in const ['client_name', 'client_phone', 'wall', 'obstacles',
           'placed_cabinets', 'style_archetype', 'benchtop_material', 'scene', 'site_points'])
         if (project[k] != null) k: project[k],
     });
-    if (clientId == null || !mounted) return;
-    await _measureThenDesign(clientId, quoteId: quoteId, project: project);
-  }
-
-  /// The client file of [quoteId] (made if need be), or null with a message.
-  Future<String?> _clientFileFor(String quoteId, Map<String, dynamic> body) async {
-    final reply = await ApiClient.postJson(
-        Uri.parse(AppConfig.clientFileEndpoint(quoteId)), body,
-        timeout: const Duration(seconds: 15));
-    final json = reply != null && reply.ok ? reply.json : null;
-    final id = json is Map ? json['client_id'] : null;
-    if (id is String && id.isNotEmpty) return id;
-    _say("Couldn't reach the office to measure. Measuring step by step needs the internet.");
-    return null;
-  }
-
-  Future<void> _measureThenDesign(String clientId,
-      {required String quoteId, Map<String, dynamic>? project}) async {
-    final done = await MeasureScreen.open(context, clientId);
-    if (done != true || !mounted) {
-      if (mounted) _fetchProjects();
-      return;
-    }
-    final reply = await ApiClient.getJson(
-        Uri.parse('${AppConfig.backendBaseUrl}/api/visualize/projects/'
-            '${Uri.encodeComponent(clientId)}/design'),
-        timeout: const Duration(seconds: 15));
-    final design = reply?.json;
-    if (reply == null || !reply.ok || design is! Map) {
-      final detail = design is Map ? design['detail'] : null;
-      _say(detail is String ? detail : "Couldn't make the design from the measurements.");
-      return;
-    }
-    final hadCabinets = ((project?['placed_cabinets'] as List?) ?? const []).isNotEmpty;
-    if (hadCabinets) {
-      final again = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Lay out the cabinets again?'),
-          content: const Text('The new sizes need a new layout. The cabinets '
-              'in this design are replaced.'),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('Keep the old design')),
-            FilledButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: const Text('Lay out again')),
-          ],
-        ),
-      );
-      if (again != true || !mounted) return;
-    }
-    final notes = [for (final n in (design['notes'] as List?) ?? const []) '$n'];
-    if (notes.isNotEmpty) _say(notes.join(' '));
-    final payload = {
-      'wall': design['wall'],
-      'obstacles': design['obstacles'] ?? [],
-      'site_points': design['site_points'] ?? [],
-      'placed_cabinets': <Object>[],
-      'style_archetype': project?['style_archetype'] ?? 'japandi',
-      if (project?['benchtop_material'] != null)
-        'benchtop_material': project!['benchtop_material'],
-      if (project?['scene'] != null) 'scene': project!['scene'],
-      'client_name': project?['client_name'] ?? design['client'] ?? '',
-      'client_phone': project?['client_phone'] ?? design['phone'] ?? '',
-      'client_email': project?['client_email'] ?? '',
-      'deposit_paid': project?['deposit_paid'] ?? 0.0,
-      'quote_id': quoteId,
-      'status': ProjectStatus.draft.name,
-      'created_via': 'measure_step_by_step',
-    };
-    await context.push('/viewer', extra: jsonEncode(payload));
+    if (!mounted) return;
+    if (clientId == null) return _offline();
+    await MeasureFlow.measureThenDesign(context, clientId, quoteId: quoteId, project: project);
     if (mounted) _fetchProjects();
   }
 
-  void _say(String message) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message), duration: const Duration(seconds: 6)));
-  }
-
-  Future<void> _openTemplate() => context.push('/template-room');
+  void _offline() => MeasureFlow.say(context,
+      "Couldn't reach the office to measure. Measuring step by step needs the internet.");
 
   Future<void> _pickFloorplanImage() async {
     if (_isPickingFile) return;
@@ -529,8 +456,8 @@ class _IntakeHubScreenState extends ConsumerState<IntakeHubScreen> {
         _MeasureCard(
           title: 'Photo of the wall',
           description:
-              'Take a photo: the wall is traced, then you check its size '
-              'with a tape and add the windows and doors.',
+              'Take a photo: the wall is traced and its windows and doors '
+              'found. Check its size with a tape, then carry on step by step.',
           tag: 'Most accurate',
           icon: Icons.camera_alt_rounded,
           accentColor: AppTheme.accent,
@@ -547,17 +474,6 @@ class _IntakeHubScreenState extends ConsumerState<IntakeHubScreen> {
           accentColor: AppTheme.success,
           isLoading: _isPickingFile,
           onTap: () => _startNewClient(_pickFloorplanImage),
-        ),
-        const SizedBox(height: 12),
-        _MeasureCard(
-          title: 'Room size only',
-          description:
-              "Pick the room shape and type in the sizes. Best when there's no "
-              'photo or plan.',
-          tag: 'Fastest',
-          icon: Icons.straighten_rounded,
-          accentColor: AppTheme.accent,
-          onTap: () => _startNewClient(_openTemplate),
         ),
       ],
     );
