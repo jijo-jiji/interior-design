@@ -226,6 +226,7 @@ class QuoteRequest(BaseModel):
     client_name: str | None = None
     client_phone: str | None = None
     client_email: str | None = None
+    client_lang: str | None = None  # the client's language (en, ms): the message and their files
     deposit_paid: float = 0.0
     signature_base64: str | None = None
     # The catalogue version the app priced this with. The server prices with
@@ -418,6 +419,8 @@ def create_quote(request: QuoteRequest, http: Request):
     site_points = clean_site_points(request.site_points)
     if site_points:
         record["site_points"] = site_points
+    if request.client_lang in client_files.LANGS:
+        record["client_lang"] = request.client_lang
     if pictures:
         record["pictures"] = [f"/api/projects/{quote_id}/picture/{n}" for n in range(1, len(pictures) + 1)]
     with _db_lock:
@@ -973,7 +976,7 @@ def upload_pictures(quote_id: str, body: PicturesUpload, request: Request):
 # What the design screen may put in a quote not sent yet, for its client file (the
 # AI picture follows the client, the cabinets and the look).
 _DESIGN_KEYS = ("client_name", "client_phone", "wall", "obstacles", "placed_cabinets",
-                "style_archetype", "benchtop_material", "scene", "total_price", "site_points")
+                "style_archetype", "benchtop_material", "scene", "total_price", "site_points", "client_lang")
 
 
 @app.post("/api/projects/{quote_id}/client-file")
@@ -989,6 +992,8 @@ def make_client_file(quote_id: str, body: dict[str, Any], request: Request):
         design["scene"] = _clean_scene(design["scene"]) or {}
     if "site_points" in design:
         design["site_points"] = clean_site_points(design["site_points"])
+    if design.get("client_lang") not in client_files.LANGS:
+        design.pop("client_lang", None)
     with _db_lock:
         db = _load_projects_db()
         record = db.get(quote_id)
@@ -1004,6 +1009,11 @@ def make_client_file(quote_id: str, body: dict[str, Any], request: Request):
             record.setdefault("created_at", datetime.utcnow().isoformat() + "Z")
             record.setdefault("client_token", secrets.token_urlsafe(16))
             record["updated_at"] = datetime.utcnow().isoformat() + "Z"
+            # A client with pictures (or measurements) and no design yet: the design joins
+            # their file. link_quote only takes it when it is the same company's.
+            named = body.get("client_id")
+            if not record.get("client_id") and isinstance(named, str):
+                record["client_id"] = named
         record["client_id"] = _link_client_file(record)
         db[quote_id] = record
         _save_projects_db(db)

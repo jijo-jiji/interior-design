@@ -17,6 +17,10 @@ class ProposalDelivery {
 
   /// Message the client receives. Keep it short — it is read on a phone,
   /// usually while the consultant is still in the room.
+  ///
+  /// One message with one link: the client's own page (/c/…) has the 3D
+  /// design, the price, the PDF and the AI pictures of their room together.
+  /// [lang] is the client's language: `en` or `ms` (Bahasa Melayu).
   static String buildMessage({
     required String clientName,
     required String quoteId,
@@ -24,35 +28,58 @@ class ProposalDelivery {
     required String styleName,
     required bool depositLocked,
     required bool isOfflineQueued,
-    // The page with the pictures of the design, when the office has them.
+    // The page with the pictures of the design, for an office too old to
+    // give the client their own link.
     String? picturesUrl,
     // The client's own link from the office (/c/…), which opens without a
     // login; without it, the office's link by quote number.
     String? clientUrl,
+    String lang = 'en',
   }) {
-    final greeting =
-        clientName.trim().isEmpty ? 'Hi!' : 'Hi ${clientName.trim()}!';
+    final ms = lang == 'ms';
+    final name = clientName.trim();
+    final greeting = ms
+        ? (name.isEmpty ? 'Hai!' : 'Hai $name!')
+        : (name.isEmpty ? 'Hi!' : 'Hi $name!');
     final status = depositLocked
-        ? 'Your build slot is locked in with the RM250 priority deposit.'
-        : 'This estimate holds for 30 days.';
+        ? (ms
+            ? 'Slot pembinaan anda sudah dikunci dengan deposit keutamaan RM250.'
+            : 'Your build slot is locked in with the RM250 priority deposit.')
+        : (ms
+            ? 'Sebut harga ini sah selama 30 hari.'
+            : 'This estimate holds for 30 days.');
 
     final buffer = StringBuffer()
-      ..writeln('$greeting Here is your $styleName kitchen design.')
+      ..writeln(ms
+          ? '$greeting Ini reka bentuk dapur $styleName anda.'
+          : '$greeting Here is your $styleName kitchen design.')
       ..writeln()
-      ..writeln('Quote $quoteId — RM$total incl. SST')
+      ..writeln(ms
+          ? 'Sebut harga $quoteId — RM$total termasuk SST'
+          : 'Quote $quoteId — RM$total incl. SST')
       ..writeln(status);
 
     // An offline draft has no server record yet, so sending a portal link that
     // 404s would look worse than sending none.
     if (!isOfflineQueued) {
-      buffer
-        ..writeln()
-        ..writeln('View it in 3D: ${clientUrl ?? AppConfig.portalUrl(quoteId)}');
-    }
-    if (picturesUrl != null && !isOfflineQueued) {
-      buffer
-        ..writeln()
-        ..writeln('See pictures of it: $picturesUrl');
+      if (clientUrl != null) {
+        buffer
+          ..writeln()
+          ..writeln(ms
+              ? 'Lihat dalam 3D, dengan harga dan gambar: $clientUrl'
+              : 'View it in 3D, with the price and pictures: $clientUrl');
+      } else {
+        buffer
+          ..writeln()
+          ..writeln(ms
+              ? 'Lihat dalam 3D: ${AppConfig.portalUrl(quoteId)}'
+              : 'View it in 3D: ${AppConfig.portalUrl(quoteId)}');
+        if (picturesUrl != null) {
+          buffer
+            ..writeln()
+            ..writeln(ms ? 'Lihat gambarnya: $picturesUrl' : 'See pictures of it: $picturesUrl');
+        }
+      }
     }
 
     return buffer.toString().trim();

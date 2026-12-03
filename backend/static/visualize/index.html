@@ -39,7 +39,9 @@
   </style>
 </head>
 <body class="min-h-screen antialiased">
-  <script>if (new URLSearchParams(location.search).get('embed') === '1') document.body.classList.add('embed');</script>
+  <!-- A client's pictures are opened from the sales app (?embed=1). An old link to a client
+       (?p=) opens the same way: the sales app has the client list and the message. -->
+  <script>{ const q = new URLSearchParams(location.search); if (q.get('embed') === '1' || q.get('p')) document.body.classList.add('embed'); }</script>
   <div id="embedBar" class="hidden sticky top-0 z-30 h-14 border-b border-[#DDD5CA] bg-white/95 px-3 flex items-center gap-2">
     <button id="embedBack" type="button" class="shrink-0 flex items-center gap-1 text-sm font-bold rounded-lg px-2 py-1.5 hover:bg-[#F7F3ED]" aria-label="Back to the client">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg><span>Back</span>
@@ -61,7 +63,7 @@
     <nav class="ml-auto shrink-0 flex items-center gap-1 sm:gap-2" aria-label="Static Trace">
       <a href="/sales/" class="hidden lg:inline text-xs font-bold text-[#7A6A5C] px-2 py-1.5 rounded-lg hover:text-[#2C2724]">Sales app</a>
       <a href="/studio/" class="hidden lg:inline text-xs font-bold text-[#7A6A5C] px-2 py-1.5 rounded-lg hover:text-[#2C2724]">Studio</a>
-      <button id="openProjects" type="button" class="text-sm font-bold bg-[#2C2724] text-[#FAF7F2] rounded-lg px-3 py-1.5 whitespace-nowrap">Clients</button>
+      <button id="openProjects" type="button" class="hidden text-sm font-bold bg-[#2C2724] text-[#FAF7F2] rounded-lg px-3 py-1.5 whitespace-nowrap">Clients</button>
       <div class="relative">
         <button id="menuBtn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="menu" aria-label="Menu" title="Menu"
           class="w-9 h-9 rounded-lg border border-[#DDD5CA] bg-white flex items-center justify-center hover:border-[#2C2724]">
@@ -120,12 +122,13 @@
           <input id="client" maxlength="120" placeholder="Client name" class="min-w-0 w-full text-sm border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]" />
           <input id="phone" maxlength="40" inputmode="tel" placeholder="Phone (WhatsApp)" class="min-w-0 w-full text-sm border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]" />
         </div>
-        <label class="no-embed mt-2 flex items-center gap-2 text-xs font-bold text-[#7A6A5C]">Client's language
+        <!-- The client's language is picked in the sales app, where the message is sent. -->
+        <label class="hidden mt-2 flex items-center gap-2 text-xs font-bold text-[#7A6A5C]">Client's language
           <select id="clientLang" data-no-i18n class="text-sm text-[#2C2724] border border-[#DDD5CA] rounded-lg px-2 py-1">
             <option value="ms">Bahasa Melayu</option><option value="en">English</option>
           </select>
         </label>
-        <p id="projectState" class="no-embed text-[11px] text-[#7A6A5C] mt-1">Every picture is saved under this client. Open old clients from <b>Clients</b> at the top.</p>
+        <p id="projectState" class="no-embed text-[11px] text-[#7A6A5C] mt-1">Every picture is saved under this client. Find them in the sales app, under Clients.</p>
         <div id="quoteBox" class="hidden mt-2 border border-[#EDE6DC] bg-[#F7F3ED] rounded-xl p-3 space-y-2">
           <p id="quoteRow" class="no-embed text-xs"><b id="quoteLine" data-no-i18n></b> <a id="toQuote" href="/studio/" target="_blank" rel="noopener" class="no-embed ml-1 font-bold underline">Open in Studio</a></p>
           <p id="goAhead" class="hidden text-xs font-bold text-[#3D6B69]"></p>
@@ -320,10 +323,12 @@
             <h3 class="font-bold text-sm"><span class="no-embed">Send to the client</span></h3>
             <label class="ml-auto flex items-center gap-1 text-xs"><input id="pick" type="checkbox" class="accent-[#2C2724]" /> This is the one I chose</label>
           </div>
-          <label class="no-embed block text-xs font-bold text-[#7A6A5C]">Company name (the client sees it)
+          <!-- One message to the client, from the sales app: no second one from here. -->
+          <label class="hidden block text-xs font-bold text-[#7A6A5C]">Company name (the client sees it)
             <input id="company" maxlength="60" placeholder="e.g. Static Trace Kitchens" class="mt-1 w-full min-w-0 text-sm text-[#2C2724] border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]" />
           </label>
-          <button id="whatsapp" type="button" class="no-embed w-full text-base font-bold bg-[#25D366] text-white rounded-xl py-3 hover:brightness-95">Send on WhatsApp</button>
+          <p class="no-embed text-[12px] text-[#7A6A5C]">Send it from the sales app: open this client under <b>Clients</b>. The client gets one message, with the pictures, and the design and quote when there are any. <a href="/sales/" class="font-bold underline">Open the sales app</a></p>
+          <button id="whatsapp" type="button" class="hidden w-full text-base font-bold bg-[#25D366] text-white rounded-xl py-3 hover:brightness-95">Send on WhatsApp</button>
           <p id="shareNote" class="hidden text-[12px] text-[#7A6A5C]"></p>
           <button id="again" type="button" class="w-full text-sm font-bold bg-white border border-[#DDD5CA] rounded-xl py-2 hover:border-[#2C2724]">Try another variation</button>
           <p class="hidden embed-only text-[12px] text-[#7A6A5C]">Back takes you to the client, where you send it with the design and the quote.</p>
@@ -331,7 +336,7 @@
             <summary class="cursor-pointer text-xs font-bold text-[#7A6A5C]">More</summary>
             <div class="flex flex-wrap gap-2 mt-2">
               <button id="share" type="button" class="text-sm font-bold bg-white border border-[#DDD5CA] rounded-lg px-3 py-2 hover:border-[#2C2724]">Share before / after</button>
-              <button id="link" type="button" class="text-sm font-bold bg-white border border-[#DDD5CA] rounded-lg px-3 py-2 hover:border-[#2C2724]">Copy client link</button>
+              <button id="link" type="button" class="hidden text-sm font-bold bg-white border border-[#DDD5CA] rounded-lg px-3 py-2 hover:border-[#2C2724]">Copy client link</button>
               <button id="linkOff" type="button" class="hidden text-sm font-bold bg-white border border-[#DDD5CA] rounded-lg px-3 py-2 hover:border-[#B0623F] text-[#B0623F]">Switch off client link</button>
               <a id="download" download="cabinet-visual.png" class="text-sm font-bold bg-white border border-[#DDD5CA] rounded-lg px-3 py-2 hover:border-[#2C2724]">Download after only</a>
             </div>
@@ -872,7 +877,7 @@ function setProject(p) {
   $('linkOff').classList.toggle('hidden', !(p && p.share_url));
   $('projectState').textContent = p
     ? I18N.t(`Saved as {0} · {1} picture${p.versions.length === 1 ? '' : 's'}`, p.client, p.versions.length)
-    : 'Every picture is saved under this client. Open old clients from Clients at the top.';
+    : 'Every picture is saved under this client. Find them in the sales app, under Clients.';
   $('delClient').classList.toggle('hidden', !p);
   $('embedClient').textContent = p ? [p.client, p.quote?.id].filter(Boolean).join(' · ') : '';
   $('measure').href = p ? `/visualize/measure.html?p=${p.id}` : '/visualize/measure.html';

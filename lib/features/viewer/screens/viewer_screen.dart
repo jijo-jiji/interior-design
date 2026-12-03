@@ -64,6 +64,9 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
   String _clientName = '';
   String _clientPhone = '';
   String _clientEmail = '';
+
+  /// The client's language: the WhatsApp message and their files (en, ms).
+  String _clientLang = 'en';
   ProjectStatus _status = ProjectStatus.draft;
   double _depositPaid = 0;
 
@@ -110,6 +113,9 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
 
   /// The client's own link from the office once the quote is sent ("/c/…").
   String? _clientUrl;
+
+  /// The client's file at the office, once the quote is sent.
+  String? _clientId;
 
   /// Layouts mode (default) or Edit mode (add, move and remove cabinets).
   /// Outside Edit, touching the 3D only looks around.
@@ -271,6 +277,9 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
         ? (parsed?['client_phone'] as String? ?? '')
         : (consultation?.clientPhone ?? '');
     _clientEmail = parsed?['client_email'] as String? ?? '';
+    if (parsed?['client_lang'] case final String lang when lang == 'ms' || lang == 'en') {
+      _clientLang = lang;
+    }
     _depositPaid = (parsed?['deposit_paid'] as num?)?.toDouble() ?? 0;
     if (reopened) _status = ProjectStatus.of(parsed!);
 
@@ -610,6 +619,7 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
       'client_name': _clientName,
       'client_phone': _clientPhone,
       'client_email': _clientEmail,
+      'client_lang': _clientLang,
       'deposit_paid': _depositPaid,
       'total_price': summary.totalPrice,
       // The server prices with this version, so the signed PDF matches the
@@ -1690,6 +1700,16 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
     }
   }
 
+  /// The client's language, kept with the design and in their file.
+  void _rememberClientLang() {
+    _scheduleSave();
+    final id = _clientId;
+    if (id == null) return;
+    unawaited(ApiClient.patchJson(
+        Uri.parse('${AppConfig.backendBaseUrl}/api/visualize/projects/${Uri.encodeComponent(id)}'),
+        {'lang': _clientLang}));
+  }
+
   /// Opens WhatsApp on the client's chat with the proposal message ready.
   Future<void> _sendToWhatsApp(
       {required double total, required bool sent}) async {
@@ -1707,6 +1727,7 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
               ? AppConfig.clientPicturesUrl(_clientUrl!)
               : AppConfig.picturesPageUrl(_quoteId),
       clientUrl: _clientUrl == null ? null : AppConfig.absolute(_clientUrl!),
+      lang: _clientLang,
     );
     final result = await ProposalDelivery.sendViaWhatsApp(
       phone: _clientPhone,
@@ -1971,6 +1992,8 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
         pdfUrl = result['pdf_url'] as String? ?? '';
         final link = result['client_url'];
         if (link is String && link.isNotEmpty) _clientUrl = link;
+        final file = result['client_id'];
+        if (file is String && file.isNotEmpty) _clientId = file;
       }
       sent = true;
       await OfflineStore.removeDraft(_quoteId);
@@ -2037,6 +2060,29 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
             if (confirmed)
               _SummaryTile(label: 'Deposit', value: formatMoney(_depositPaid)),
             _SummaryTile(label: 'Style', value: styleName),
+            const SizedBox(height: 12),
+            // The one message to the client, in their language.
+            StatefulBuilder(
+              builder: (context, setDialogState) => Wrap(
+                spacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text('Message in',
+                      style: context.textTheme.bodySmall
+                          ?.copyWith(color: context.colors.onSurfaceVariant)),
+                  for (final (code, name) in const [('en', 'English'), ('ms', 'Bahasa Melayu')])
+                    ChoiceChip(
+                      key: Key('message-lang-$code'),
+                      label: Text(name),
+                      selected: _clientLang == code,
+                      onSelected: (_) {
+                        setDialogState(() => _clientLang = code);
+                        _rememberClientLang();
+                      },
+                    ),
+                ],
+              ),
+            ),
           ],
         ),
         actions: [

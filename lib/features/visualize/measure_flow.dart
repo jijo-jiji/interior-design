@@ -155,6 +155,7 @@ class MeasureFlow {
       'client_name': project?['client_name'] ?? design['client'] ?? '',
       'client_phone': project?['client_phone'] ?? design['phone'] ?? '',
       'client_email': project?['client_email'] ?? '',
+      if (project?['client_lang'] != null) 'client_lang': project!['client_lang'],
       'deposit_paid': project?['deposit_paid'] ?? 0.0,
       'quote_id': quoteId,
       'status': ProjectStatus.draft.name,
