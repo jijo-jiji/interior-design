@@ -4,7 +4,7 @@ import '../../../shared/theme.dart';
 import '../../../shared/widgets/nudge_buttons.dart';
 
 /// The two halves of the wall card.
-enum WallTab { openings, finish }
+enum WallTab { openings, points, finish }
 
 /// One choice on the wall card: a finish, a colour, a width, a kind of
 /// opening to make. [price] is what it costs or changes (null while the
@@ -42,6 +42,17 @@ class WallOpeningItem {
   final bool isNew;
 }
 
+/// A pipe, socket, gas point... on the wall, as the card lists it.
+class WallPointItem {
+  const WallPointItem(
+      {required this.name, required this.fromLeftMm, required this.fromFloorMm});
+
+  /// "Gas point".
+  final String name;
+  final double fromLeftMm;
+  final double fromFloorMm;
+}
+
 /// The card a double tap on the wall opens: its finish (paint, tiles,
 /// panels, with a colour) and its doors and windows, with a hidden door, a
 /// door or a window to be made in it: added, moved, resized, taken out.
@@ -68,7 +79,30 @@ class WallCard extends StatelessWidget {
     required this.onRemove,
     required this.onAdd,
     required this.onClose,
+    this.points = const [],
+    this.pointSelected,
+    this.pointKinds = const [],
+    this.onPointSelect,
+    this.onPointAdd,
+    this.onPointMove,
+    this.onPointRemove,
   });
+
+  /// Pipes, the gas point, sockets... noted on the wall (they change neither
+  /// the layout nor the price).
+  final List<WallPointItem> points;
+
+  /// The index of the point being changed, if any.
+  final int? pointSelected;
+
+  /// What can be noted: (key, name).
+  final List<(String, String)> pointKinds;
+  final ValueChanged<int?>? onPointSelect;
+  final ValueChanged<String>? onPointAdd;
+
+  /// The selected point's place: mm from the left corner, mm up from the floor.
+  final void Function(double fromLeftMm, double fromFloorMm)? onPointMove;
+  final VoidCallback? onPointRemove;
 
   /// "Main wall".
   final String title;
@@ -196,6 +230,7 @@ class WallCard extends StatelessWidget {
                       children: [
                         for (final (t, name) in [
                           (WallTab.openings, 'Doors and windows'),
+                          (WallTab.points, 'Pipes and points'),
                           (WallTab.finish, 'Finish'),
                         ])
                           ChoiceChip(
@@ -206,7 +241,9 @@ class WallCard extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 8),
-                    if (tab == WallTab.finish) ...[
+                    if (tab == WallTab.points)
+                      _PointsTab(card: this, muted: muted, label: label)
+                    else if (tab == WallTab.finish) ...[
                       _Chips<String?>(options: finishes, onPick: onFinish),
                       if (colours.isNotEmpty) ...[
                         const SizedBox(height: 6),
@@ -310,6 +347,125 @@ class WallCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The wall's pipes and points: listed, one opened to type where it is, and
+/// buttons to note another.
+class _PointsTab extends StatelessWidget {
+  const _PointsTab({required this.card, this.muted, this.label});
+
+  final WallCard card;
+  final TextStyle? muted;
+  final TextStyle? label;
+
+  @override
+  Widget build(BuildContext context) {
+    final points = card.points;
+    final i = card.pointSelected;
+    final open = i == null || i >= points.length ? null : points[i];
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (points.isEmpty)
+          Text('None noted yet. Add the pipes, gas point and sockets you '
+              'measured, so the office and the AI picture know where they are.',
+              style: muted)
+        else
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (var n = 0; n < points.length; n++)
+                ChoiceChip(
+                  label: Text(points[n].name),
+                  selected: n == i,
+                  onSelected: (on) => card.onPointSelect?.call(on ? n : null),
+                ),
+            ],
+          ),
+        if (open != null) ...[
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: _MmField(
+                  key: ValueKey('point-$i-left'),
+                  label: 'From the left corner',
+                  value: open.fromLeftMm,
+                  onChanged: (v) => card.onPointMove?.call(v, open.fromFloorMm),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _MmField(
+                  key: ValueKey('point-$i-up'),
+                  label: 'Up from the floor',
+                  value: open.fromFloorMm,
+                  onChanged: (v) => card.onPointMove?.call(open.fromLeftMm, v),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text('To its centre, in mm.', style: muted),
+          const SizedBox(height: 6),
+          OutlinedButton.icon(
+            onPressed: card.onPointRemove,
+            icon: const Icon(Icons.delete_outline_rounded, size: 18),
+            label: Text('Remove ${open.name.toLowerCase()}'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppTheme.danger,
+              side: const BorderSide(color: AppTheme.danger),
+              minimumSize: const Size(48, 44),
+            ),
+          ),
+        ],
+        const SizedBox(height: 10),
+        Text('Add', style: label),
+        const SizedBox(height: 4),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final (key, name) in card.pointKinds)
+              OutlinedButton.icon(
+                onPressed: () => card.onPointAdd?.call(key),
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: Text(name),
+                style: OutlinedButton.styleFrom(minimumSize: const Size(48, 44)),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// A size typed in mm; a number that isn't one is left as it was.
+class _MmField extends StatelessWidget {
+  const _MmField(
+      {super.key, required this.label, required this.value, required this.onChanged});
+
+  final String label;
+  final double value;
+  final ValueChanged<double> onChanged;
+
+  @override
+  Widget build(BuildContext context) => TextFormField(
+        initialValue: value.round().toString(),
+        keyboardType: TextInputType.number,
+        decoration: InputDecoration(
+          labelText: label,
+          suffixText: 'mm',
+          isDense: true,
+          border: const OutlineInputBorder(),
+        ),
+        onChanged: (text) {
+          final v = double.tryParse(text.trim());
+          if (v != null && v >= 0) onChanged(v);
+        },
+      );
 }
 
 /// A row of choice chips that wraps; one that can't be picked is greyed out

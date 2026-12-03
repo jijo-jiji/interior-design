@@ -24,10 +24,6 @@ void main() {
     final router = GoRouter(routes: [
       GoRoute(path: '/', builder: (_, __) => const IntakeHubScreen()),
       GoRoute(
-        path: '/template-room',
-        builder: (_, __) => const Scaffold(body: Text('Room size screen')),
-      ),
-      GoRoute(
         path: '/viewer',
         builder: (_, state) => Scaffold(body: Text('3D view: ${state.extra}')),
       ),
@@ -52,7 +48,7 @@ void main() {
   testWidgets('starting a new client asks for their name first',
       (tester) async {
     await pumpHome(tester);
-    await tester.tap(find.text('Room size only'));
+    await tester.tap(find.text('Step by step'));
     await tester.pumpAndSettle();
 
     expect(find.text('New client'), findsWidgets);
@@ -69,19 +65,31 @@ void main() {
     expect(consultation, isNotNull);
     expect(consultation!.clientName, 'Puan Aminah');
     expect(consultation.quoteId, startsWith('QT-'));
-    expect(find.text('Room size screen'), findsOneWidget);
+    // No office in a test: measuring step by step says it needs the internet.
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('needs the internet'), findsOneWidget);
+  });
+
+  testWidgets('there is no "Room size only" card: step by step does it',
+      (tester) async {
+    await pumpHome(tester);
+    expect(find.text('Room size only'), findsNothing);
+    expect(find.text('Step by step'), findsOneWidget);
+    expect(find.text('Photo of the wall'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Floor plan'), 200);
+    expect(find.text('Floor plan'), findsOneWidget);
   });
 
   testWidgets('the name can be skipped for a quick showroom demo',
       (tester) async {
     await pumpHome(tester);
-    await tester.tap(find.text('Room size only'));
+    await tester.tap(find.text('Step by step'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Skip for now'));
     await tester.pumpAndSettle();
 
     expect(container.read(consultationProvider)?.clientName, '');
-    expect(find.text('Room size screen'), findsOneWidget);
   });
 
   testWidgets('no Continue card without a saved draft', (tester) async {

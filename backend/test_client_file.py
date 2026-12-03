@@ -520,3 +520,120 @@ def test_another_companys_design_gets_no_client_file():
 def test_a_client_file_for_a_design_needs_a_login_and_a_quote_number():
     assert client().post("/api/projects/QT-DESIGN-5/client-file", json=design_body()).status_code == 401
     assert client("ali@mine.test").post("/api/projects/not-a-quote/client-file", json=design_body()).status_code == 404
+
+
+# ─── Pipes and points on the wall (one app, step 2) ───
+
+POINTS = [{"kind": "gas", "wall": 0, "from_left_mm": 600, "from_floor_mm": 1400},
+          {"kind": "drain", "from_left_mm": 1500.4, "from_floor_mm": 300},
+          {"kind": "made_up", "from_left_mm": 10, "from_floor_mm": 10},
+          {"kind": "socket", "from_left_mm": -5, "from_floor_mm": 1100},
+          {"kind": "socket", "from_left_mm": "x", "from_floor_mm": 1100}]
+
+
+def test_a_quote_keeps_its_pipes_and_points_and_drops_what_it_doesnt_know():
+    ali = client("ali@mine.test")
+    send(ali, "QT-POINTS-1", site_points=POINTS)
+    assert db()["QT-POINTS-1"]["site_points"] == [
+        {"kind": "gas", "wall": 0, "from_left_mm": 600, "from_floor_mm": 1400},
+        {"kind": "drain", "wall": 0, "from_left_mm": 1500, "from_floor_mm": 300}]
+
+
+def test_the_ai_picture_is_told_where_the_pipes_and_points_are():
+    ali = client("ali@mine.test")
+    pid = send(ali, "QT-POINTS-2", site_points=POINTS)["client_id"]
+    plan = ali.get(f"/api/visualize/projects/{pid}").json()["plan"]
+    assert plan.endswith("Fixed points on the main wall (from the left corner, up from the floor): "
+                         "gas point at 600 mm, 1400 mm; drain pipe at 1500 mm, 300 mm")
+    assert "sink cabinet 800 mm" in plan
+
+
+def test_a_design_not_sent_yet_takes_its_points_to_the_picture():
+    ali = client("ali@mine.test")
+    pid = ali.post("/api/projects/QT-POINTS-3/client-file", json=design_body(site_points=POINTS[:1])).json()["client_id"]
+    assert "gas point at 600 mm, 1400 mm" in ali.get(f"/api/visualize/projects/{pid}").json()["plan"]
+
+
+def test_the_studio_keeps_the_points_when_it_saves():
+    ali = client("ali@mine.test")
+    send(ali, "QT-POINTS-4", site_points=POINTS[:1])
+    r = ali.put("/api/projects/QT-POINTS-4", json={"site_points": POINTS[1:2]})
+    assert r.status_code == 200, r.text
+    assert db()["QT-POINTS-4"]["site_points"] == [{"kind": "drain", "wall": 0, "from_left_mm": 1500, "from_floor_mm": 300}]
+
+
+def test_the_old_measure_pages_points_reach_the_picture_too():
+    project = {"measure": {"walls": [{"name": "Wall A", "length": 3600, "items": [
+        {"type": "pipe", "from_left": 900, "from_floor": 500}, {"type": "beam", "from_left": 0, "from_floor": 2400}]}]}}
+    assert P.plan_text(project) == "Fixed points on the Wall A (from the left corner, up from the floor): water pipe at 900 mm, 500 mm"
+
+
+# ─── Measured on the measure page, designed in the sales app ───
+
+def wall(name, length, height=2700, windows=(), items=()):
+    return {"name": name, "length": length, "height": height, "windows": list(windows), "items": list(items)}
+
+
+def test_one_measured_wall_is_the_main_wall_with_its_windows_doors_and_points():
+    d = P.design_from_measure({"walls": [wall("Wall A", 3600, 2650,
+        windows=[{"from_left": 1200, "width": 1000, "sill": 1050, "height": 1100}],
+        items=[{"type": "door", "from_left": 2700, "width": 800},
+               {"type": "gas", "from_left": 2000, "from_floor": 600},
+               {"type": "water_heater", "from_left": 100, "from_floor": 1800, "width": 400, "height": 600}])]})
+    assert d["wall"] == {"width_mm": 3600.0, "height_mm": 2650.0, "depth_mm": 150.0, "shape": "singleWall", "return_mm": 0.0}
+    assert d["obstacles"] == [
+        {"type": "window", "distance_from_left_mm": 1200, "distance_from_floor_mm": 1050, "width_mm": 1000, "height_mm": 1100},
+        {"type": "door", "distance_from_left_mm": 2700, "distance_from_floor_mm": 0.0, "width_mm": 800, "height_mm": 2100.0}]
+    assert d["site_points"] == [{"kind": "gas", "wall": 0, "from_left_mm": 2000, "from_floor_mm": 600},
+                                {"kind": "water_heater", "wall": 0, "from_left_mm": 300, "from_floor_mm": 2100}]
+    assert d["notes"] == []
+
+
+def test_two_walls_make_an_l_with_wall_b_as_the_main_wall():
+    # Going around the kitchen, Wall B has the corner on its left: the sales app's L.
+    d = P.design_from_measure({"walls": [
+        wall("Wall A", 2000, items=[{"type": "socket", "from_left": 500, "from_floor": 1100},
+                                    {"type": "door", "from_left": 100, "width": 800}]),
+        wall("Wall B", 3600, items=[{"type": "drain", "from_left": 1500, "from_floor": 300}]),
+        wall("Wall C", 1800)]})
+    assert d["wall"]["shape"] == "lShape" and d["wall"]["width_mm"] == 3600 and d["wall"]["return_mm"] == 2000
+    assert {(p["kind"], p["wall"]) for p in d["site_points"]} == {("socket", 1), ("drain", 0)}
+    assert d["obstacles"] == []
+    assert any("Wall C" in n for n in d["notes"]) and any("door on Wall A" in n for n in d["notes"])
+
+
+def test_a_design_needs_the_walls_lengths():
+    for walls in ([], [wall("Wall A", None)], [wall("Wall A", 3000), wall("Wall B", None)]):
+        with pytest.raises(P.HTTPException):
+            P.design_from_measure({"walls": walls})
+
+
+def test_the_sales_app_starts_its_design_from_the_clients_measurements():
+    ali = client("ali@mine.test")
+    pid = ali.post("/api/projects/QT-MEASURE-1/client-file", json={"client_name": "Puan Aini"}).json()["client_id"]
+    assert ali.get(f"/api/visualize/projects/{pid}/design").status_code == 400  # nothing measured yet
+    r = ali.put(f"/api/visualize/projects/{pid}/measure", json={"walls": [wall("Wall A", 3200)]})
+    assert r.status_code == 200, r.text
+    d = ali.get(f"/api/visualize/projects/{pid}/design").json()
+    assert d["client_id"] == pid and d["client"] == "Puan Aini" and d["wall"]["width_mm"] == 3200
+    assert client("boss@kayu.test").get(f"/api/visualize/projects/{pid}/design").status_code == 404
+
+
+def test_the_photo_can_send_the_measurements_back_with_wall_a_changed():
+    # The photo of the wall reads the measurements, puts its Wall A in, and sends them all back.
+    ali = client("ali@mine.test")
+    pid = ali.post("/api/projects/QT-MEASURE-2/client-file", json={"client_name": "Encik Lim"}).json()["client_id"]
+    ali.put(f"/api/visualize/projects/{pid}/measure", json={
+        "walls": [wall("Wall A", 3000, items=[{"type": "gas", "from_left": 2000, "from_floor": 600}]), wall("Wall B", 2000)],
+        "layout": {"settings": {"counter": 870}, "walls": [{}, {"upper": False}]}})
+    measure = ali.get(f"/api/visualize/projects/{pid}").json()["measure"]
+    wall_a = {"name": "Wall A", "length": 3612.0, "height": 2698.0,
+              "windows": [{"from_left": 1200.0, "sill": 1050.0, "width": 1000.0, "height": 1100.0}],
+              "items": [{"type": "door", "label": "", "from_left": 2700.0, "from_floor": None, "width": 800.0,
+                         "height": 2100.0, "out": None}, *measure["walls"][0]["items"]]}
+    body = {k: v for k, v in measure.items() if k != "updated"} | {"walls": [wall_a, *measure["walls"][1:]]}
+    r = ali.put(f"/api/visualize/projects/{pid}/measure", json=body)
+    assert r.status_code == 200, r.text
+    d = ali.get(f"/api/visualize/projects/{pid}/design").json()
+    assert d["wall"]["return_mm"] == 3612 and d["wall"]["width_mm"] == 2000
+    assert d["site_points"] == [{"kind": "gas", "wall": 1, "from_left_mm": 2000, "from_floor_mm": 600}]

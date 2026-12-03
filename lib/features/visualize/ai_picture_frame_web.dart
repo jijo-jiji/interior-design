@@ -7,7 +7,7 @@ import 'package:web/web.dart' as web;
 /// app, so the browser's login comes with it. Its Back button posts
 /// `{type: 'viz-done', client, pictures}` to this window.
 class AiPictureFrame {
-  AiPictureFrame({required this.url, required this.onDone}) {
+  AiPictureFrame({required this.url, required this.onDone, this.doneType = 'viz-done'}) {
     _listener = _onWindowMessage.toJS;
     web.window.addEventListener('message', _listener);
   }
@@ -15,8 +15,12 @@ class AiPictureFrame {
   /// The page to show, a full address.
   final String url;
 
-  /// The salesperson tapped Back: how many pictures the client has now.
-  final ValueChanged<int> onDone;
+  /// The page said it is done (its Back, or the measure page's Done): what it sent.
+  final ValueChanged<Map<dynamic, dynamic>> onDone;
+
+  /// The `type` of the page's done message: `viz-done` (AI picture) or
+  /// `measure-done` (the measure page).
+  final String doneType;
 
   late final JSFunction _listener;
   web.HTMLIFrameElement? _frame;
@@ -54,8 +58,7 @@ class AiPictureFrame {
     final frameWindow = _frame?.contentWindow;
     if (source == null || frameWindow == null || !source.strictEquals(frameWindow).toDart) return;
     final data = event.data.dartify();
-    if (data is! Map || data['type'] != 'viz-done') return;
-    final pictures = data['pictures'];
-    onDone(pictures is num ? pictures.toInt() : 0);
+    if (data is! Map || data['type'] != doneType) return;
+    onDone(data);
   }
 }

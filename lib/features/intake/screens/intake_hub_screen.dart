@@ -17,11 +17,13 @@ import '../../catalog/catalog_repository.dart';
 import '../../viewer/models/cpq_engine.dart';
 import '../../viewer/utils/offline_store.dart';
 import '../../visualize/ai_picture_screen.dart';
+import '../../visualize/measure_flow.dart';
 import '../providers/consultation_provider.dart';
 
 /// Home screen.
 /// - New client: enter the client's name, then choose how to measure the
-///   room (photo of the wall, floor plan, or sizes only).
+///   room (step by step, a photo of the wall that then goes on step by step,
+///   or a floor plan).
 /// - Clients: every saved design, quote and order, on this phone and from
 ///   the office, to search and reopen in 3D.
 class IntakeHubScreen extends ConsumerStatefulWidget {
@@ -137,7 +139,38 @@ class _IntakeHubScreenState extends ConsumerState<IntakeHubScreen> {
 
   Future<void> _openCamera() => context.push('/camera');
 
-  Future<void> _openTemplate() => context.push('/template-room');
+  /// "Step by step": the measure page in the app, for the client just named.
+  /// Its measurements are kept in the client's file; Done opens the 3D design.
+  Future<void> _measureStepByStep() async {
+    final c = ref.read(consultationProvider);
+    if (c == null) return;
+    final clientId = await MeasureFlow.clientFile(c.quoteId, {
+      'client_name': c.clientName,
+      'client_phone': c.clientPhone,
+    });
+    if (!mounted) return;
+    if (clientId == null) return _offline();
+    await MeasureFlow.measureThenDesign(context, clientId, quoteId: c.quoteId);
+  }
+
+  /// A saved client measured (again) step by step. A design with cabinets
+  /// gets them laid out again from the new sizes, so it asks first.
+  Future<void> _measureClient(Map<String, dynamic> project) async {
+    final quoteId = project['quote_id'] as String? ?? '';
+    if (quoteId.isEmpty) return;
+    final clientId = await MeasureFlow.clientFile(quoteId, {
+      for (final k in const ['client_name', 'client_phone', 'wall', 'obstacles',
+          'placed_cabinets', 'style_archetype', 'benchtop_material', 'scene', 'site_points'])
+        if (project[k] != null) k: project[k],
+    });
+    if (!mounted) return;
+    if (clientId == null) return _offline();
+    await MeasureFlow.measureThenDesign(context, clientId, quoteId: quoteId, project: project);
+    if (mounted) _fetchProjects();
+  }
+
+  void _offline() => MeasureFlow.say(context,
+      "Couldn't reach the office to measure. Measuring step by step needs the internet.");
 
   Future<void> _pickFloorplanImage() async {
     if (_isPickingFile) return;
@@ -409,10 +442,22 @@ class _IntakeHubScreenState extends ConsumerState<IntakeHubScreen> {
           ),
         ),
         _MeasureCard(
+          title: 'Step by step',
+          description:
+              'Measure each wall in order: its length and height, the '
+              'windows, then the pipes, sockets and doors. The 3D builds as '
+              'you go, and you can add the next wall at any corner.',
+          tag: 'Clearest',
+          icon: Icons.format_list_numbered_rounded,
+          accentColor: AppTheme.success,
+          onTap: () => _startNewClient(_measureStepByStep),
+        ),
+        const SizedBox(height: 12),
+        _MeasureCard(
           title: 'Photo of the wall',
           description:
-              'Take a photo: the wall is traced, then you check its size '
-              'with a tape and add the windows and doors.',
+              'Take a photo: the wall is traced and its windows and doors '
+              'found. Check its size with a tape, then carry on step by step.',
           tag: 'Most accurate',
           icon: Icons.camera_alt_rounded,
           accentColor: AppTheme.accent,
@@ -429,17 +474,6 @@ class _IntakeHubScreenState extends ConsumerState<IntakeHubScreen> {
           accentColor: AppTheme.success,
           isLoading: _isPickingFile,
           onTap: () => _startNewClient(_pickFloorplanImage),
-        ),
-        const SizedBox(height: 12),
-        _MeasureCard(
-          title: 'Room size only',
-          description:
-              "Pick the room shape and type in the sizes. Best when there's no "
-              'photo or plan.',
-          tag: 'Fastest',
-          icon: Icons.straighten_rounded,
-          accentColor: AppTheme.accent,
-          onTap: () => _startNewClient(_openTemplate),
         ),
       ],
     );
@@ -529,6 +563,10 @@ class _IntakeHubScreenState extends ConsumerState<IntakeHubScreen> {
                           onTap: () => _openProject(visible[i]),
                           onAiPicture: clientId is String && clientId.isNotEmpty
                               ? () => _openAiPicture(clientId)
+                              : null,
+                          // A sent quote keeps its sizes: only drafts are measured again.
+                          onMeasure: ProjectStatus.of(visible[i]) == ProjectStatus.draft
+                              ? () => _measureClient(visible[i])
                               : null,
                         );
                       },
@@ -810,11 +848,15 @@ class _ClientCard extends StatelessWidget {
   /// for them (not sent yet, or an older office).
   final VoidCallback? onAiPicture;
 
+  /// Measures the walls step by step (drafts only), then lays the design out again.
+  final VoidCallback? onMeasure;
+
   const _ClientCard({
     required this.project,
     required this.unsent,
     required this.onTap,
     this.onAiPicture,
+    this.onMeasure,
   });
 
   @override
@@ -915,19 +957,33 @@ class _ClientCard extends StatelessWidget {
               ],
             ),
             // On its own line: next to the status it doesn't fit on a phone.
-            if (onAiPicture != null)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  key: Key('ai-picture-${project['quote_id']}'),
-                  onPressed: onAiPicture,
-                  style: TextButton.styleFrom(
-                    minimumSize: const Size(48, 44),
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                  ),
-                  icon: const Icon(Icons.auto_awesome_outlined, size: 18),
-                  label: Text(_aiLabel(project['ai_pictures'])),
-                ),
+            if (onAiPicture != null || onMeasure != null)
+              Wrap(
+                spacing: 8,
+                children: [
+                  if (onMeasure != null)
+                    TextButton.icon(
+                      key: Key('measure-${project['quote_id']}'),
+                      onPressed: onMeasure,
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(48, 44),
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                      ),
+                      icon: const Icon(Icons.straighten_rounded, size: 18),
+                      label: const Text('Measure walls'),
+                    ),
+                  if (onAiPicture != null)
+                    TextButton.icon(
+                      key: Key('ai-picture-${project['quote_id']}'),
+                      onPressed: onAiPicture,
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(48, 44),
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                      ),
+                      icon: const Icon(Icons.auto_awesome_outlined, size: 18),
+                      label: Text(_aiLabel(project['ai_pictures'])),
+                    ),
+                ],
               ),
           ],
         ),

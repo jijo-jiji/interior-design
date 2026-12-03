@@ -30,8 +30,9 @@ class AiPictureScreen extends StatefulWidget {
 class _AiPictureScreenState extends State<AiPictureScreen> {
   late final AiPictureFrame _frame = AiPictureFrame(
     url: AiPictureScreen.pageUrl(widget.clientId),
-    onDone: (pictures) {
-      if (mounted) Navigator.of(context).pop(pictures);
+    onDone: (data) {
+      final pictures = data['pictures'];
+      if (mounted) Navigator.of(context).pop(pictures is num ? pictures.toInt() : 0);
     },
   );
 

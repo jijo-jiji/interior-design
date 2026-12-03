@@ -20,9 +20,14 @@
     .chip { border: 1px solid #DDD5CA; border-radius: 999px; padding: .3rem .7rem; font-size: 12px; font-weight: 700; background: #fff; }
     .chip:hover { border-color: #2C2724; }
     #view canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+    /* Inside the sales app (?embed=1): measuring only; the app lays out the cabinets after. */
+    body.embed .no-embed { display: none !important; }
+    body.embed #embedDone { display: flex !important; }
+    body.embed main { padding-bottom: 5.5rem; }
   </style>
 </head>
 <body class="min-h-screen antialiased">
+  <script>if (new URLSearchParams(location.search).get('embed') === '1') document.body.classList.add('embed');</script>
   <header class="h-14 border-b border-[#DDD5CA] bg-white/90 px-4 md:px-8 flex items-center gap-3">
     <a id="back" href="/visualize/" class="text-sm font-bold text-[#7A6A5C] hover:text-[#2C2724]">← Back</a>
     <div class="min-w-0">
@@ -57,7 +62,7 @@
     </section>
 
     <section class="min-w-0 lg:col-start-2 lg:row-start-2">
-      <div id="cabs" class="bg-white border border-[#DDD5CA] rounded-2xl p-4 space-y-3">
+      <div id="cabs" class="no-embed bg-white border border-[#DDD5CA] rounded-2xl p-4 space-y-3">
         <div class="flex items-center gap-2">
           <h2 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C]">Cabinets on the walls</h2>
           <label class="ml-auto flex items-center gap-1.5 text-[12px] font-bold"><input id="showCabs" type="checkbox" checked /> Show in 3D</label>
@@ -71,6 +76,12 @@
       </div>
     </section>
   </main>
+
+  <!-- Inside the sales app: when the walls are measured, the app makes the 3D design from them. -->
+  <div id="embedDone" class="hidden fixed bottom-0 inset-x-0 z-30 border-t border-[#DDD5CA] bg-white/95 px-4 py-3 items-center gap-3">
+    <p class="min-w-0 flex-1 text-[12px] text-[#7A6A5C]">Measured every wall? The app lays out the cabinets from these sizes.</p>
+    <button id="toDesign" type="button" class="shrink-0 bg-[#2C2724] text-[#FAF7F2] text-sm font-bold rounded-lg px-4 py-2.5">Done · see the 3D design</button>
+  </div>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -132,7 +143,8 @@ async function save() {
     const d = await res.json();
     if (!res.ok) throw new Error(d.detail || 'Could not save.');
     $('saveState').textContent = 'Saved'; showError('');
-  } catch (err) { $('saveState').textContent = 'Not saved'; showError(err.message); }
+    return true;
+  } catch (err) { $('saveState').textContent = 'Not saved'; showError(err.message); return false; }
 }
 
 // ─── Form ───
@@ -159,6 +171,7 @@ function step(n, title, hint) {
   s.innerHTML = `<h3 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C]">${n} · ${title}</h3>` +
     (hint ? `<p class="text-[11px] text-[#7A6A5C]">${hint}</p>` : '');
   s.className = 'space-y-2';
+  s.dataset.step = n;
   return s;
 }
 function renderTabs() {
@@ -493,6 +506,28 @@ $('hide3d').onclick = () => {
   $('front').classList.toggle('hidden', hidden); $('angle').classList.toggle('hidden', hidden);
 };
 if (pid) $('back').href = `/visualize/?p=${encodeURIComponent(pid)}`;  // back to this client
+
+// ─── Inside the sales app (?embed=1) ───
+const EMBED = document.body.classList.contains('embed');
+// Tells the app: {type: 'measure-done', client, design}: design true = make the 3D design now.
+function backToApp(design) {
+  const msg = { type: 'measure-done', client: pid, design };
+  if (window.StaticTrace?.postMessage) window.StaticTrace.postMessage(JSON.stringify(msg));
+  else if (window.parent !== window) window.parent.postMessage(msg, location.origin);
+  else location.href = '/sales/';
+}
+async function saveNow() { clearTimeout(saveTimer); return save(); }
+if (EMBED) {
+  $('showCabs').checked = false;  // the app's own layouts come next
+  $('back').onclick = async e => { e.preventDefault(); await saveNow(); backToApp(false); };
+  $('toDesign').onclick = async () => {
+    const missing = data.walls.slice(0, 2).find(w => !val(w.length));
+    if (missing) { cur = data.walls.indexOf(missing); render(); showError(I18N.t('Measure the length of {0} first.', I18N.tr(missing.name))); window.scrollTo(0, 0); return; }
+    $('toDesign').disabled = true;
+    if (await saveNow()) backToApp(true);
+    $('toDesign').disabled = false;
+  };
+}
 function resize() { const w = view.clientWidth, h = view.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
 new ResizeObserver(resize).observe(view);
 (function loop() { controls.update(); renderer.render(scene, camera); requestAnimationFrame(loop); })();
@@ -513,6 +548,9 @@ $('legend').innerHTML = Object.values(TYPES).map(t => `<span><span class="inline
     renderLook();
     render();
     $('saveState').textContent = p.measure ? 'Saved' : '';
+    // From the photo of the wall: steps 1 to 3 are done, carry on at step 4.
+    const at = new URLSearchParams(location.search).get('step');
+    if (at) document.querySelector(`#wall [data-step="${CSS.escape(at)}"]`)?.scrollIntoView({ block: 'start' });
   } catch (err) { showError(err.message); }
 })();
 </script>

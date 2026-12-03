@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show listEquals;
@@ -21,6 +22,8 @@ import '../widgets/trace_box.dart';
 import '../../../shared/platform/photo_error.dart';
 import '../../../shared/platform/photo_image.dart';
 import '../../../shared/theme.dart';
+import '../../intake/providers/consultation_provider.dart';
+import '../../visualize/measure_flow.dart';
 import '../../../shared/widgets/nudge_buttons.dart';
 
 /// Each arrow tap moves a corner this much of the photo (about 4 px on a
@@ -81,6 +84,8 @@ class TraceScreen extends ConsumerStatefulWidget {
 }
 
 class _TraceScreenState extends ConsumerState<TraceScreen> {
+  /// Saving the photo's sizes and opening the step-by-step page.
+  bool _toSteps = false;
   bool _markingObstacles = false;
   WallCorner _corner = WallCorner.topLeft;
 
@@ -536,11 +541,15 @@ class _TraceScreenState extends ConsumerState<TraceScreen> {
     );
   }
 
-  void _generate3D(
+  /// What the photo measured becomes Wall A of the client's measurements;
+  /// the salesperson carries on step by step (pipes, sockets, more walls),
+  /// and Done there opens the 3D design with the wall photo kept. Offline,
+  /// the 3D design opens straight from the photo, as before.
+  Future<void> _generate3D(
     BuildContext context,
     WallSetup wallSetup,
     List<Obstacle> obstacles,
-  ) {
+  ) async {
     final payload = PayloadBuilder.toJson(
       wallWidthMm: wallSetup.widthMm,
       wallHeightMm: wallSetup.heightMm,
@@ -555,6 +564,31 @@ class _TraceScreenState extends ConsumerState<TraceScreen> {
       capture: captureRecord(wallSetup),
       photoPath: widget.imagePath,
     );
+    final client = ref.read(consultationProvider);
+    if (client == null) {
+      context.push('/viewer', extra: payload);
+      return;
+    }
+    if (_toSteps) return;
+    setState(() => _toSteps = true);
+    final photo = jsonDecode(payload) as Map<String, dynamic>;
+    final clientId = await MeasureFlow.clientFile(client.quoteId, {
+      'client_name': client.clientName,
+      'client_phone': client.clientPhone,
+    });
+    final saved = clientId != null && await MeasureFlow.photoAsWallA(clientId, photo);
+    if (!mounted) return;
+    setState(() => _toSteps = false);
+    if (!context.mounted) return;
+    if (saved) {
+      await MeasureFlow.measureThenDesign(context, clientId, quoteId: client.quoteId, keep: {
+        for (final k in const ['capture', 'keep_wall_photo', 'wall_photo_path'])
+          if (photo[k] != null) k: photo[k],
+      });
+      return;
+    }
+    MeasureFlow.say(context, "Couldn't reach the office, so the 3D design opens "
+        'from the photo. Measure the pipes and other walls later from Clients.');
     context.push('/viewer', extra: payload);
   }
 }
