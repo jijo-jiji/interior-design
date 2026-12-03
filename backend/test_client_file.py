@@ -717,3 +717,66 @@ def test_the_client_page_knows_when_the_design_look_changed_after_the_picture():
     assert row["look_changed"] is True
     a_made_picture(pid, **P._read(pid)["options"])  # a new picture in the new look
     assert ali.get(f"/api/visualize/projects/{pid}").json()["look_changed"] is False
+
+
+# ─── The picture follows the measure (one app, step 5) ───
+
+KITCHEN = {
+    "wall": {"width_mm": 3000, "height_mm": 2700, "depth_mm": 150},
+    # x_mm: the cabinet's middle from the middle of the wall
+    "placed_cabinets": [
+        {"cabinet_type": "base_sink_800", "width_mm": 800, "height_mm": 850, "depth_mm": 600, "x_mm": -500},       # 600-1400 from the left
+        {"cabinet_type": "base_hob_600", "width_mm": 600, "height_mm": 850, "depth_mm": 600, "x_mm": 300},         # 1500-2100
+        {"cabinet_type": "rangehood_600", "width_mm": 600, "height_mm": 400, "depth_mm": 500, "x_mm": 300, "kind": "hood"},
+        {"cabinet_type": "wall_600", "width_mm": 600, "height_mm": 700, "depth_mm": 350, "x_mm": 1100, "kind": "wall"},  # 2300-2900
+    ],
+    "obstacles": [{"type": "window", "distance_from_left_mm": 700, "width_mm": 600,
+                   "distance_from_floor_mm": 1000, "height_mm": 1000}],
+    "site_points": [{"kind": "gas", "wall": 0, "from_left_mm": 1800, "from_floor_mm": 300},
+                    {"kind": "hood_vent", "wall": 0, "from_left_mm": 1800, "from_floor_mm": 2200}],
+}
+
+
+def test_the_picture_is_told_the_windows_and_what_sits_where():
+    plan = P.plan_text({"design": P.design_of(KITCHEN)})
+    assert "Windows and doors on the main wall (from the left corner): window 700 mm from the left, 600 mm wide, its sill 1000 mm up" in plan
+    assert "gas point at 1800 mm" in plan
+    assert ("On the main wall the sink cabinet is under the window, no wall cabinets in front of the window, "
+            "the hob is at the gas point, the cooker hood is under the vent hole") in plan
+
+
+def test_a_wall_cabinet_over_the_window_is_not_called_clear():
+    kitchen = {**KITCHEN, "placed_cabinets": KITCHEN["placed_cabinets"] +
+               [{"cabinet_type": "wall_600", "width_mm": 600, "height_mm": 700, "depth_mm": 350, "x_mm": -500, "kind": "wall"}]}
+    plan = P.plan_text({"design": P.design_of(kitchen)})
+    assert "the sink cabinet is under the window" in plan
+    assert "no wall cabinets in front of the window" not in plan
+
+
+def test_measured_walls_tell_their_windows_and_doors_before_any_design():
+    plan = P.plan_text({"measure": {"walls": [{"name": "Wall A", "length": 3000, "windows": [
+        {"from_left": 900, "sill": 1050, "width": 1200, "height": 1000}],
+        "items": [{"type": "door", "from_left": 2200, "width": 800}]}]}})
+    assert plan == ("Windows and doors on Wall A (from the left corner): window 900 mm from the left, 1200 mm wide, "
+                    "its sill 1050 mm up; door 2200 mm from the left, 800 mm wide")
+
+
+def test_a_design_picture_is_marked_when_the_design_changes_after_it():
+    ali = client("ali@mine.test")
+    pid = send(ali, "QT-FOLLOW-1", **KITCHEN)["client_id"]
+    look = {"style": "flat_modern", "finish": "light_oak", "countertop": "white_quartz", "hardware": "brushed_brass"}
+    a_made_picture(pid, **look)  # a look picture: the plan unticked
+    a_made_picture(pid, **look, followed_plan=True, design_sig=P.design_sig(P._read(pid)))
+    got = ali.get(f"/api/visualize/projects/{pid}").json()
+    assert [v["kind"] for v in got["versions"]] == ["look", "design"]
+    assert got["picture_kind"] == "design" and got["design_changed"] is False and got["has_plan"] is True
+    # The sink moves: the design picture no longer shows the design
+    moved = [{**KITCHEN["placed_cabinets"][0], "x_mm": -1000}] + KITCHEN["placed_cabinets"][1:]
+    send(ali, "QT-FOLLOW-1", **{**KITCHEN, "placed_cabinets": moved})
+    got = ali.get(f"/api/visualize/projects/{pid}").json()
+    assert got["design_changed"] is True and [v["outdated"] for v in got["versions"]] == [False, True]
+    row = next(p for p in ali.get("/api/visualize/projects").json() if p["id"] == pid)
+    assert row["design_changed"] is True and row["picture_kind"] == "design"
+    # Sent again unchanged: nothing new to say
+    a_made_picture(pid, **look, followed_plan=True, design_sig=P.design_sig(P._read(pid)))
+    assert ali.get(f"/api/visualize/projects/{pid}").json()["design_changed"] is False

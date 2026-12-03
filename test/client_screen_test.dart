@@ -45,6 +45,18 @@ void main() {
       expect(parts[ClientPart.send], 'The design, price and pictures, in one link');
     });
 
+    test('a design picture made before the design changed says so', () {
+      final row = fileOnlyClient({'id': 'abcdefgh23', 'client': 'Cik Ros', 'versions': 1,
+          'picture_kind': 'design', 'design_changed': true, 'look_changed': true, 'has_plan': true});
+      expect(clientParts(row)[ClientPart.picture], '1 picture · Design picture · the design changed since');
+      expect(row['has_plan'], isTrue);
+    });
+
+    test('a look picture says what it is', () {
+      final row = fileOnlyClient({'id': 'abcdefgh23', 'versions': 2, 'picture_kind': 'look'});
+      expect(clientParts(row)[ClientPart.picture], '2 pictures · Look picture');
+    });
+
     test('a draft design: no quote yet', () {
       final parts = clientParts({'quote_id': 'QT-2', 'status': 'draft', 'placed_cabinets': []});
       expect(parts[ClientPart.design], isNotNull);

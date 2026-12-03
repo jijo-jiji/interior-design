@@ -36,6 +36,9 @@
     'The picture is still being made. It is saved with the client when it is ready. Go back?':
       'Gambar masih dibuat. Ia disimpan bersama pelanggan apabila siap. Kembali?',
     'Open the AI picture from a client in the sales app.': 'Buka gambar AI daripada pelanggan dalam aplikasi jualan.',
+    'Design picture': 'Gambar reka bentuk',
+    'Look picture': 'Gambar gaya',
+    'Before the design changed': 'Sebelum reka bentuk berubah',
     // ─── Front page (/) ───
     'Welcome back': 'Selamat kembali', 'Good morning': 'Selamat pagi', 'Good afternoon': 'Selamat petang',
     'Good evening': 'Selamat malam', 'Good morning, {0}': 'Selamat pagi, {0}', 'Good afternoon, {0}': 'Selamat petang, {0}',
@@ -71,7 +74,7 @@
       'Kemaskan reka bentuk pada skrin besar, dan urus senarai harga anda.',
     'On a tablet, open the sales app from its icon, or add this page to the home screen.':
       'Di tablet, buka aplikasi jualan dari ikonnya, atau tambah halaman ini ke skrin utama.',
-    'The picture follows the cabinet plan:': 'Gambar ikut pelan kabinet:',
+    'Design picture: it follows the measured design:': 'Gambar reka bentuk: ikut reka bentuk yang diukur:',
     'Quote {0} · RM {1}': 'Sebut harga {0} · RM {1}',
     'Delete the photo and all {0} pictures of {1}? The client and quote {2} stay. This cannot be undone.':
       'Padam gambar dapur dan kesemua {0} gambar {1}? Pelanggan dan sebut harga {2} kekal. Ini tidak boleh dibatalkan.',

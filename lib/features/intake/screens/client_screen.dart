@@ -33,7 +33,12 @@ Map<ClientPart, String?> clientParts(Map<String, dynamic> client) {
         ? null
         : [
             pictures == 1 ? '1 picture' : '$pictures pictures',
-            if (client['look_changed'] == true) 'the look changed since',
+            if (client['picture_kind'] == 'design') 'Design picture',
+            if (client['picture_kind'] == 'look') 'Look picture',
+            if (client['design_changed'] == true)
+              'the design changed since'
+            else if (client['look_changed'] == true)
+              'the look changed since',
           ].join(' · '),
     ClientPart.measure: fileOnly
         ? (client['measured'] == true ? 'Walls measured' : null)
@@ -57,6 +62,19 @@ Map<ClientPart, String?> clientParts(Map<String, dynamic> client) {
 }
 
 enum _Send { quote, pictures, nothing }
+
+/// What the Picture part offers: a first picture, one that follows the design
+/// (it is newer than the picture, or there is only a Look picture), one in the
+/// new look, or the pictures there are.
+String _pictureAction(Map<String, dynamic> client, bool hasPicture) {
+  if (!hasPicture) return 'Make a picture';
+  final followable = client['has_plan'] == true;
+  if (followable && (client['design_changed'] == true || client['picture_kind'] == 'look')) {
+    return 'Make one that follows the design';
+  }
+  if (client['look_changed'] == true) return 'Make one in the new look';
+  return 'See or make pictures';
+}
 
 /// What one message can send now: the quote's link (with the design, price
 /// and pictures), the pictures' link, or nothing yet.
@@ -233,12 +251,10 @@ class _ClientScreenState extends State<ClientScreen> {
             icon: Icons.auto_awesome_outlined,
             title: 'Picture',
             done: parts[ClientPart.picture],
-            hint: 'Their own kitchen with the new cabinets. Needs a photo of the room.',
-            action: parts[ClientPart.picture] == null
-                ? 'Make a picture'
-                : _client['look_changed'] == true
-                    ? 'Make one in the new look'
-                    : 'See or make pictures',
+            hint: _client['has_plan'] == true
+                ? 'Their own kitchen with the new cabinets. A Design picture follows what was measured.'
+                : 'Their own kitchen in the new look. Measure first for a picture that follows the walls.',
+            action: _pictureAction(_client, parts[ClientPart.picture] != null),
             onTap: _busy ? null : () => _run(widget.onPicture),
           ),
           _PartCard(

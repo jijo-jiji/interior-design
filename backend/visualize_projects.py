@@ -17,7 +17,9 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import io
+import json
 import os
 import re
 import secrets
@@ -101,6 +103,9 @@ def _public(project: dict[str, Any]) -> dict[str, Any]:
     out.pop("share_made", None)
     out["plan"] = plan_text(project)
     out["look_changed"] = look_changed(project)
+    sig = design_sig(project)
+    out["versions"] = [{**v, "kind": picture_kind(v), "outdated": _outdated(v, sig)} for v in out["versions"]]
+    out.update(picture_state(project))
     return out
 
 
@@ -167,6 +172,8 @@ def save_version(pid: str, result: dict[str, Any], meta: dict[str, Any], mask: b
             with open(os.path.join(folder, "mask.png"), "wb") as f:
                 f.write(mask)
             project["has_mask"] = True
+        if meta.get("followed_plan") and "design_sig" not in meta:  # what it followed (asked when it was asked for)
+            meta = {**meta, "design_sig": design_sig(project)}
         version = {"n": n, "file": name, "created": _now(), **meta,
                    "model": result.get("model"), "seconds": result.get("seconds")}
         project["versions"].append(version)
@@ -174,7 +181,8 @@ def save_version(pid: str, result: dict[str, Any], meta: dict[str, Any], mask: b
                               if k in meta}
         project["updated"] = version["created"]
         _write(project)
-    return {**version, "image_url": f"/api/visualize/projects/{pid}/files/{name}"}
+    return {**version, "image_url": f"/api/visualize/projects/{pid}/files/{name}",
+            "kind": picture_kind(version), "outdated": False}
 
 
 @router.get("")
@@ -200,7 +208,7 @@ def list_projects(request: Request, q: str = ""):
                         "versions": len(p["versions"]), "quote_id": quote.get("id"), "total": quote.get("total"),
                         "thumb_url": shown["image_url"] if shown else pub["photo_url"],
                         "lang": p.get("lang", "en"), "measured": bool((p.get("measure") or {}).get("walls")),
-                        "look_changed": look_changed(p)})
+                        "look_changed": look_changed(p), **picture_state(p)})
     out.sort(key=lambda p: p["updated"], reverse=True)
     return out
 
@@ -800,9 +808,15 @@ def design_of(quote: dict[str, Any]) -> dict[str, Any]:
         if isinstance(p, dict) and p.get("kind") in _POINT_WORDS:
             points.append({"kind": p["kind"], "wall": 1 if p.get("wall") == 1 else 0,
                            "from_left_mm": _num(p.get("from_left_mm")), "from_floor_mm": _num(p.get("from_floor_mm"))})
+    openings = []  # the windows and doors on the main wall
+    for o in (quote.get("obstacles") or [])[:12]:
+        if isinstance(o, dict) and o.get("type") in ("window", "door"):
+            openings.append({"type": o["type"], "from_left_mm": _num(o.get("distance_from_left_mm")),
+                             "width_mm": _num(o.get("width_mm")), "from_floor_mm": _num(o.get("distance_from_floor_mm")),
+                             "height_mm": _num(o.get("height_mm"))})
     return {"wall": {"width_mm": _num(wall.get("width_mm")), "height_mm": _num(wall.get("height_mm")),
                      "shape": str(wall.get("shape") or "singleWall")[:20], "return_mm": _num(wall.get("return_mm"))},
-            "cabinets": cabinets, "site_points": points}
+            "cabinets": cabinets, "site_points": points, "openings": openings}
 
 
 # The wall's pipes and points in words, for the AI picture (the sales app's wall
@@ -833,6 +847,60 @@ def _what(kind: str) -> str | None:
 
 def _mm_words(v: float | None) -> str:
     return f"{round(v)} mm" if v else ""
+
+
+def _openings_text(title: str, openings: list[dict[str, Any]]) -> str:
+    """'Windows and doors on the main wall (from the left corner): window 1100 mm from the
+    left, 1200 mm wide, its sill 1000 mm up; ...', left to right. Empty without any."""
+    said = []
+    for o in sorted(openings, key=lambda o: o.get("from_left_mm") or 0):
+        words = f"{o['type']} {_mm_words(o.get('from_left_mm')) or '0 mm'} from the left"
+        if o.get("width_mm"):
+            words += f", {_mm_words(o['width_mm'])} wide"
+        if o["type"] == "window" and o.get("from_floor_mm"):
+            words += f", its sill {_mm_words(o['from_floor_mm'])} up"
+        said.append(words)
+    return f"Windows and doors on {title} (from the left corner): " + "; ".join(said) if said else ""
+
+
+def _where_things_go(design: dict[str, Any]) -> list[str]:
+    """What sits where on the main wall, from the design: the sink under the window, the
+    hood under its vent hole, the hob at the gas point, no wall cabinets over a window.
+    The cabinets' x is their middle from the middle of the wall; the rest from the left."""
+    width = (design.get("wall") or {}).get("width_mm")
+    if not width:
+        return []
+    spans = []  # (words, row, left, right), from the left corner
+    for c in design.get("cabinets") or []:
+        if c.get("wall", 0) != 0 or not c.get("width_mm"):
+            continue
+        middle = (c.get("x_mm") or 0) + width / 2
+        spans.append((_what(c.get("type") or "") or "", c.get("row", "base"),
+                      middle - c["width_mm"] / 2, middle + c["width_mm"] / 2))
+
+    def over(left: float, right: float, row: str) -> list[str]:
+        return [w for w, r, a, b in spans if r == row and min(b, right) - max(a, left) > 0]
+
+    def at(x: float, row: str) -> list[str]:
+        return [w for w, r, a, b in spans if r == row and a <= x <= b]
+
+    said = []
+    for o in design.get("openings") or []:
+        if o.get("type") != "window" or o.get("from_left_mm") is None or not o.get("width_mm"):
+            continue
+        left, right = o["from_left_mm"], o["from_left_mm"] + o["width_mm"]
+        if "sink cabinet" in over(left, right, "base"):
+            said.append("the sink cabinet is under the window")
+        if not over(left, right, "upper"):
+            said.append("no wall cabinets in front of the window")
+    for p in design.get("site_points") or []:
+        if p.get("wall", 0) != 0 or p.get("from_left_mm") is None:
+            continue
+        if p.get("kind") == "hood_vent" and "cooker hood" in at(p["from_left_mm"], "upper"):
+            said.append("the cooker hood is under the vent hole")
+        if p.get("kind") == "gas" and "hob cabinet with the cooktop on it" in at(p["from_left_mm"], "base"):
+            said.append("the hob is at the gas point")
+    return list(dict.fromkeys(said))
 
 
 def plan_text(project: dict[str, Any]) -> str:
@@ -870,17 +938,29 @@ def plan_text(project: dict[str, Any]) -> str:
                 walls.append((title + (f", {_mm_words(size)} long" if size else ""), units))
     points: list[tuple[str, str]] = []  # (wall title, words)
     if design:
+        text = _openings_text("the main wall", design.get("openings") or [])
+        if text:
+            points.append(("main wall", text))
         for index, title in ((0, "main wall"), (1, "return wall")):
             text = _points_text(title, [(p.get("kind"), p.get("from_left_mm"), p.get("from_floor_mm"))
                                         for p in design.get("site_points") or [] if p.get("wall", 0) == index])
             if text:
                 points.append((title, text))
+        where = _where_things_go(design) if walls else []
+        if where:
+            points.append(("main wall", "On the main wall " + ", ".join(where)))
     else:
         for i, w in enumerate((project.get("measure") or {}).get("walls") or []):
-            text = _points_text(w.get("name") or f"Wall {chr(65 + i)}",
-                                [(it.get("type"), it.get("from_left"), it.get("from_floor")) for it in w.get("items") or []])
-            if text:
-                points.append((w.get("name") or "", text))
+            title = w.get("name") or f"Wall {chr(65 + i)}"
+            openings = [{"type": "window", "from_left_mm": _num(x.get("from_left")), "width_mm": _num(x.get("width")),
+                         "from_floor_mm": _num(x.get("sill"))} for x in w.get("windows") or [] if isinstance(x, dict)]
+            openings += [{"type": "door", "from_left_mm": _num(x.get("from_left")), "width_mm": _num(x.get("width"))}
+                         for x in w.get("items") or [] if isinstance(x, dict) and x.get("type") == "door"]
+            for text in (_openings_text(title, openings),
+                         _points_text(title, [(it.get("type"), it.get("from_left"), it.get("from_floor"))
+                                              for it in w.get("items") or []])):
+                if text:
+                    points.append((title, text))
     parts = []
     for title, units in walls:
         rows = []
@@ -891,6 +971,44 @@ def plan_text(project: dict[str, Any]) -> str:
         parts.append(f"{title}, left to right, " + "; ".join(rows))
     parts += [text for _, text in points]
     return ". ".join(parts)
+
+
+def design_sig(project: dict[str, Any]) -> str:
+    """A fingerprint of what a picture follows: the design (walls, cabinets, windows,
+    points), else the measured walls. It changes when they change, not when the wording
+    of the instructions does. Empty without either."""
+    design = project.get("design")
+    if design and design.get("cabinets"):
+        what: Any = design
+    else:
+        measure = project.get("measure") or {}
+        what = {"walls": measure.get("walls"), "layout": (measure.get("layout") or {}).get("result")}
+        if not what["walls"]:
+            return ""
+    return hashlib.sha1(json.dumps(what, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def picture_kind(version: dict[str, Any]) -> str:
+    """'design': it followed the client's measured design; 'look': the look on their
+    kitchen as it is (before measuring, or with the plan unticked)."""
+    return "design" if version.get("followed_plan") else "look"
+
+
+def _outdated(version: dict[str, Any], sig: str) -> bool:
+    """A design picture made before the design changed (older pictures without a
+    fingerprint are left as they are)."""
+    return picture_kind(version) == "design" and bool(version.get("design_sig")) and version["design_sig"] != sig
+
+
+def picture_state(project: dict[str, Any]) -> dict[str, Any]:
+    """For the client's page: what kind the picture shown is, whether the design changed
+    after it, and whether there is a design for a picture to follow."""
+    versions = project.get("versions") or []
+    shown = next((v for v in versions if v.get("n") == project.get("picked")), None) or         (versions[-1] if versions else None)
+    sig = design_sig(project)
+    return {"picture_kind": picture_kind(shown) if shown else None,
+            "design_changed": bool(shown) and _outdated(shown, sig),
+            "has_plan": bool(sig)}
 
 
 def client_pictures(pid: Any) -> tuple[str | None, list[str]]:

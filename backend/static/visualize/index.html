@@ -133,7 +133,7 @@
           <p id="quoteRow" class="no-embed text-xs"><b id="quoteLine" data-no-i18n></b> <a id="toQuote" href="/studio/" target="_blank" rel="noopener" class="no-embed ml-1 font-bold underline">Open in Studio</a></p>
           <p id="goAhead" class="hidden text-xs font-bold text-[#3D6B69]"></p>
           <div id="planRow" class="space-y-1">
-            <label class="flex items-start gap-2 text-[12px]"><input id="followPlan" type="checkbox" checked class="mt-0.5 accent-[#2C2724]" /> <span>The picture follows the cabinet plan:</span></label>
+            <label class="flex items-start gap-2 text-[12px]"><input id="followPlan" type="checkbox" checked class="mt-0.5 accent-[#2C2724]" /> <span>Design picture: it follows the measured design:</span></label>
             <p id="planText" data-no-i18n class="text-[11px] text-[#7A6A5C]"></p>
           </div>
         </div>
@@ -600,7 +600,10 @@ function addVersion(v) {
   t.className = 'shrink-0 w-28 rounded-lg overflow-hidden border border-[#DDD5CA] ring-[#2C2724] hover:border-[#2C2724]';
   const n = v.version?.n || $('versions').children.length + 1;
   t.innerHTML = `<img src="${v.image}" alt="Version ${n}" class="w-full h-20 object-cover" />` +
-    `<span class="block text-[11px] font-bold py-0.5"><span data-star></span>Version ${n}</span>`;
+    `<span class="block text-[11px] font-bold pt-0.5"><span data-star></span>Version ${n}</span>` +
+    // A design picture follows the measured design; a look picture shows the look on the kitchen as it is.
+    (v.version ? `<span class="block text-[10px] text-[#7A6A5C]">${I18N.t(v.version.kind === 'design' ? 'Design picture' : 'Look picture')}</span>` : '') +
+    (v.version?.outdated ? `<span class="block text-[10px] font-bold text-[#9A5B2E] pb-0.5">${I18N.t('Before the design changed')}</span>` : '');
   t.onclick = () => showVersion(v);
   $('versions').appendChild(t);
   $('versions').classList.toggle('hidden', $('versions').children.length < 2);
@@ -889,7 +892,9 @@ const money = n => Number(n || 0).toLocaleString('en-MY', { minimumFractionDigit
 // The client's quote (from the sales app or the Studio) and the cabinet plan the picture follows.
 function showQuote(p) {
   const q = p?.quote, plan = p?.plan || '';
-  $('quoteBox').classList.toggle('hidden', !(q || plan));
+  // Inside the sales app the quote line isn't shown: the box only when there is a plan or news.
+  const inApp = document.body.classList.contains('embed');
+  $('quoteBox').classList.toggle('hidden', !(plan || q?.go_ahead_at || (q && !inApp)));
   $('quoteRow').classList.toggle('hidden', !q);
   if (q) {
     $('quoteLine').textContent = I18N.t('Quote {0} · RM {1}', q.id, money(q.total));

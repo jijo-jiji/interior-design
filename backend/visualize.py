@@ -49,14 +49,14 @@ try:
                                         sales_engine, router as auth_router)
     from backend.visualize_credits import (NoCredit, allowed_quality, for_user, gemini_cost, hold, openai_cost, out_of_credit,
                                            release, settle, add_feedback, pages as owner_pages, router as credits_router)
-    from backend.visualize_projects import (own_project, plan_text, record_consent, router as projects_router,
+    from backend.visualize_projects import (design_sig, own_project, plan_text, record_consent, router as projects_router,
                                             save_version, share_router)
 except ImportError:  # run from inside backend/
     from visualize_auth import (ENGINES, costs_money, current_user, engine_for, give_back, pictures_this_month, reserve_picture,
                                 sales_engine, router as auth_router)
     from visualize_credits import (NoCredit, allowed_quality, for_user, gemini_cost, hold, openai_cost, out_of_credit,
                                    release, settle, add_feedback, pages as owner_pages, router as credits_router)
-    from visualize_projects import (own_project, plan_text, record_consent, router as projects_router, save_version,
+    from visualize_projects import (design_sig, own_project, plan_text, record_consent, router as projects_router, save_version,
                                     share_router)
 
 router = APIRouter(prefix="/api/visualize", tags=["visualize"])
@@ -899,11 +899,12 @@ async def visualize(
     if len(mask_bytes) > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=400, detail="Mask is larger than 20 MB.")
 
-    plan = ""
+    plan, sig = "", ""
     if project_id:
         client_file = own_project(project_id, request)  # 404 now, not after a 3-minute render
         # The quote's cabinets (or the measure page's), so the picture matches what is sold.
         plan = plan_text(client_file) if follow_plan else ""
+        sig = design_sig(client_file) if plan else ""  # to tell later if the design changed after
     provider = engine_for(request, provider)  # salespeople get the engine their owner picked
     cloud = provider in CLOUD and costs_money(provider)  # the photo leaves this server
     if cloud and not consent_cloud:
@@ -946,7 +947,7 @@ async def visualize(
             if project_id and made:
                 meta = {"style": style, "finish": finish, "countertop": countertop, "hardware": hardware, "notes": notes,
                         "mode": mode, "quality": quality, "provider": provider, "local_model": local_model,
-                        "recipe": recipe, "seed": seed, "prompt": prompt, "followed_plan": bool(plan)}
+                        "recipe": recipe, "seed": seed, "prompt": prompt, "followed_plan": bool(plan), "design_sig": sig}
                 out["version"] = save_version(project_id, result, meta, mask_bytes or None)
             return out
         except NoCredit:
