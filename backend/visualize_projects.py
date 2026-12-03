@@ -100,6 +100,7 @@ def _public(project: dict[str, Any]) -> dict[str, Any]:
     out.pop("share", None)
     out.pop("share_made", None)
     out["plan"] = plan_text(project)
+    out["look_changed"] = look_changed(project)
     return out
 
 
@@ -198,7 +199,8 @@ def list_projects(request: Request, q: str = ""):
             out.append({"id": p["id"], "client": p["client"], "phone": p["phone"], "updated": p["updated"],
                         "versions": len(p["versions"]), "quote_id": quote.get("id"), "total": quote.get("total"),
                         "thumb_url": shown["image_url"] if shown else pub["photo_url"],
-                        "lang": p.get("lang", "en"), "measured": bool((p.get("measure") or {}).get("walls"))})
+                        "lang": p.get("lang", "en"), "measured": bool((p.get("measure") or {}).get("walls")),
+                        "look_changed": look_changed(p)})
     out.sort(key=lambda p: p["updated"], reverse=True)
     return out
 
@@ -508,7 +510,7 @@ def design_of_measure(pid: str, request: Request):
     """The client's measurements as the sales app's starting 3D design."""
     p = own_project(pid, request)
     return {"client_id": p["id"], "client": p.get("client") or "", "phone": p.get("phone") or "",
-            **design_from_measure(p.get("measure"))}
+            "look": sales_look_of(p.get("options")), **design_from_measure(p.get("measure"))}
 
 
 @router.delete("/{pid}/versions/{n}")
@@ -735,6 +737,41 @@ def look_of(quote: dict[str, Any]) -> dict[str, str]:
         doors = (quote.get("scene") or {}).get("doors") or "slab"
         look["style"] = _LOOK_FROM_DOORS.get(doors, "flat_modern")
     return look
+
+
+def sales_look_of(options: Any) -> dict[str, Any]:
+    """The other way: the look picked for a picture (before there was a design) as the
+    sales app's starting look: its style, benchtop and doors. Only what has a match;
+    empty when nothing does (the design then starts from its own default)."""
+    if not isinstance(options, dict):
+        return {}
+    look: dict[str, Any] = {}
+    finish = options.get("finish")
+    if finish in ("light_oak", "walnut"):
+        look["style_archetype"] = "nordic" if options.get("hardware") == "stainless" else "japandi"
+    elif finish == "white_matte":
+        look["style_archetype"] = "minimalist"
+    elif finish == "charcoal":
+        look["style_archetype"] = "industrial"
+    top = {v: k for k, v in _LOOK_FROM_BENCHTOP.items()}.get(options.get("countertop") or "")
+    if top:
+        look["benchtop_material"] = top
+    if options.get("style") == "shaker":
+        look["scene"] = {"doors": "shaker"}
+    return look
+
+
+def look_changed(project: dict[str, Any]) -> bool:
+    """Whether the design's look changed after the client's picture was made: the
+    picture shown (the chosen one, else the newest) is in another look than the
+    design's. False without a design look or without a picture."""
+    look = project.get("quote_look") or {}
+    versions = project.get("versions") or []
+    shown = next((v for v in versions if v.get("n") == project.get("picked")), None) or \
+        (versions[-1] if versions else None)
+    if not look or shown is None:
+        return False
+    return any(shown.get(k) != v for k, v in look.items())
 
 
 def _num(value: Any) -> float | None:

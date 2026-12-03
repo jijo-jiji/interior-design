@@ -85,6 +85,19 @@ class ProposalDelivery {
     return buffer.toString().trim();
   }
 
+  /// The message for a client who has AI pictures and no quote yet: one link,
+  /// their pictures. Once the quote is sent, its own link is sent instead.
+  static String picturesMessage({
+    required String clientName,
+    required String url,
+    String lang = 'en',
+  }) {
+    final name = clientName.trim();
+    return lang == 'ms'
+        ? '${name.isEmpty ? 'Hai!' : 'Hai $name!'} Ini gambaran dapur anda dengan kabinet baharu: $url'
+        : '${name.isEmpty ? 'Hi!' : 'Hi $name!'} Here is how your kitchen could look with the new cabinets: $url';
+  }
+
   /// Opens WhatsApp with the message ready to send.
   ///
   /// The `whatsapp://` scheme is tried first so the installed app is used

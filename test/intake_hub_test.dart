@@ -76,6 +76,7 @@ void main() {
     await pumpHome(tester);
     expect(find.text('Room size only'), findsNothing);
     expect(find.text('Step by step'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Photo of the wall'), 200);
     expect(find.text('Photo of the wall'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Floor plan'), 200);
     expect(find.text('Floor plan'), findsOneWidget);
@@ -227,7 +228,9 @@ void main() {
 
     testWidgets('on the office network: the other parts and Feedback', (tester) async {
       final items = await openMenu(tester);
-      expect(items, containsAllInOrder(['/visualize/', '/studio/', '/visualize/?feedback=1']));
+      expect(items, containsAllInOrder(['/studio/', '/visualize/?feedback=1']));
+      // The AI picture is made from a client's page, not a separate part.
+      expect(items, isNot(contains('/visualize/')));
       expect(items, isNot(contains('/')));
       expect(items, isNot(contains('logout')));
       expect(items, isNot(contains('/visualize/credits.html')));
@@ -241,7 +244,7 @@ void main() {
       ApiClient.everywhere = true;
       final items = await openMenu(tester);
       expect(find.text('Adam · Unipact'), findsOneWidget);
-      expect(items, containsAllInOrder(['/', '/visualize/', '/studio/', '/visualize/credits.html',
+      expect(items, containsAllInOrder(['/', '/studio/', '/visualize/credits.html',
                                         '/visualize/?feedback=1', 'logout']));
       expect(tester.takeException(), isNull);
     });
