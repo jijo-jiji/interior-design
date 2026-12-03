@@ -1,6 +1,22 @@
 # One app: the sales app with the AI picture inside it
 
-Written 3 December 2026, on main at 86d7ba5.
+Written 3 December 2026, on main at 86d7ba5. Updated the same day, as the steps
+were built.
+
+## Where it stands
+
+| Step | | Pull request |
+|---|---|---|
+| 1. The AI picture inside the sales app | done | #7 |
+| 2. One place to measure | done, but `measure.html` stays (see Step 2) | #8 |
+| 3. One client list, one WhatsApp | done | #9 |
+| 4. The client page, parts in any order | done | #10 |
+| 5. The picture follows the measure | done, all three parts | #11 |
+| 6. The AI picture screen in Flutter | later | |
+
+The pull requests are stacked (each on the one before) and none is merged yet.
+#11 also makes the sales app installable on a phone's home screen (Static Trace
+icon, full screen), the step before any App Store app.
 
 ## The problem
 
@@ -91,8 +107,11 @@ login or choosing the look twice.
   (`ObstacleType` grows from `window, door`).
 - They show in the 3D, go into the quote record and the factory sheet, and
   reach the AI picture's instructions (as the visualizer's measure does now).
-- `measure.html` becomes read-only for old clients, then is removed. Clients
-  measured there keep their walls (a one-time conversion into the quote's walls).
+- ~~`measure.html` becomes read-only for old clients, then is removed.~~
+  Changed: the owner found its guided steps clearer than the sales app's own
+  measuring, so it stays and opens inside the sales app as "Step by step".
+  Clients measured there keep their walls (a one-time conversion into the
+  quote's walls).
 
 Done when: everything Lovely Cabinet asked to note on site can be entered in
 the sales app, and nobody needs `measure.html`.
@@ -156,6 +175,24 @@ Done when: a design picture of a measured kitchen shows the designed cabinets
 in their places, around the real window and the gas point, and the client
 page says whether a picture is a Look picture or a Design picture.
 
+**As built (3 December 2026).** Part 3 does not need the 3D view at the photo's
+angle from the sales app: on the picture page the salesperson taps the main
+wall's four corners, and the server works out the camera from them and draws
+each main-wall cabinet as a grey box in the photo (`visualize_drawing.py`). The
+drawn photo goes to the free engine (Qwen Image Edit 2511), which is asked to
+turn the boxes into real cabinets. Fixed seeds 11/22/33:
+
+- A drawn empty room: the drawing followed the design 3 of 3, words alone 0 of 3.
+- Two real Malaysian kitchens (photos not in the repo): the drawing kept the
+  room 6 of 6 and put the hood and sink where designed; words alone reinvented
+  one room on 2 of 3 seeds.
+- Tried and left out: hiding the old cabinets first, painting them out, and
+  adding the plan's words to the drawing. None stopped new wall cabinets over a
+  window where the design has none; the words brought back a reinvented room.
+
+Not yet: paid engines still get words; only the main wall is drawn; the bench
+does not measure each cabinet's distance from its place yet (judged by eye).
+
 ### Step 6 (later): the AI picture screen in Flutter
 
 - Rebuild the embedded page as a Flutter screen, using the same server API
@@ -180,6 +217,11 @@ Dam is changing these screens every day, so split by files, not by feature:
 
 1. Decided 3 December: no fixed order. The picture can come first as the
    hook, or after the design.
-2. Should Quick picture count against the same monthly picture quota?
-3. Tablets: is the WebView on the tablet acceptable for Step 1, or must the
-   tablet wait for Step 5?
+2. Decided 3 December: Quick pictures count against the monthly picture quota
+   like every other picture (each costs the same to make).
+3. Still open: tablets. Is the WebView on the tablet acceptable, or must the
+   tablet wait for Step 6? Nothing has been tried on the tablet yet.
+4. Advised 3 December, and the owner went ahead with the home-screen app: stay
+   a web app for now (installable on the home screen); build the same Flutter code as an iPhone app only when there is a
+   reason (AR measuring, working offline on site, the web too slow on a phone,
+   or a customer asking for the App Store).
