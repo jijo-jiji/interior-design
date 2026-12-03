@@ -84,6 +84,12 @@
     'Tap the {0} corner.': 'Ketik penjuru {0}.',
     'ceiling left': 'siling kiri', 'ceiling right': 'siling kanan', 'floor right': 'lantai kanan', 'floor left': 'lantai kiri',
     'Drawing the design…': 'Melukis reka bentuk…',
+    'Is this picture good?': 'Gambar ini bagus?', '👍 Good': '👍 Bagus', '👎 Bad': '👎 Tak bagus',
+    'What is wrong? Tick all that fit.': 'Apa yang salah? Tanda semua yang berkenaan.',
+    'Cabinets in the wrong place': 'Kabinet di tempat salah', 'The room changed': 'Bilik berubah',
+    'Looks fake': 'Nampak palsu', 'Old cabinets still there': 'Kabinet lama masih ada',
+    'Wrong colour or style': 'Warna atau gaya salah', 'Something else': 'Lain-lain',
+    'Anything else? (optional)': 'Ada lagi? (pilihan)', 'Thanks, saved.': 'Terima kasih, disimpan.',
     'Design picture: it follows the measured design:': 'Gambar reka bentuk: ikut reka bentuk yang diukur:',
     'Quote {0} · RM {1}': 'Sebut harga {0} · RM {1}',
     'Delete the photo and all {0} pictures of {1}? The client and quote {2} stay. This cannot be undone.':

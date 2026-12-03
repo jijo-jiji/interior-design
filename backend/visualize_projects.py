@@ -579,6 +579,40 @@ def delete_version(pid: str, n: int, request: Request):
     return _public(p)
 
 
+# Why a picture was bad, as the salesperson ticks it. Kept with the picture, so
+# when the engine moves to our own GPU the good and bad pictures (with the photo,
+# the settings and the reasons) are ready to learn from.
+BAD_REASONS = ("wrong_place", "room_changed", "looks_fake", "old_cabinets", "wrong_look", "other")
+
+
+@router.put("/{pid}/versions/{n}/rating")
+def rate_version(pid: str, n: int, request: Request, rating: dict[str, Any] = Body(...)):
+    """Good or bad for one picture: ``{"good": true}`` or
+    ``{"good": false, "reasons": [...], "note": "..."}``; ``{"good": null}`` takes it back."""
+    good = rating.get("good")
+    if good not in (True, False, None):
+        raise HTTPException(status_code=400, detail="good must be true, false or null.")
+    reasons = rating.get("reasons") or []
+    if not isinstance(reasons, list) or any(r not in BAD_REASONS for r in reasons):
+        raise HTTPException(status_code=400, detail="Unknown reason.")
+    note = rating.get("note") or ""
+    if not isinstance(note, str):
+        raise HTTPException(status_code=400, detail="note must be text.")
+    with _lock:
+        p = own_project(pid, request)
+        v = next((v for v in p["versions"] if v["n"] == n), None)
+        if v is None:
+            raise HTTPException(status_code=404, detail="No such version.")
+        if good is None:
+            v.pop("rating", None)
+        else:
+            v["rating"] = {"good": good, "reasons": [] if good else list(dict.fromkeys(reasons)),
+                           "note": "" if good else note.strip()[:500],
+                           "by": current_user(request)["email"] or "this PC", "at": _now()}
+        _write(p)
+    return _public(p)
+
+
 @router.get("/{pid}/files/{name}")
 def project_file(pid: str, name: str, request: Request):
     own_project(pid, request)
