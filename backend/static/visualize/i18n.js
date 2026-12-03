@@ -36,6 +36,9 @@
     'The picture is still being made. It is saved with the client when it is ready. Go back?':
       'Gambar masih dibuat. Ia disimpan bersama pelanggan apabila siap. Kembali?',
     'Open the AI picture from a client in the sales app.': 'Buka gambar AI daripada pelanggan dalam aplikasi jualan.',
+    'Design picture': 'Gambar reka bentuk',
+    'Look picture': 'Gambar gaya',
+    'Before the design changed': 'Sebelum reka bentuk berubah',
     // ─── Front page (/) ───
     'Welcome back': 'Selamat kembali', 'Good morning': 'Selamat pagi', 'Good afternoon': 'Selamat petang',
     'Good evening': 'Selamat malam', 'Good morning, {0}': 'Selamat pagi, {0}', 'Good afternoon, {0}': 'Selamat petang, {0}',
@@ -71,7 +74,23 @@
       'Kemaskan reka bentuk pada skrin besar, dan urus senarai harga anda.',
     'On a tablet, open the sales app from its icon, or add this page to the home screen.':
       'Di tablet, buka aplikasi jualan dari ikonnya, atau tambah halaman ini ke skrin utama.',
-    'The picture follows the cabinet plan:': 'Gambar ikut pelan kabinet:',
+    'Draw the design on the photo': 'Lukis reka bentuk pada gambar',
+    'The AI follows a drawing far better than words. Tap the 4 corners of the main wall, where the cabinets go: ceiling left, ceiling right, floor right, floor left.':
+      'AI ikut lukisan jauh lebih baik daripada kata-kata. Ketik 4 penjuru dinding utama, tempat kabinet dipasang: siling kiri, siling kanan, lantai kanan, lantai kiri.',
+    'Mark the corners': 'Tanda penjuru', 'Mark again': 'Tanda semula',
+    'The design is drawn in. Design pictures follow this drawing (on the free engine).':
+      'Reka bentuk sudah dilukis. Gambar reka bentuk ikut lukisan ini (pada enjin percuma).',
+    'Not marked yet: design pictures follow the words above.': 'Belum ditanda: gambar reka bentuk ikut kata-kata di atas.',
+    'Tap the {0} corner.': 'Ketik penjuru {0}.',
+    'ceiling left': 'siling kiri', 'ceiling right': 'siling kanan', 'floor right': 'lantai kanan', 'floor left': 'lantai kiri',
+    'Drawing the design…': 'Melukis reka bentuk…',
+    'Is this picture good?': 'Gambar ini bagus?', '👍 Good': '👍 Bagus', '👎 Bad': '👎 Tak bagus',
+    'What is wrong? Tick all that fit.': 'Apa yang salah? Tanda semua yang berkenaan.',
+    'Cabinets in the wrong place': 'Kabinet di tempat salah', 'The room changed': 'Bilik berubah',
+    'Looks fake': 'Nampak palsu', 'Old cabinets still there': 'Kabinet lama masih ada',
+    'Wrong colour or style': 'Warna atau gaya salah', 'Something else': 'Lain-lain',
+    'Anything else? (optional)': 'Ada lagi? (pilihan)', 'Thanks, saved.': 'Terima kasih, disimpan.',
+    'Design picture: it follows the measured design:': 'Gambar reka bentuk: ikut reka bentuk yang diukur:',
     'Quote {0} · RM {1}': 'Sebut harga {0} · RM {1}',
     'Delete the photo and all {0} pictures of {1}? The client and quote {2} stay. This cannot be undone.':
       'Padam gambar dapur dan kesemua {0} gambar {1}? Pelanggan dan sebut harga {2} kekal. Ini tidak boleh dibatalkan.',

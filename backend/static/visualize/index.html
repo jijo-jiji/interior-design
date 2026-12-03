@@ -23,10 +23,13 @@
     .paint { position: relative; border-radius: .75rem; overflow: hidden; touch-action: none; cursor: crosshair; }
     .paint img { display: block; width: 100%; }
     .paint canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .5; }
+    .paint.corners canvas { opacity: 1; }
+    .paint.corners:not(.marking) { cursor: default; }
     .seg button.active { background: #2C2724; color: #FAF7F2; }
     .menu-item { display: flex; width: 100%; align-items: center; padding: .55rem .75rem; border-radius: .6rem; font-size: .875rem; font-weight: 600; color: #2C2724; text-align: left; }
     .menu-item:hover, .menu-item:focus-visible { background: #F7F3ED; outline: none; }
     .menu-item.hidden { display: none; }
+    .rate.on { background: #2C2724; color: #fff; border-color: #2C2724; }
     .menu-item[aria-current] { background: #F7F3ED; cursor: default; }
     .menu-item[aria-current]::after { content: ''; width: .45rem; height: .45rem; border-radius: 999px; background: #3D6B69; margin-left: auto; }
     .menu-row { display: flex; align-items: center; justify-content: space-between; padding: .35rem .75rem; font-size: .875rem; font-weight: 600; color: #2C2724; }
@@ -133,8 +136,21 @@
           <p id="quoteRow" class="no-embed text-xs"><b id="quoteLine" data-no-i18n></b> <a id="toQuote" href="/studio/" target="_blank" rel="noopener" class="no-embed ml-1 font-bold underline">Open in Studio</a></p>
           <p id="goAhead" class="hidden text-xs font-bold text-[#3D6B69]"></p>
           <div id="planRow" class="space-y-1">
-            <label class="flex items-start gap-2 text-[12px]"><input id="followPlan" type="checkbox" checked class="mt-0.5 accent-[#2C2724]" /> <span>The picture follows the cabinet plan:</span></label>
+            <label class="flex items-start gap-2 text-[12px]"><input id="followPlan" type="checkbox" checked class="mt-0.5 accent-[#2C2724]" /> <span>Design picture: it follows the measured design:</span></label>
             <p id="planText" data-no-i18n class="text-[11px] text-[#7A6A5C]"></p>
+            <div id="drawRow" class="hidden pt-2 space-y-2">
+              <p class="text-[12px] font-bold">Draw the design on the photo</p>
+              <p id="drawHint" class="text-[11px] text-[#7A6A5C]">The AI follows a drawing far better than words. Tap the 4 corners of the main wall, where the cabinets go: ceiling left, ceiling right, floor right, floor left.</p>
+              <div id="cornerPaint" class="paint corners bg-[#EDE6DC]">
+                <img id="cornerImg" alt="Room photo, tap the main wall's corners" />
+                <canvas id="cornerCanvas"></canvas>
+              </div>
+              <div class="flex flex-wrap items-center gap-3 text-[12px]">
+                <button type="button" id="cornerMark" class="font-bold underline">Mark the corners</button>
+                <button type="button" id="cornerClear" class="hidden font-bold underline text-[#7A6A5C]">Clear</button>
+              </div>
+              <p id="cornerState" class="text-[11px] text-[#7A6A5C]" role="status"></p>
+            </div>
           </div>
         </div>
         <div class="no-embed flex items-center gap-3 mt-2">
@@ -317,6 +333,30 @@
           <div class="handle"></div>
         </div>
         <div id="versions" class="hidden flex gap-2 overflow-x-auto pb-1"></div>
+        <!-- Good or bad, kept with the picture: what our own AI will learn from later. -->
+        <div id="rateRow" class="hidden bg-white border border-[#DDD5CA] rounded-2xl p-3 text-sm space-y-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="font-bold">Is this picture good?</span>
+            <button id="rateGood" type="button" class="rate px-3 py-1 rounded-full border border-[#DDD5CA] font-bold">👍 Good</button>
+            <button id="rateBad" type="button" class="rate px-3 py-1 rounded-full border border-[#DDD5CA] font-bold">👎 Bad</button>
+            <span id="rateState" class="text-xs text-[#7A6A5C]"></span>
+          </div>
+          <div id="rateWhy" class="hidden space-y-2">
+            <p class="text-xs font-bold text-[#7A6A5C]">What is wrong? Tick all that fit.</p>
+            <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+              <label class="flex items-center gap-1"><input type="checkbox" value="wrong_place" class="accent-[#2C2724]" /> Cabinets in the wrong place</label>
+              <label class="flex items-center gap-1"><input type="checkbox" value="room_changed" class="accent-[#2C2724]" /> The room changed</label>
+              <label class="flex items-center gap-1"><input type="checkbox" value="looks_fake" class="accent-[#2C2724]" /> Looks fake</label>
+              <label class="flex items-center gap-1"><input type="checkbox" value="old_cabinets" class="accent-[#2C2724]" /> Old cabinets still there</label>
+              <label class="flex items-center gap-1"><input type="checkbox" value="wrong_look" class="accent-[#2C2724]" /> Wrong colour or style</label>
+              <label class="flex items-center gap-1"><input type="checkbox" value="other" class="accent-[#2C2724]" /> Something else</label>
+            </div>
+            <div class="flex gap-2">
+              <input id="rateNote" maxlength="500" placeholder="Anything else? (optional)" class="flex-1 min-w-0 text-xs border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]" />
+              <button id="rateSave" type="button" class="px-3 rounded-lg bg-[#2C2724] text-white text-xs font-bold">Save</button>
+            </div>
+          </div>
+        </div>
         <p id="demoNote" class="hidden text-sm bg-[#FFF6E5] border border-[#F0D9A8] text-[#7A5A1C] rounded-lg p-2"></p>
         <div class="bg-white border border-[#DDD5CA] rounded-2xl p-4 space-y-3">
           <div class="flex flex-wrap items-center gap-2">
@@ -538,14 +578,17 @@ fetch('/api/visualize/options').then(r => r.json()).then(o => {
   if (reopen) openProject(reopen);
 }).catch(() => showError('Could not reach the server.'));
 
+// A new photo still on its way to the client's file: a picture waits for it, so it
+// isn't drawn with the wall corners marked on the old photo.
+let photoSaving = Promise.resolve();
 function setFile(f, reopened = false) {
   if (!f) return Promise.resolve();
   if (!/^image\/(jpeg|png|webp)$/.test(f.type)) { showError('Please use a JPG, PNG or WEBP photo.'); return Promise.resolve(); }
   file = f;
   sample = false;
   if (!reopened) resetConsent(null);
-  if (!reopened && project && !project.photo) attachPhoto(f);  // measured first, photo now
-  else if (!reopened && project?.quote) attachPhoto(f, true);  // a client with a quote stays one client
+  if (!reopened && project && !project.photo) photoSaving = attachPhoto(f);  // measured first, photo now
+  else if (!reopened && project?.quote) photoSaving = attachPhoto(f, true);  // a client with a quote stays one client
   else if (!reopened) setProject(null);  // a new photo is a new project (same client name kept)
   const loaded = new Promise(done => $('thumb').onload = () => {
     const im = $('thumb'), k = Math.min(1, 1600 / Math.max(im.naturalWidth, im.naturalHeight));
@@ -585,6 +628,7 @@ function showVersion(v) {
   $('afterImg').src = v.image;
   $('download').href = v.image;
   $('prompt').textContent = v.prompt + (v.model ? `\n\nEngine: ${v.model}` : '') + (v.seconds ? ` · ${v.seconds}s` : '');
+  showRating();
   $('demoNote').textContent = v.message || '';
   $('demoNote').classList.toggle('hidden', v.mode !== 'demo');
   $('empty').classList.add('hidden');
@@ -600,7 +644,10 @@ function addVersion(v) {
   t.className = 'shrink-0 w-28 rounded-lg overflow-hidden border border-[#DDD5CA] ring-[#2C2724] hover:border-[#2C2724]';
   const n = v.version?.n || $('versions').children.length + 1;
   t.innerHTML = `<img src="${v.image}" alt="Version ${n}" class="w-full h-20 object-cover" />` +
-    `<span class="block text-[11px] font-bold py-0.5"><span data-star></span>Version ${n}</span>`;
+    `<span class="block text-[11px] font-bold pt-0.5"><span data-star></span>Version ${n}</span>` +
+    // A design picture follows the measured design; a look picture shows the look on the kitchen as it is.
+    (v.version ? `<span class="block text-[10px] text-[#7A6A5C]">${I18N.t(v.version.kind === 'design' ? 'Design picture' : 'Look picture')}</span>` : '') +
+    (v.version?.outdated ? `<span class="block text-[10px] font-bold text-[#9A5B2E] pb-0.5">${I18N.t('Before the design changed')}</span>` : '');
   t.onclick = () => showVersion(v);
   $('versions').appendChild(t);
   $('versions').classList.toggle('hidden', $('versions').children.length < 2);
@@ -641,6 +688,7 @@ async function generate(count = 1, quality = null) {
   busy = true;
   hideError();
   $('go').disabled = $('goMany').disabled = true;
+  await photoSaving;
   const local = choice.provider === 'comfyui';
   const t0 = Date.now();
   let k = 1;
@@ -889,7 +937,9 @@ const money = n => Number(n || 0).toLocaleString('en-MY', { minimumFractionDigit
 // The client's quote (from the sales app or the Studio) and the cabinet plan the picture follows.
 function showQuote(p) {
   const q = p?.quote, plan = p?.plan || '';
-  $('quoteBox').classList.toggle('hidden', !(q || plan));
+  // Inside the sales app the quote line isn't shown: the box only when there is a plan or news.
+  const inApp = document.body.classList.contains('embed');
+  $('quoteBox').classList.toggle('hidden', !(plan || q?.go_ahead_at || (q && !inApp)));
   $('quoteRow').classList.toggle('hidden', !q);
   if (q) {
     $('quoteLine').textContent = I18N.t('Quote {0} · RM {1}', q.id, money(q.total));
@@ -900,7 +950,70 @@ function showQuote(p) {
     new Date(q.go_ahead_at).toLocaleDateString('en-MY', { day: 'numeric', month: 'short' }));
   $('planRow').classList.toggle('hidden', !plan);
   $('planText').textContent = plan;
+  showCorners(p);
 }
+// The design drawn into the photo: the salesperson taps the main wall's four corners,
+// the server draws every cabinet there, and design pictures follow that drawing.
+let corners = [], marking = false;
+const CORNER_NAMES = ['ceiling left', 'ceiling right', 'floor right', 'floor left'];
+function showCorners(p) {
+  const can = Boolean(p?.can_draw && p.plan);
+  $('drawRow').classList.toggle('hidden', !can);
+  if (!can) return;
+  marking = false; corners = [];
+  $('cornerPaint').classList.remove('marking');
+  $('cornerImg').src = p.drawn ? `/api/visualize/projects/${p.id}/drawing.png?t=${Date.now()}` : p.photo_url;
+  $('cornerMark').textContent = I18N.t(p.drawn ? 'Mark again' : 'Mark the corners');
+  $('cornerClear').classList.toggle('hidden', !p.drawn);
+  $('cornerState').textContent = I18N.t(p.drawn
+    ? 'The design is drawn in. Design pictures follow this drawing (on the free engine).'
+    : 'Not marked yet: design pictures follow the words above.');
+  drawCorners();
+}
+function drawCorners() {
+  const c = $('cornerCanvas'), img = $('cornerImg');
+  c.width = img.naturalWidth || 1; c.height = img.naturalHeight || 1;
+  const g = c.getContext('2d'), r = Math.max(6, c.width / 90);
+  g.clearRect(0, 0, c.width, c.height);
+  if (!corners.length) return;
+  g.lineWidth = r / 2; g.strokeStyle = '#E8590C'; g.fillStyle = '#E8590C';
+  g.beginPath();
+  corners.forEach(([x, y], i) => i ? g.lineTo(x * c.width, y * c.height) : g.moveTo(x * c.width, y * c.height));
+  if (corners.length === 4) g.closePath();
+  g.stroke();
+  corners.forEach(([x, y]) => { g.beginPath(); g.arc(x * c.width, y * c.height, r, 0, 7); g.fill(); });
+}
+$('cornerImg').onload = drawCorners;
+$('cornerMark').onclick = () => {
+  marking = true; corners = [];
+  $('cornerImg').src = project.photo_url;
+  $('cornerPaint').classList.add('marking');
+  $('cornerState').textContent = I18N.t('Tap the {0} corner.', I18N.t(CORNER_NAMES[0]));
+};
+$('cornerClear').onclick = async () => {
+  try { setProject(await api(`/api/visualize/projects/${project.id}`, { method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ corners: null }) })); }
+  catch (err) { showError(err.message); }
+};
+$('cornerCanvas').onclick = async e => {
+  if (!marking) return;
+  const r = $('cornerCanvas').getBoundingClientRect();
+  corners.push([(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]);
+  drawCorners();
+  if (corners.length < 4) {
+    $('cornerState').textContent = I18N.t('Tap the {0} corner.', I18N.t(CORNER_NAMES[corners.length]));
+    return;
+  }
+  marking = false;
+  $('cornerState').textContent = I18N.t('Drawing the design…');
+  try {
+    setProject(await api(`/api/visualize/projects/${project.id}`, { method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ corners }) }));
+  } catch (err) {
+    corners = []; drawCorners(); $('cornerPaint').classList.remove('marking');
+    $('cornerState').textContent = err.message;
+  }
+};
 async function api(url, opts) {
   const res = await fetch(url, opts);
   const data = await readJson(res);
@@ -954,6 +1067,37 @@ async function attachPhoto(f, replace = false) {
 }
 $('phone').onchange = saveClient;
 $('phone').oninput = updateWhatsApp;
+
+// Good or bad for the picture shown; a bad one asks why.
+function showRating() {
+  const r = shown?.version?.rating;
+  $('rateRow').classList.toggle('hidden', !project || !shown?.version);
+  $('rateGood').classList.toggle('on', r?.good === true);
+  $('rateBad').classList.toggle('on', r?.good === false);
+  $('rateWhy').classList.add('hidden');
+  $('rateState').textContent = r ? I18N.t('Thanks, saved.') : '';
+  $('rateWhy').querySelectorAll('input[type=checkbox]').forEach(c => { c.checked = !!r?.reasons?.includes(c.value); });
+  $('rateNote').value = r?.note || '';
+}
+async function rate(body) {
+  if (!project || !shown?.version) return;
+  const n = shown.version.n;
+  try {
+    const p = await api(`/api/visualize/projects/${project.id}/versions/${n}/rating`, { method: 'PUT',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const got = p.versions.find(v => v.n === n);
+    if (got?.rating) shown.version.rating = got.rating; else delete shown.version.rating;
+    showRating();
+  } catch (err) { showError(err.message); }
+}
+$('rateGood').onclick = () => rate({ good: shown?.version?.rating?.good === true ? null : true });
+$('rateBad').onclick = () => {
+  $('rateBad').classList.add('on'); $('rateGood').classList.remove('on');
+  $('rateState').textContent = '';
+  $('rateWhy').classList.remove('hidden');
+};
+$('rateSave').onclick = () => rate({ good: false, note: $('rateNote').value,
+  reasons: [...$('rateWhy').querySelectorAll('input:checked')].map(c => c.value) });
 
 function markPicked() {
   [...$('versions').children].forEach(t => t.querySelector('[data-star]').textContent =

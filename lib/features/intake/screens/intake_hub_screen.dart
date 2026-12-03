@@ -200,6 +200,7 @@ class _IntakeHubScreenState extends ConsumerState<IntakeHubScreen> {
             'client_lang': file['lang'] ?? merged[i]['client_lang'],
             'measured': file['measured'] == true,
             'look_changed': file['look_changed'] == true,
+            ..._pictureState(file),
           };
         } else {
           // No design yet, or one started but not on this phone: picked up
@@ -1398,6 +1399,14 @@ Map<String, dynamic>? _floorPlanOf(Map<String, dynamic> project) {
   return out;
 }
 
+/// What the client's file says of their picture: a Look or Design picture,
+/// made before the design changed, and whether there is a design to follow.
+Map<String, dynamic> _pictureState(Map<String, dynamic> file) => {
+      'picture_kind': file['picture_kind'],
+      'design_changed': file['design_changed'] == true,
+      'has_plan': file['has_plan'] == true,
+    };
+
 /// A client file with no design yet (pictures or measurements only), as a
 /// row of the client list.
 @visibleForTesting
@@ -1410,6 +1419,8 @@ Map<String, dynamic> fileOnlyClient(Map<String, dynamic> file) => {
       'client_lang': file['lang'],
       'ai_pictures': file['versions'] ?? 0,
       'measured': file['measured'] == true,
+      'look_changed': file['look_changed'] == true,
+      ..._pictureState(file),
       'status': ProjectStatus.draft.name,
       'updated_at': file['updated'],
     };

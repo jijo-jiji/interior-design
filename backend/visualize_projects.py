@@ -17,7 +17,9 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import io
+import json
 import os
 import re
 import secrets
@@ -27,13 +29,17 @@ from datetime import datetime, timezone  # noqa: F401 - timezone also for share_
 from typing import Any
 
 from fastapi import APIRouter, Body, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 try:
     from backend.visualize_auth import LOCAL_COMPANY, current_user, load as load_accounts, read_json, write_json
 except ImportError:
     from visualize_auth import LOCAL_COMPANY, current_user, load as load_accounts, read_json, write_json
+try:
+    from backend.visualize_drawing import can_draw, clean_corners, drawn_photo
+except ImportError:
+    from visualize_drawing import can_draw, clean_corners, drawn_photo
 
 PROJECTS_DIR = os.environ.get(
     "VISUALIZE_PROJECTS_DIR", os.path.join(os.path.dirname(__file__), "data", "visualizer"))
@@ -99,8 +105,14 @@ def _public(project: dict[str, Any]) -> dict[str, Any]:
                           if out["share_url"] else None)
     out.pop("share", None)
     out.pop("share_made", None)
+    out.pop("deleted_versions", None)  # kept for training only, never shown
     out["plan"] = plan_text(project)
     out["look_changed"] = look_changed(project)
+    sig = design_sig(project)
+    out["versions"] = [{**v, "kind": picture_kind(v), "outdated": _outdated(v, sig)} for v in out["versions"]]
+    out.update(picture_state(project))
+    out["can_draw"] = bool(project.get("photo")) and can_draw(project.get("design"))
+    out["drawn"] = out["can_draw"] and bool(project.get("corners"))
     return out
 
 
@@ -158,7 +170,8 @@ def save_version(pid: str, result: dict[str, Any], meta: dict[str, Any], mask: b
     data = base64.b64decode(b64)
     with _lock:
         project = _read(pid)
-        n = max((v["n"] for v in project["versions"]), default=0) + 1
+        # Deleted pictures keep their number and file (see delete_version)
+        n = max((v["n"] for v in project["versions"] + project.get("deleted_versions", [])), default=0) + 1
         name = f"v{n}.{_EXT.get(mime, 'png')}"
         folder = _dir(pid)
         with open(os.path.join(folder, name), "wb") as f:
@@ -167,6 +180,8 @@ def save_version(pid: str, result: dict[str, Any], meta: dict[str, Any], mask: b
             with open(os.path.join(folder, "mask.png"), "wb") as f:
                 f.write(mask)
             project["has_mask"] = True
+        if meta.get("followed_plan") and "design_sig" not in meta:  # what it followed (asked when it was asked for)
+            meta = {**meta, "design_sig": design_sig(project)}
         version = {"n": n, "file": name, "created": _now(), **meta,
                    "model": result.get("model"), "seconds": result.get("seconds")}
         project["versions"].append(version)
@@ -174,7 +189,8 @@ def save_version(pid: str, result: dict[str, Any], meta: dict[str, Any], mask: b
                               if k in meta}
         project["updated"] = version["created"]
         _write(project)
-    return {**version, "image_url": f"/api/visualize/projects/{pid}/files/{name}"}
+    return {**version, "image_url": f"/api/visualize/projects/{pid}/files/{name}",
+            "kind": picture_kind(version), "outdated": False}
 
 
 @router.get("")
@@ -200,7 +216,7 @@ def list_projects(request: Request, q: str = ""):
                         "versions": len(p["versions"]), "quote_id": quote.get("id"), "total": quote.get("total"),
                         "thumb_url": shown["image_url"] if shown else pub["photo_url"],
                         "lang": p.get("lang", "en"), "measured": bool((p.get("measure") or {}).get("walls")),
-                        "look_changed": look_changed(p)})
+                        "look_changed": look_changed(p), **picture_state(p)})
     out.sort(key=lambda p: p["updated"], reverse=True)
     return out
 
@@ -267,6 +283,7 @@ async def add_photo(pid: str, request: Request, photo: UploadFile = File(...), r
         with open(os.path.join(folder, name), "wb") as f:
             f.write(data)
         p.update(photo=name, has_mask=False, photo_from_quote=False)
+        p.pop("corners", None)  # they were marked on the old photo
         p["updated"] = _now()
         _write(p)
     return _public(p)
@@ -280,7 +297,8 @@ def get_project(pid: str, request: Request):
 @router.patch("/{pid}")
 def update_project(pid: str, request: Request, changes: dict[str, Any] = Body(...)):
     """Change client, phone, notes, the client's language, the chosen look (``options``),
-    or the picked version (``picked``: version number or null)."""
+    the picked version (``picked``: version number or null), or the main wall's
+    corners on the photo (``corners``: four [x, y] fractions, or null)."""
     look = changes.get("options")
     if look is not None:
         COUNTERTOPS, FINISHES, HARDWARE, STYLES = _look_choices()
@@ -306,6 +324,15 @@ def update_project(pid: str, request: Request, changes: dict[str, Any] = Body(..
             consent["training"] = ({"at": _now(), "by": current_user(request)["email"] or "this PC"}
                                    if changes["training_consent"] is True else None)
             p["consent"] = consent
+        if "corners" in changes:  # the main wall's corners on the photo, for drawing the design in
+            try:
+                corners = clean_corners(changes["corners"])
+            except (ValueError, TypeError) as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            if corners is None:
+                p.pop("corners", None)
+            else:
+                p["corners"] = corners
         if "picked" in changes:
             n = changes["picked"]
             if n is not None and not any(v["n"] == n for v in p["versions"]):
@@ -488,9 +515,7 @@ def design_from_measure(measure: dict[str, Any] | None) -> dict[str, Any]:
                                       "width_mm": w, "height_mm": min(h, height)})
                     continue
             elif kind in DESIGN_POINT_KINDS and left is not None and up is not None:
-                if kind == "water_heater":  # measured from its bottom left corner; a point is its centre
-                    left += (it.get("width") or 350.0) / 2
-                    up += (it.get("height") or 550.0) / 2
+                left, up = _point_centre(it)  # a point is its centre (the plan in words says the same)
                 points.append({"kind": kind, "wall": wall_no, "from_left_mm": round(left), "from_floor_mm": round(up)})
                 continue
             word = _ITEM_WORDS.get(kind) or _POINT_WORDS.get(kind) or "item"
@@ -513,6 +538,28 @@ def design_of_measure(pid: str, request: Request):
             "look": sales_look_of(p.get("options")), **design_from_measure(p.get("measure"))}
 
 
+def drawing_of(project: dict[str, Any]) -> tuple[Image.Image, Image.Image, Image.Image] | None:
+    """The client's photo (upright), the photo with their design drawn in, and the
+    drawing's shape; None when the design or the wall's corners are missing."""
+    if not (project.get("photo") and project.get("corners") and can_draw(project.get("design"))):
+        return None
+    with Image.open(os.path.join(_dir(project["id"]), project["photo"])) as im:
+        photo = ImageOps.exif_transpose(im).convert("RGB")
+    drawn, shape = drawn_photo(photo, project["design"], project["corners"])
+    return photo, drawn, shape
+
+
+@router.get("/{pid}/drawing.png")
+def drawing_png(pid: str, request: Request):
+    """The photo with the design drawn in: what the AI will be asked to follow."""
+    made = drawing_of(own_project(pid, request))
+    if made is None:
+        raise HTTPException(status_code=404, detail="Mark the main wall's corners on the photo first.")
+    buf = io.BytesIO()
+    made[1].save(buf, format="PNG")
+    return Response(buf.getvalue(), media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
 @router.delete("/{pid}/versions/{n}")
 def delete_version(pid: str, n: int, request: Request):
     with _lock:
@@ -523,11 +570,45 @@ def delete_version(pid: str, n: int, request: Request):
         p["versions"].remove(v)
         if p.get("picked") == n:
             p["picked"] = None
-        try:
-            os.remove(os.path.join(_dir(pid), v["file"]))
-        except OSError:
-            pass
+        # Gone from the salesperson and the client, but the picture, its settings and
+        # its Good/Bad stay on the server: the bad ones deleted are what our own AI
+        # most needs to learn from. Deleting the whole client removes them too.
+        p.setdefault("deleted_versions", []).append({**v, "deleted": _now()})
         p["updated"] = _now()
+        _write(p)
+    return _public(p)
+
+
+# Why a picture was bad, as the salesperson ticks it. Kept with the picture, so
+# when the engine moves to our own GPU the good and bad pictures (with the photo,
+# the settings and the reasons) are ready to learn from.
+BAD_REASONS = ("wrong_place", "room_changed", "looks_fake", "old_cabinets", "wrong_look", "other")
+
+
+@router.put("/{pid}/versions/{n}/rating")
+def rate_version(pid: str, n: int, request: Request, rating: dict[str, Any] = Body(...)):
+    """Good or bad for one picture: ``{"good": true}`` or
+    ``{"good": false, "reasons": [...], "note": "..."}``; ``{"good": null}`` takes it back."""
+    good = rating.get("good", "missing")
+    if not (good is None or isinstance(good, bool)):  # not 1 or 0: 1 == True in Python
+        raise HTTPException(status_code=400, detail="good must be true, false or null.")
+    reasons = rating.get("reasons") or []
+    if not isinstance(reasons, list) or any(r not in BAD_REASONS for r in reasons):
+        raise HTTPException(status_code=400, detail="Unknown reason.")
+    note = rating.get("note") or ""
+    if not isinstance(note, str):
+        raise HTTPException(status_code=400, detail="note must be text.")
+    with _lock:
+        p = own_project(pid, request)
+        v = next((v for v in p["versions"] if v["n"] == n), None)
+        if v is None:
+            raise HTTPException(status_code=404, detail="No such version.")
+        if good is None:
+            v.pop("rating", None)
+        else:
+            v["rating"] = {"good": good, "reasons": [] if good else list(dict.fromkeys(reasons)),
+                           "note": "" if good else note.strip()[:500],
+                           "by": current_user(request)["email"] or "this PC", "at": _now()}
         _write(p)
     return _public(p)
 
@@ -794,15 +875,24 @@ def design_of(quote: dict[str, Any]) -> dict[str, Any]:
                  or kind.startswith(("wall", "rangehood")))
         on_return = c.get("run") == "return" or c.get("wall_index") == 1
         cabinets.append({"type": kind, "width_mm": _num(c.get("width_mm")), "x_mm": _num(c.get("x_mm")) or 0,
-                         "row": "upper" if upper else "base", "wall": 1 if on_return else 0})
+                         "row": "upper" if upper else "base", "wall": 1 if on_return else 0,
+                         # for drawing it into the photo (visualize_drawing)
+                         "height_mm": _num(c.get("height_mm")), "depth_mm": _num(c.get("depth_mm")),
+                         "mount_mm": _num(c.get("mount_mm"))})
     points = []
     for p in (quote.get("site_points") or [])[:40]:
         if isinstance(p, dict) and p.get("kind") in _POINT_WORDS:
             points.append({"kind": p["kind"], "wall": 1 if p.get("wall") == 1 else 0,
                            "from_left_mm": _num(p.get("from_left_mm")), "from_floor_mm": _num(p.get("from_floor_mm"))})
+    openings = []  # the windows and doors on the main wall
+    for o in (quote.get("obstacles") or [])[:12]:
+        if isinstance(o, dict) and o.get("type") in ("window", "door"):
+            openings.append({"type": o["type"], "from_left_mm": _num(o.get("distance_from_left_mm")),
+                             "width_mm": _num(o.get("width_mm")), "from_floor_mm": _num(o.get("distance_from_floor_mm")),
+                             "height_mm": _num(o.get("height_mm"))})
     return {"wall": {"width_mm": _num(wall.get("width_mm")), "height_mm": _num(wall.get("height_mm")),
                      "shape": str(wall.get("shape") or "singleWall")[:20], "return_mm": _num(wall.get("return_mm"))},
-            "cabinets": cabinets, "site_points": points}
+            "cabinets": cabinets, "site_points": points, "openings": openings}
 
 
 # The wall's pipes and points in words, for the AI picture (the sales app's wall
@@ -833,6 +923,70 @@ def _what(kind: str) -> str | None:
 
 def _mm_words(v: float | None) -> str:
     return f"{round(v)} mm" if v else ""
+
+
+def _point_centre(item: dict[str, Any]) -> tuple[float | None, float | None]:
+    """A measured point as (from the left, up from the floor) to its centre: a water
+    heater is measured from its bottom left corner, the rest at their centre."""
+    left, up = _num(item.get("from_left")), _num(item.get("from_floor"))
+    if item.get("type") == "water_heater" and left is not None and up is not None:
+        left += (_num(item.get("width")) or 350.0) / 2
+        up += (_num(item.get("height")) or 550.0) / 2
+    return left, up
+
+
+def _openings_text(title: str, openings: list[dict[str, Any]]) -> str:
+    """'Windows and doors on the main wall (from the left corner): window 1100 mm from the
+    left, 1200 mm wide, its sill 1000 mm up; ...', left to right. Empty without any."""
+    said = []
+    for o in sorted(openings, key=lambda o: o.get("from_left_mm") or 0):
+        words = f"{o['type']} {_mm_words(o.get('from_left_mm')) or '0 mm'} from the left"
+        if o.get("width_mm"):
+            words += f", {_mm_words(o['width_mm'])} wide"
+        if o["type"] == "window" and o.get("from_floor_mm"):
+            words += f", its sill {_mm_words(o['from_floor_mm'])} up"
+        said.append(words)
+    return f"Windows and doors on {title} (from the left corner): " + "; ".join(said) if said else ""
+
+
+def _where_things_go(design: dict[str, Any]) -> list[str]:
+    """What sits where on the main wall, from the design: the sink under the window, the
+    hood under its vent hole, the hob at the gas point, no wall cabinets over a window.
+    The cabinets' x is their middle from the middle of the wall; the rest from the left."""
+    width = (design.get("wall") or {}).get("width_mm")
+    if not width:
+        return []
+    spans = []  # (words, row, left, right), from the left corner
+    for c in design.get("cabinets") or []:
+        if c.get("wall", 0) != 0 or not c.get("width_mm"):
+            continue
+        middle = (c.get("x_mm") or 0) + width / 2
+        spans.append((_what(c.get("type") or "") or "", c.get("row", "base"),
+                      middle - c["width_mm"] / 2, middle + c["width_mm"] / 2))
+
+    def over(left: float, right: float, row: str) -> list[str]:
+        return [w for w, r, a, b in spans if r == row and min(b, right) - max(a, left) > 0]
+
+    def at(x: float, row: str) -> list[str]:
+        return [w for w, r, a, b in spans if r == row and a <= x <= b]
+
+    said = []
+    for o in design.get("openings") or []:
+        if o.get("type") != "window" or o.get("from_left_mm") is None or not o.get("width_mm"):
+            continue
+        left, right = o["from_left_mm"], o["from_left_mm"] + o["width_mm"]
+        if "sink cabinet" in over(left, right, "base"):
+            said.append("the sink cabinet is under the window")
+        if not over(left, right, "upper"):
+            said.append("no wall cabinets in front of the window")
+    for p in design.get("site_points") or []:
+        if p.get("wall", 0) != 0 or p.get("from_left_mm") is None:
+            continue
+        if p.get("kind") == "hood_vent" and "cooker hood" in at(p["from_left_mm"], "upper"):
+            said.append("the cooker hood is under the vent hole")
+        if p.get("kind") == "gas" and "hob cabinet with the cooktop on it" in at(p["from_left_mm"], "base"):
+            said.append("the hob is at the gas point")
+    return list(dict.fromkeys(said))
 
 
 def plan_text(project: dict[str, Any]) -> str:
@@ -870,17 +1024,29 @@ def plan_text(project: dict[str, Any]) -> str:
                 walls.append((title + (f", {_mm_words(size)} long" if size else ""), units))
     points: list[tuple[str, str]] = []  # (wall title, words)
     if design:
+        text = _openings_text("the main wall", design.get("openings") or [])
+        if text:
+            points.append(("main wall", text))
         for index, title in ((0, "main wall"), (1, "return wall")):
             text = _points_text(title, [(p.get("kind"), p.get("from_left_mm"), p.get("from_floor_mm"))
                                         for p in design.get("site_points") or [] if p.get("wall", 0) == index])
             if text:
                 points.append((title, text))
+        where = _where_things_go(design) if walls else []
+        if where:
+            points.append(("main wall", "On the main wall " + ", ".join(where)))
     else:
         for i, w in enumerate((project.get("measure") or {}).get("walls") or []):
-            text = _points_text(w.get("name") or f"Wall {chr(65 + i)}",
-                                [(it.get("type"), it.get("from_left"), it.get("from_floor")) for it in w.get("items") or []])
-            if text:
-                points.append((w.get("name") or "", text))
+            title = w.get("name") or f"Wall {chr(65 + i)}"
+            openings = [{"type": "window", "from_left_mm": _num(x.get("from_left")), "width_mm": _num(x.get("width")),
+                         "from_floor_mm": _num(x.get("sill"))} for x in w.get("windows") or [] if isinstance(x, dict)]
+            openings += [{"type": "door", "from_left_mm": _num(x.get("from_left")), "width_mm": _num(x.get("width"))}
+                         for x in w.get("items") or [] if isinstance(x, dict) and x.get("type") == "door"]
+            for text in (_openings_text(title, openings),
+                         _points_text(title, [(it.get("type"), *_point_centre(it))
+                                              for it in w.get("items") or [] if isinstance(it, dict)])):
+                if text:
+                    points.append((title, text))
     parts = []
     for title, units in walls:
         rows = []
@@ -891,6 +1057,50 @@ def plan_text(project: dict[str, Any]) -> str:
         parts.append(f"{title}, left to right, " + "; ".join(rows))
     parts += [text for _, text in points]
     return ". ".join(parts)
+
+
+_DRAWING_ONLY = ("height_mm", "depth_mm", "mount_mm")
+
+
+def design_sig(project: dict[str, Any]) -> str:
+    """A fingerprint of what a picture follows: the design (walls, cabinets, windows,
+    points), else the measured walls. It changes when they change, not when the wording
+    of the instructions does. Empty without either."""
+    design = project.get("design")
+    if design and design.get("cabinets"):
+        # Without the sizes added for the drawing (2026-12-03): pictures made before
+        # aren't marked as out of date for them.
+        what: Any = {**design, "cabinets": [{k: v for k, v in c.items() if k not in _DRAWING_ONLY}
+                                            for c in design["cabinets"]]}
+    else:
+        measure = project.get("measure") or {}
+        what = {"walls": measure.get("walls"), "layout": (measure.get("layout") or {}).get("result")}
+        if not what["walls"]:
+            return ""
+    return hashlib.sha1(json.dumps(what, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def picture_kind(version: dict[str, Any]) -> str:
+    """'design': it followed the client's measured design; 'look': the look on their
+    kitchen as it is (before measuring, or with the plan unticked)."""
+    return "design" if version.get("followed_plan") else "look"
+
+
+def _outdated(version: dict[str, Any], sig: str) -> bool:
+    """A design picture made before the design changed (older pictures without a
+    fingerprint are left as they are)."""
+    return picture_kind(version) == "design" and bool(version.get("design_sig")) and version["design_sig"] != sig
+
+
+def picture_state(project: dict[str, Any]) -> dict[str, Any]:
+    """For the client's page: what kind the picture shown is, whether the design changed
+    after it, and whether there is a design for a picture to follow."""
+    versions = project.get("versions") or []
+    shown = next((v for v in versions if v.get("n") == project.get("picked")), None) or         (versions[-1] if versions else None)
+    sig = design_sig(project)
+    return {"picture_kind": picture_kind(shown) if shown else None,
+            "design_changed": bool(shown) and _outdated(shown, sig),
+            "has_plan": bool(sig)}
 
 
 def client_pictures(pid: Any) -> tuple[str | None, list[str]]:
