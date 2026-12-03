@@ -74,6 +74,16 @@
       'Kemaskan reka bentuk pada skrin besar, dan urus senarai harga anda.',
     'On a tablet, open the sales app from its icon, or add this page to the home screen.':
       'Di tablet, buka aplikasi jualan dari ikonnya, atau tambah halaman ini ke skrin utama.',
+    'Draw the design on the photo': 'Lukis reka bentuk pada gambar',
+    'The AI follows a drawing far better than words. Tap the 4 corners of the main wall, where the cabinets go: ceiling left, ceiling right, floor right, floor left.':
+      'AI ikut lukisan jauh lebih baik daripada kata-kata. Ketik 4 penjuru dinding utama, tempat kabinet dipasang: siling kiri, siling kanan, lantai kanan, lantai kiri.',
+    'Mark the corners': 'Tanda penjuru', 'Mark again': 'Tanda semula',
+    'The design is drawn in. Design pictures follow this drawing (on the free engine).':
+      'Reka bentuk sudah dilukis. Gambar reka bentuk ikut lukisan ini (pada enjin percuma).',
+    'Not marked yet: design pictures follow the words above.': 'Belum ditanda: gambar reka bentuk ikut kata-kata di atas.',
+    'Tap the {0} corner.': 'Ketik penjuru {0}.',
+    'ceiling left': 'siling kiri', 'ceiling right': 'siling kanan', 'floor right': 'lantai kanan', 'floor left': 'lantai kiri',
+    'Drawing the design…': 'Melukis reka bentuk…',
     'Design picture: it follows the measured design:': 'Gambar reka bentuk: ikut reka bentuk yang diukur:',
     'Quote {0} · RM {1}': 'Sebut harga {0} · RM {1}',
     'Delete the photo and all {0} pictures of {1}? The client and quote {2} stay. This cannot be undone.':

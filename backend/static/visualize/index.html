@@ -23,6 +23,8 @@
     .paint { position: relative; border-radius: .75rem; overflow: hidden; touch-action: none; cursor: crosshair; }
     .paint img { display: block; width: 100%; }
     .paint canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .5; }
+    .paint.corners canvas { opacity: 1; }
+    .paint.corners:not(.marking) { cursor: default; }
     .seg button.active { background: #2C2724; color: #FAF7F2; }
     .menu-item { display: flex; width: 100%; align-items: center; padding: .55rem .75rem; border-radius: .6rem; font-size: .875rem; font-weight: 600; color: #2C2724; text-align: left; }
     .menu-item:hover, .menu-item:focus-visible { background: #F7F3ED; outline: none; }
@@ -135,6 +137,19 @@
           <div id="planRow" class="space-y-1">
             <label class="flex items-start gap-2 text-[12px]"><input id="followPlan" type="checkbox" checked class="mt-0.5 accent-[#2C2724]" /> <span>Design picture: it follows the measured design:</span></label>
             <p id="planText" data-no-i18n class="text-[11px] text-[#7A6A5C]"></p>
+            <div id="drawRow" class="hidden pt-2 space-y-2">
+              <p class="text-[12px] font-bold">Draw the design on the photo</p>
+              <p id="drawHint" class="text-[11px] text-[#7A6A5C]">The AI follows a drawing far better than words. Tap the 4 corners of the main wall, where the cabinets go: ceiling left, ceiling right, floor right, floor left.</p>
+              <div id="cornerPaint" class="paint corners bg-[#EDE6DC]">
+                <img id="cornerImg" alt="Room photo, tap the main wall's corners" />
+                <canvas id="cornerCanvas"></canvas>
+              </div>
+              <div class="flex flex-wrap items-center gap-3 text-[12px]">
+                <button type="button" id="cornerMark" class="font-bold underline">Mark the corners</button>
+                <button type="button" id="cornerClear" class="hidden font-bold underline text-[#7A6A5C]">Clear</button>
+              </div>
+              <p id="cornerState" class="text-[11px] text-[#7A6A5C]" role="status"></p>
+            </div>
           </div>
         </div>
         <div class="no-embed flex items-center gap-3 mt-2">
@@ -905,7 +920,70 @@ function showQuote(p) {
     new Date(q.go_ahead_at).toLocaleDateString('en-MY', { day: 'numeric', month: 'short' }));
   $('planRow').classList.toggle('hidden', !plan);
   $('planText').textContent = plan;
+  showCorners(p);
 }
+// The design drawn into the photo: the salesperson taps the main wall's four corners,
+// the server draws every cabinet there, and design pictures follow that drawing.
+let corners = [], marking = false;
+const CORNER_NAMES = ['ceiling left', 'ceiling right', 'floor right', 'floor left'];
+function showCorners(p) {
+  const can = Boolean(p?.can_draw && p.plan);
+  $('drawRow').classList.toggle('hidden', !can);
+  if (!can) return;
+  marking = false; corners = [];
+  $('cornerPaint').classList.remove('marking');
+  $('cornerImg').src = p.drawn ? `/api/visualize/projects/${p.id}/drawing.png?t=${Date.now()}` : p.photo_url;
+  $('cornerMark').textContent = I18N.t(p.drawn ? 'Mark again' : 'Mark the corners');
+  $('cornerClear').classList.toggle('hidden', !p.drawn);
+  $('cornerState').textContent = I18N.t(p.drawn
+    ? 'The design is drawn in. Design pictures follow this drawing (on the free engine).'
+    : 'Not marked yet: design pictures follow the words above.');
+  drawCorners();
+}
+function drawCorners() {
+  const c = $('cornerCanvas'), img = $('cornerImg');
+  c.width = img.naturalWidth || 1; c.height = img.naturalHeight || 1;
+  const g = c.getContext('2d'), r = Math.max(6, c.width / 90);
+  g.clearRect(0, 0, c.width, c.height);
+  if (!corners.length) return;
+  g.lineWidth = r / 2; g.strokeStyle = '#E8590C'; g.fillStyle = '#E8590C';
+  g.beginPath();
+  corners.forEach(([x, y], i) => i ? g.lineTo(x * c.width, y * c.height) : g.moveTo(x * c.width, y * c.height));
+  if (corners.length === 4) g.closePath();
+  g.stroke();
+  corners.forEach(([x, y]) => { g.beginPath(); g.arc(x * c.width, y * c.height, r, 0, 7); g.fill(); });
+}
+$('cornerImg').onload = drawCorners;
+$('cornerMark').onclick = () => {
+  marking = true; corners = [];
+  $('cornerImg').src = project.photo_url;
+  $('cornerPaint').classList.add('marking');
+  $('cornerState').textContent = I18N.t('Tap the {0} corner.', I18N.t(CORNER_NAMES[0]));
+};
+$('cornerClear').onclick = async () => {
+  try { setProject(await api(`/api/visualize/projects/${project.id}`, { method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ corners: null }) })); }
+  catch (err) { showError(err.message); }
+};
+$('cornerCanvas').onclick = async e => {
+  if (!marking) return;
+  const r = $('cornerCanvas').getBoundingClientRect();
+  corners.push([(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]);
+  drawCorners();
+  if (corners.length < 4) {
+    $('cornerState').textContent = I18N.t('Tap the {0} corner.', I18N.t(CORNER_NAMES[corners.length]));
+    return;
+  }
+  marking = false;
+  $('cornerState').textContent = I18N.t('Drawing the design…');
+  try {
+    setProject(await api(`/api/visualize/projects/${project.id}`, { method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ corners }) }));
+  } catch (err) {
+    corners = []; drawCorners(); $('cornerPaint').classList.remove('marking');
+    $('cornerState').textContent = err.message;
+  }
+};
 async function api(url, opts) {
   const res = await fetch(url, opts);
   const data = await readJson(res);

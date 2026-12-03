@@ -42,13 +42,14 @@ from typing import Any, Callable
 
 import httpx
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Request, Response, UploadFile
-from PIL import Image, ImageFilter, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageChops, ImageFilter, ImageOps, UnidentifiedImageError
 
 try:
     from backend.visualize_auth import (ENGINES, costs_money, current_user, engine_for, give_back, pictures_this_month, reserve_picture,
                                         sales_engine, router as auth_router)
     from backend.visualize_credits import (NoCredit, allowed_quality, for_user, gemini_cost, hold, openai_cost, out_of_credit,
                                            release, settle, add_feedback, pages as owner_pages, router as credits_router)
+    from backend.visualize_drawing import can_draw, drawn_photo
     from backend.visualize_projects import (design_sig, own_project, plan_text, record_consent, router as projects_router,
                                             save_version, share_router)
 except ImportError:  # run from inside backend/
@@ -56,6 +57,7 @@ except ImportError:  # run from inside backend/
                                 sales_engine, router as auth_router)
     from visualize_credits import (NoCredit, allowed_quality, for_user, gemini_cost, hold, openai_cost, out_of_credit,
                                    release, settle, add_feedback, pages as owner_pages, router as credits_router)
+    from visualize_drawing import can_draw, drawn_photo
     from visualize_projects import (design_sig, own_project, plan_text, record_consent, router as projects_router, save_version,
                                     share_router)
 
@@ -151,10 +153,11 @@ KEEP_ROOM = (
 
 
 def build_prompt(style: str, finish: str, countertop: str, hardware: str, notes: str,
-                 mode: str = "renovate", wording: str = "v1", plan: str = "") -> str:
+                 mode: str = "renovate", wording: str = "v1", plan: str = "", drawn: bool = False) -> str:
     """Short, direct edit instructions; instruction-edit models follow these best.
     ``plan`` is the client's cabinet plan in words (visualize_projects.plan_text):
-    with it, the new cabinets are laid out as in the quote."""
+    with it, the new cabinets are laid out as in the quote. ``drawn``: the design is
+    drawn into the photo as grey boxes (visualize_drawing), to be made real."""
     try:
         door, colour, top, handles = (
             STYLES[style], FINISHES[finish], COUNTERTOPS[countertop], HARDWARE[hardware])
@@ -163,7 +166,16 @@ def build_prompt(style: str, finish: str, countertop: str, hardware: str, notes:
     if mode not in MODES:
         raise HTTPException(status_code=400, detail="Mode must be renovate or empty.")
 
-    if mode == "renovate" and wording in ("v1", "v1_every"):
+    if drawn:  # as on the fixed-seed test of 2026-12-03 (3 of 3 followed the design)
+        prompt = (
+            "The grey boxes are a sketch of the new kitchen. Turn them into real fitted cabinets, keeping every box, "
+            "the hood, the sink and the hob exactly where and as big as they are. "
+            f"Finish: base and wall cabinets with {colour} {door}, a {top} and {handles}. "
+            "No grey sketch lines may remain. "
+            + ("Remove the old cabinets the sketch does not cover, showing the wall behind them. " if mode == "renovate" else "")
+            + KEEP_ROOM
+        )
+    elif mode == "renovate" and wording in ("v1", "v1_every"):
         every = ("Change every cabinet in the photo, upper and lower, on every wall: none may keep its old "
                  "colour or doors. ") if wording == "v1_every" else ""
         prompt = (
@@ -530,6 +542,23 @@ def _finish_masked(result: bytes, original: Image.Image, soft_mask: Image.Image,
     return out.getvalue()
 
 
+def _draw_in(data: bytes, masked: tuple[Image.Image, Image.Image] | None, design: dict,
+             corners: list) -> tuple[bytes, tuple[Image.Image, Image.Image] | None]:
+    """The photo (already with the cabinets hidden, if painted) with the design drawn
+    in as grey boxes. With a painted area, the drawing is added to what is pasted back,
+    so none of the grey stays."""
+    img = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
+    drawn, shape = drawn_photo(img, design, corners)
+    if masked is not None:
+        original, soft = masked
+        grow = max(3, (max(img.size) // 160) | 1)
+        shape = shape.filter(ImageFilter.MaxFilter(grow)).filter(ImageFilter.GaussianBlur(grow / 2))
+        masked = (original, ImageChops.lighter(soft, shape.resize(soft.size)))
+    out = io.BytesIO()
+    drawn.save(out, format="PNG")
+    return out.getvalue(), masked
+
+
 def _load_workflow(path: str) -> tuple[dict, dict]:
     """Return the API graph and its optional per-quality step overrides."""
     try:
@@ -569,7 +598,9 @@ async def comfyui_available() -> bool:
 
 async def _comfyui_edit(data: bytes, filename: str, content_type: str, prompt: str, quality: str,
                         local_model: str = "flux_kontext", mask: bytes | None = None,
-                        recipe: str = DEFAULT_RECIPE, seed: int | None = None) -> dict:
+                        recipe: str = DEFAULT_RECIPE, seed: int | None = None,
+                        drawing: tuple[dict, list] | None = None) -> dict:
+    """``drawing``: (design, corners) to draw the design into the photo first."""
     steps = RECIPES[recipe]
     workflow_path = COMFYUI_WORKFLOWS[local_model]
     workflow, steps_override = _load_workflow(workflow_path)
@@ -583,6 +614,9 @@ async def _comfyui_edit(data: bytes, filename: str, content_type: str, prompt: s
             data, original, soft = _prep_mask(data, mask, steps["hide"])
             filename, content_type = os.path.splitext(filename)[0] + ".png", "image/png"
             masked = (original, soft)
+        if drawing:
+            data, masked = _draw_in(data, masked, *drawing)
+            filename, content_type = os.path.splitext(filename)[0] + ".png", "image/png"
         pad = local_model == "flux_kontext" or steps["pad"]
         data, crop_box = _pad_tall_photo(data) if pad else (data, None)
     except (UnidentifiedImageError, OSError) as exc:
@@ -906,12 +940,18 @@ async def visualize(
         plan = plan_text(client_file) if follow_plan else ""
         sig = design_sig(client_file) if plan else ""  # to tell later if the design changed after
     provider = engine_for(request, provider)  # salespeople get the engine their owner picked
+    drawing = None
+    if plan and provider == "comfyui" and client_file.get("corners") and can_draw(client_file.get("design")):
+        # The design drawn into the photo, where the wall's corners were marked: the AI
+        # follows that far better than words (only on the free local engine for now).
+        drawing = (client_file["design"], client_file["corners"])
     cloud = provider in CLOUD and costs_money(provider)  # the photo leaves this server
     if cloud and not consent_cloud:
         raise HTTPException(status_code=400, detail=NEEDS_CONSENT.format(CLOUD[provider]))
     user = current_user(request)
     company, owner = user["company"], bool(user.get("owner"))  # the owner of the server has no limits
-    prompt = build_prompt(style, finish, countertop, hardware, notes, mode, RECIPES[recipe]["wording"], plan)
+    prompt = build_prompt(style, finish, countertop, hardware, notes, mode, RECIPES[recipe]["wording"], plan,
+                          drawn=drawing is not None)
     filename = os.path.basename(photo.filename or "room.png")
     content_type = photo.content_type
     quality = allowed_quality(provider, quality, owner)
@@ -937,7 +977,7 @@ async def visualize(
         try:
             if provider == "comfyui":
                 result = await _comfyui_edit(data, filename, content_type, prompt, quality, local_model,
-                                             mask_bytes or None, recipe, seed)
+                                             mask_bytes or None, recipe, seed, drawing)
             elif provider == "gemini":
                 result = await _gemini_edit(data, prompt, quality, mask_bytes or None, charged)
             else:
@@ -947,7 +987,8 @@ async def visualize(
             if project_id and made:
                 meta = {"style": style, "finish": finish, "countertop": countertop, "hardware": hardware, "notes": notes,
                         "mode": mode, "quality": quality, "provider": provider, "local_model": local_model,
-                        "recipe": recipe, "seed": seed, "prompt": prompt, "followed_plan": bool(plan), "design_sig": sig}
+                        "recipe": recipe, "seed": seed, "prompt": prompt, "followed_plan": bool(plan), "design_sig": sig,
+                        "drawn": drawing is not None}
                 out["version"] = save_version(project_id, result, meta, mask_bytes or None)
             return out
         except NoCredit:

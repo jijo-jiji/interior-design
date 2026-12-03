@@ -29,13 +29,17 @@ from datetime import datetime, timezone  # noqa: F401 - timezone also for share_
 from typing import Any
 
 from fastapi import APIRouter, Body, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 try:
     from backend.visualize_auth import LOCAL_COMPANY, current_user, load as load_accounts, read_json, write_json
 except ImportError:
     from visualize_auth import LOCAL_COMPANY, current_user, load as load_accounts, read_json, write_json
+try:
+    from backend.visualize_drawing import can_draw, clean_corners, drawn_photo
+except ImportError:
+    from visualize_drawing import can_draw, clean_corners, drawn_photo
 
 PROJECTS_DIR = os.environ.get(
     "VISUALIZE_PROJECTS_DIR", os.path.join(os.path.dirname(__file__), "data", "visualizer"))
@@ -106,6 +110,8 @@ def _public(project: dict[str, Any]) -> dict[str, Any]:
     sig = design_sig(project)
     out["versions"] = [{**v, "kind": picture_kind(v), "outdated": _outdated(v, sig)} for v in out["versions"]]
     out.update(picture_state(project))
+    out["can_draw"] = bool(project.get("photo")) and can_draw(project.get("design"))
+    out["drawn"] = out["can_draw"] and bool(project.get("corners"))
     return out
 
 
@@ -275,6 +281,7 @@ async def add_photo(pid: str, request: Request, photo: UploadFile = File(...), r
         with open(os.path.join(folder, name), "wb") as f:
             f.write(data)
         p.update(photo=name, has_mask=False, photo_from_quote=False)
+        p.pop("corners", None)  # they were marked on the old photo
         p["updated"] = _now()
         _write(p)
     return _public(p)
@@ -288,7 +295,8 @@ def get_project(pid: str, request: Request):
 @router.patch("/{pid}")
 def update_project(pid: str, request: Request, changes: dict[str, Any] = Body(...)):
     """Change client, phone, notes, the client's language, the chosen look (``options``),
-    or the picked version (``picked``: version number or null)."""
+    the picked version (``picked``: version number or null), or the main wall's
+    corners on the photo (``corners``: four [x, y] fractions, or null)."""
     look = changes.get("options")
     if look is not None:
         COUNTERTOPS, FINISHES, HARDWARE, STYLES = _look_choices()
@@ -314,6 +322,15 @@ def update_project(pid: str, request: Request, changes: dict[str, Any] = Body(..
             consent["training"] = ({"at": _now(), "by": current_user(request)["email"] or "this PC"}
                                    if changes["training_consent"] is True else None)
             p["consent"] = consent
+        if "corners" in changes:  # the main wall's corners on the photo, for drawing the design in
+            try:
+                corners = clean_corners(changes["corners"])
+            except (ValueError, TypeError) as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            if corners is None:
+                p.pop("corners", None)
+            else:
+                p["corners"] = corners
         if "picked" in changes:
             n = changes["picked"]
             if n is not None and not any(v["n"] == n for v in p["versions"]):
@@ -519,6 +536,28 @@ def design_of_measure(pid: str, request: Request):
     p = own_project(pid, request)
     return {"client_id": p["id"], "client": p.get("client") or "", "phone": p.get("phone") or "",
             "look": sales_look_of(p.get("options")), **design_from_measure(p.get("measure"))}
+
+
+def drawing_of(project: dict[str, Any]) -> tuple[Image.Image, Image.Image, Image.Image] | None:
+    """The client's photo (upright), the photo with their design drawn in, and the
+    drawing's shape; None when the design or the wall's corners are missing."""
+    if not (project.get("photo") and project.get("corners") and can_draw(project.get("design"))):
+        return None
+    with Image.open(os.path.join(_dir(project["id"]), project["photo"])) as im:
+        photo = ImageOps.exif_transpose(im).convert("RGB")
+    drawn, shape = drawn_photo(photo, project["design"], project["corners"])
+    return photo, drawn, shape
+
+
+@router.get("/{pid}/drawing.png")
+def drawing_png(pid: str, request: Request):
+    """The photo with the design drawn in: what the AI will be asked to follow."""
+    made = drawing_of(own_project(pid, request))
+    if made is None:
+        raise HTTPException(status_code=404, detail="Mark the main wall's corners on the photo first.")
+    buf = io.BytesIO()
+    made[1].save(buf, format="PNG")
+    return Response(buf.getvalue(), media_type="image/png", headers={"Cache-Control": "no-store"})
 
 
 @router.delete("/{pid}/versions/{n}")
@@ -802,7 +841,10 @@ def design_of(quote: dict[str, Any]) -> dict[str, Any]:
                  or kind.startswith(("wall", "rangehood")))
         on_return = c.get("run") == "return" or c.get("wall_index") == 1
         cabinets.append({"type": kind, "width_mm": _num(c.get("width_mm")), "x_mm": _num(c.get("x_mm")) or 0,
-                         "row": "upper" if upper else "base", "wall": 1 if on_return else 0})
+                         "row": "upper" if upper else "base", "wall": 1 if on_return else 0,
+                         # for drawing it into the photo (visualize_drawing)
+                         "height_mm": _num(c.get("height_mm")), "depth_mm": _num(c.get("depth_mm")),
+                         "mount_mm": _num(c.get("mount_mm"))})
     points = []
     for p in (quote.get("site_points") or [])[:40]:
         if isinstance(p, dict) and p.get("kind") in _POINT_WORDS:
@@ -973,13 +1015,19 @@ def plan_text(project: dict[str, Any]) -> str:
     return ". ".join(parts)
 
 
+_DRAWING_ONLY = ("height_mm", "depth_mm", "mount_mm")
+
+
 def design_sig(project: dict[str, Any]) -> str:
     """A fingerprint of what a picture follows: the design (walls, cabinets, windows,
     points), else the measured walls. It changes when they change, not when the wording
     of the instructions does. Empty without either."""
     design = project.get("design")
     if design and design.get("cabinets"):
-        what: Any = design
+        # Without the sizes added for the drawing (2026-12-03): pictures made before
+        # aren't marked as out of date for them.
+        what: Any = {**design, "cabinets": [{k: v for k, v in c.items() if k not in _DRAWING_ONLY}
+                                            for c in design["cabinets"]]}
     else:
         measure = project.get("measure") or {}
         what = {"walls": measure.get("walls"), "layout": (measure.get("layout") or {}).get("result")}
