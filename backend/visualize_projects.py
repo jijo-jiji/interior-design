@@ -197,7 +197,8 @@ def list_projects(request: Request, q: str = ""):
             quote = p.get("quote") or {}
             out.append({"id": p["id"], "client": p["client"], "phone": p["phone"], "updated": p["updated"],
                         "versions": len(p["versions"]), "quote_id": quote.get("id"), "total": quote.get("total"),
-                        "thumb_url": shown["image_url"] if shown else pub["photo_url"]})
+                        "thumb_url": shown["image_url"] if shown else pub["photo_url"],
+                        "lang": p.get("lang", "en"), "measured": bool((p.get("measure") or {}).get("walls"))})
     out.sort(key=lambda p: p["updated"], reverse=True)
     return out
 
@@ -682,6 +683,8 @@ def link_quote(quote: dict[str, Any], company: str, made_by: str = "", client_ur
         phone = _clean(str(quote.get("client_phone") or ""), 40)
         if phone:
             p["phone"] = phone
+        if quote.get("client_lang") in LANGS:
+            p["lang"] = quote["client_lang"]
         p["quote"] = {"id": quote.get("quote_id"), "total": quote.get("total_price"),
                       "at": quote.get("updated_at") or quote.get("created_at") or now, "client_url": client_url,
                       "go_ahead_at": quote.get("client_go_ahead_at")}

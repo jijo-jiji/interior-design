@@ -637,3 +637,44 @@ def test_the_photo_can_send_the_measurements_back_with_wall_a_changed():
     d = ali.get(f"/api/visualize/projects/{pid}/design").json()
     assert d["wall"]["return_mm"] == 3612 and d["wall"]["width_mm"] == 2000
     assert d["site_points"] == [{"kind": "gas", "wall": 1, "from_left_mm": 2000, "from_floor_mm": 600}]
+
+
+# ─── One client list and one message (one app, step 3) ───
+
+def a_picture_only_client(c, name="Cik Ros") -> str:
+    r = c.post("/api/visualize/projects", data={"client": name, "phone": "0199", "lang": "ms"})
+    assert r.status_code == 200, r.text
+    return r.json()["id"]
+
+
+def test_the_client_list_says_each_clients_language_and_if_they_were_measured():
+    ali = client("ali@mine.test")
+    pid = a_picture_only_client(ali)
+    ali.put(f"/api/visualize/projects/{pid}/measure", json={"walls": [{"name": "Wall A", "length": 3000}]})
+    row = next(p for p in ali.get("/api/visualize/projects").json() if p["id"] == pid)
+    assert row["lang"] == "ms" and row["measured"] is True and row["quote_id"] is None
+
+
+def test_a_design_for_a_client_with_pictures_joins_their_file():
+    ali = client("ali@mine.test")
+    pid = a_picture_only_client(ali)
+    r = ali.post("/api/projects/QT-JOIN-1/client-file", json={"client_name": "Cik Ros", "client_id": pid})
+    assert r.json()["client_id"] == pid
+    assert ali.get(f"/api/visualize/projects/{pid}").json()["quote"]["id"] == "QT-JOIN-1"
+    # Sending the quote keeps it there
+    assert send(ali, "QT-JOIN-1", client_name="Cik Ros")["client_id"] == pid
+
+
+def test_another_companys_client_file_cannot_be_joined():
+    pid = a_picture_only_client(client("boss@kayu.test"))
+    got = client("ali@mine.test").post("/api/projects/QT-JOIN-2/client-file", json={"client_id": pid}).json()["client_id"]
+    assert got != pid
+
+
+def test_the_clients_language_is_kept_with_the_quote_and_their_file():
+    ali = client("ali@mine.test")
+    sent = send(ali, "QT-LANG-1", client_lang="ms")
+    assert db()["QT-LANG-1"]["client_lang"] == "ms"
+    assert ali.get(f"/api/visualize/projects/{sent['client_id']}").json()["lang"] == "ms"
+    send(ali, "QT-LANG-2", client_lang="fr")
+    assert "client_lang" not in db()["QT-LANG-2"]

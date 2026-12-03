@@ -185,6 +185,19 @@ void main() {
       expect(message(), isNot(contains('pictures')));
     });
 
+    test('one link when the client has their own page, in their language', () {
+      final text = ProposalDelivery.buildMessage(
+        clientName: 'Aminah', quoteId: 'QT-ABC', total: '5,724',
+        styleName: 'Japandi Natural', depositLocked: false, isOfflineQueued: false,
+        picturesUrl: 'http://office/api/client/tok/pictures',
+        clientUrl: 'http://office/c/tok', lang: 'ms',
+      );
+      expect(text, startsWith('Hai Aminah! Ini reka bentuk dapur Japandi Natural anda.'));
+      expect(text, contains('termasuk SST'));
+      expect(text, contains('http://office/c/tok'));
+      expect(RegExp('http').allMatches(text), hasLength(1));
+    });
+
     test('has no pictures link while the quote is still on the phone', () {
       // A link to a page the office does not have yet would 404.
       expect(

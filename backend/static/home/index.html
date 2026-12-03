@@ -91,7 +91,7 @@
     <!-- The three parts, and how they connect -->
     <section class="space-y-4">
       <h2 class="text-lg font-extrabold">Open</h2>
-      <div class="grid gap-4 md:grid-cols-3">
+      <div class="grid gap-4 md:grid-cols-2">
         <a href="/sales/" class="tile group bg-white border border-[#DDD5CA] rounded-2xl p-5 flex flex-col gap-4">
           <span class="w-11 h-11 rounded-xl bg-[#F4E6DD] text-[#9A4F30] flex items-center justify-center">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="2.5" width="16" height="19" rx="2.5"/><path d="M10 18.5h4"/><path d="M8 7h8M8 10.5h5"/></svg>
@@ -102,18 +102,6 @@
             <span class="block text-sm text-[#7A6A5C]">Measure the kitchen, design it in 3D and send the quote on WhatsApp.</span>
           </span>
           <span class="go mt-auto flex items-center gap-1.5 text-sm font-bold text-[#7A6A5C]">Open the sales app
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
-        </a>
-        <a href="/visualize/" class="tile group bg-white border border-[#DDD5CA] rounded-2xl p-5 flex flex-col gap-4">
-          <span class="w-11 h-11 rounded-xl bg-[#E3EEEC] text-[#3D6B69] flex items-center justify-center">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 4.9L19 9.8l-5.1 1.9L12 17l-1.9-5.3L5 9.8l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>
-          </span>
-          <span class="space-y-1">
-            <span class="block text-[11px] font-bold uppercase tracking-wider text-[#7A6A5C]">Clients and pictures</span>
-            <span class="block text-lg font-extrabold">AI pictures</span>
-            <span class="block text-sm text-[#7A6A5C]">See the new cabinets in the client's own room, following their quote.</span>
-          </span>
-          <span class="go mt-auto flex items-center gap-1.5 text-sm font-bold text-[#7A6A5C]">Open AI pictures
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
         </a>
         <a href="/studio/" class="tile group bg-white border border-[#DDD5CA] rounded-2xl p-5 flex flex-col gap-4">
@@ -135,7 +123,7 @@
     <section class="space-y-3">
       <div class="flex items-baseline justify-between gap-3">
         <h2 class="text-lg font-extrabold">Recent clients</h2>
-        <a href="/visualize/" class="text-sm font-bold text-[#7A6A5C] hover:text-[#2C2724]">All clients</a>
+        <a href="/sales/?clients=1" class="text-sm font-bold text-[#7A6A5C] hover:text-[#2C2724]">All clients</a>
       </div>
       <ul id="recent" class="space-y-2" aria-live="polite">
         <li class="skeleton h-[72px]"></li><li class="skeleton h-[72px]"></li><li class="skeleton h-[72px]"></li>
@@ -231,11 +219,13 @@ function showRecent(clients, quotes) {
                   c.versions === 1 ? t('1 picture') : t('{0} pictures', c.versions), ago(c.updated)].filter(Boolean);
     words.append(el('p', 'num text-[12px] text-[#7A6A5C] truncate', bits.join(' · ')));
     const acts = el('div', 'hidden sm:flex gap-2 shrink-0');
-    acts.append(link('/visualize/?p=' + encodeURIComponent(c.id), t('Pictures')));
+    // The client opens in the sales app: one place for their measure, design, quote and pictures.
+    const open = '/sales/?client=' + encodeURIComponent(c.id);
+    acts.append(link(open, t('Open')));
     if (c.quote_id) acts.append(link('/studio/?quote=' + encodeURIComponent(c.quote_id), t('Quote')));
-    // On a phone the whole row opens the client's pictures.
+    // On a phone the whole row opens the client.
     const phoneLink = el('a', 'row-link sm:hidden absolute inset-0 rounded-2xl');
-    phoneLink.href = '/visualize/?p=' + encodeURIComponent(c.id);
+    phoneLink.href = open;
     phoneLink.setAttribute('aria-label', t('Open {0}', c.client));
     li.classList.add('relative');
     li.append(words, acts, phoneLink);

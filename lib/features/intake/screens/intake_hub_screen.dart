@@ -45,10 +45,42 @@ class _IntakeHubScreenState extends ConsumerState<IntakeHubScreen> {
   _Filter _filter = _Filter.all;
   int _waitingToSend = 0;
 
+  final _searchField = TextEditingController();
+
+  /// Opened from the front page at a client (`?client=<file id>`), or at
+  /// the list (`?clients=1`); only the first load follows it.
+  String? _openAtClient;
+
   @override
   void initState() {
     super.initState();
+    final query = kIsWeb ? Uri.base.queryParameters : const <String, String>{};
+    _openAtClient = query['client'];
+    if (query['clients'] == '1' || _openAtClient != null) _tab = 1;
     _fetchProjects();
+  }
+
+  @override
+  void dispose() {
+    _searchField.dispose();
+    super.dispose();
+  }
+
+  /// The client the front page asked for: their design opens; a client with
+  /// no design yet is shown in the list.
+  void _openAskedClient() {
+    final id = _openAtClient;
+    _openAtClient = null;
+    if (id == null) return;
+    final found = _projects.where((p) => p['client_id'] == id).firstOrNull;
+    if (found == null) return;
+    if (found['file_only'] == true) {
+      final name = found['client_name'] as String? ?? '';
+      _searchField.text = name;
+      setState(() => _search = name);
+    } else {
+      _openProject(found);
+    }
   }
 
   Future<void> _fetchProjects() async {
@@ -76,12 +108,40 @@ class _IntakeHubScreenState extends ConsumerState<IntakeHubScreen> {
       ...remote.where((p) => !local.any((d) => d['quote_id'] == p['quote_id'])),
     ];
 
+    // Every client file too: one list. A design gets its file's pictures and
+    // language; a client with only pictures or measurements (no design yet)
+    // is listed on their own.
+    final filesReply = await ApiClient.getJson(
+        Uri.parse('${AppConfig.backendBaseUrl}/api/visualize/projects'));
+    final files = filesReply != null && filesReply.ok ? filesReply.json : null;
+    if (files is List) {
+      for (final file in files.whereType<Map<String, dynamic>>()) {
+        final quoteId = file['quote_id'];
+        final i = quoteId is String
+            ? merged.indexWhere((p) => p['quote_id'] == quoteId)
+            : -1;
+        if (i >= 0) {
+          merged[i] = {
+            ...merged[i],
+            'client_id': merged[i]['client_id'] ?? file['id'],
+            'ai_pictures': merged[i]['ai_pictures'] ?? file['versions'],
+            'client_lang': merged[i]['client_lang'] ?? file['lang'],
+          };
+        } else {
+          // No design yet, or one started but not on this phone: picked up
+          // from their file (with its quote number, when it has one).
+          merged.add(fileOnlyClient(file));
+        }
+      }
+    }
+
     if (mounted) {
       setState(() {
         _projects = merged;
         _waitingToSend = waiting;
         _isLoading = false;
       });
+      _openAskedClient();
     }
   }
 
@@ -138,6 +198,28 @@ class _IntakeHubScreenState extends ConsumerState<IntakeHubScreen> {
   }
 
   Future<void> _openCamera() => context.push('/camera');
+
+  /// A client with pictures or measurements and no design yet: their first
+  /// design joins their file, measured step by step (what was measured
+  /// already is there).
+  Future<void> _designForFile(Map<String, dynamic> file) async {
+    final started = file['quote_id'];
+    final quoteId = started is String && started.isNotEmpty ? started : newQuoteId();
+    final clientId = await MeasureFlow.clientFile(quoteId, {
+      'client_name': file['client_name'] ?? '',
+      'client_phone': file['client_phone'] ?? '',
+      'client_id': file['client_id'],
+      if (file['client_lang'] != null) 'client_lang': file['client_lang'],
+    });
+    if (!mounted) return;
+    if (clientId == null) return _offline();
+    await MeasureFlow.measureThenDesign(context, clientId, quoteId: quoteId, project: {
+      'client_name': file['client_name'] ?? '',
+      'client_phone': file['client_phone'] ?? '',
+      if (file['client_lang'] != null) 'client_lang': file['client_lang'],
+    });
+    if (mounted) _fetchProjects();
+  }
 
   /// "Step by step": the measure page in the app, for the client just named.
   /// Its measurements are kept in the client's file; Done opens the 3D design.
@@ -219,6 +301,7 @@ class _IntakeHubScreenState extends ConsumerState<IntakeHubScreen> {
       'client_name': project['client_name'] ?? '',
       'client_phone': project['client_phone'] ?? '',
       'client_email': project['client_email'] ?? '',
+      if (project['client_lang'] != null) 'client_lang': project['client_lang'],
       'deposit_paid': project['deposit_paid'] ?? 0.0,
       'quote_id': project['quote_id'] ?? '',
       'status': ProjectStatus.of(project).name,
@@ -496,6 +579,7 @@ class _IntakeHubScreenState extends ConsumerState<IntakeHubScreen> {
             children: [
               Expanded(
                 child: TextField(
+                  controller: _searchField,
                   onChanged: (v) => setState(() => _search = v),
                   style: context.textTheme.bodyLarge
                       ?.copyWith(color: context.colors.onSurface),
@@ -557,17 +641,22 @@ class _IntakeHubScreenState extends ConsumerState<IntakeHubScreen> {
                       separatorBuilder: (_, __) => const SizedBox(height: 10),
                       itemBuilder: (context, i) {
                         final clientId = visible[i]['client_id'];
+                        final fileOnly = visible[i]['file_only'] == true;
                         return _ClientCard(
                           project: visible[i],
                           unsent: _isUnsent(visible[i]),
-                          onTap: () => _openProject(visible[i]),
+                          onTap: fileOnly
+                              ? () => _designForFile(visible[i])
+                              : () => _openProject(visible[i]),
                           onAiPicture: clientId is String && clientId.isNotEmpty
                               ? () => _openAiPicture(clientId)
                               : null,
                           // A sent quote keeps its sizes: only drafts are measured again.
-                          onMeasure: ProjectStatus.of(visible[i]) == ProjectStatus.draft
-                              ? () => _measureClient(visible[i])
-                              : null,
+                          onMeasure: fileOnly
+                              ? () => _designForFile(visible[i])
+                              : ProjectStatus.of(visible[i]) == ProjectStatus.draft
+                                  ? () => _measureClient(visible[i])
+                                  : null,
                         );
                       },
                     ),
@@ -919,9 +1008,16 @@ class _ClientCard extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             Text(
-              '${project['quote_id'] ?? ''}  ·  '
-              '${CPQEngine.styleNames[styleKey] ?? styleKey}  ·  '
-              '${cabinetCountLabel(cabinets)}',
+              project['file_only'] == true
+                  ? [
+                      'No design yet',
+                      if (project['measured'] == true) 'walls measured',
+                      if ((project['client_phone'] as String? ?? '').isNotEmpty)
+                        project['client_phone'],
+                    ].join('  ·  ')
+                  : '${project['quote_id'] ?? ''}  ·  '
+                      '${CPQEngine.styleNames[styleKey] ?? styleKey}  ·  '
+                      '${cabinetCountLabel(cabinets)}',
               style: context.textTheme.bodySmall
                   ?.copyWith(color: context.colors.onSurfaceVariant),
             ),
@@ -1217,3 +1313,19 @@ Map<String, dynamic>? _floorPlanOf(Map<String, dynamic> project) {
   }
   return out;
 }
+
+/// A client file with no design yet (pictures or measurements only), as a
+/// row of the client list.
+@visibleForTesting
+Map<String, dynamic> fileOnlyClient(Map<String, dynamic> file) => {
+      'file_only': true,
+      'client_id': file['id'],
+      if (file['quote_id'] != null) 'quote_id': file['quote_id'],
+      'client_name': file['client'] ?? '',
+      'client_phone': file['phone'] ?? '',
+      'client_lang': file['lang'],
+      'ai_pictures': file['versions'] ?? 0,
+      'measured': file['measured'] == true,
+      'status': ProjectStatus.draft.name,
+      'updated_at': file['updated'],
+    };

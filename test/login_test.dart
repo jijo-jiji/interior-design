@@ -275,9 +275,10 @@ void main() {
         depositLocked: false, isOfflineQueued: false,
         clientUrl: 'https://office.test/c/tok123tok123tok123', picturesUrl: 'https://office.test/api/client/tok123tok123tok123/pictures',
       );
-      expect(message, contains('View it in 3D: https://office.test/c/tok123tok123tok123'));
+      expect(message, contains('View it in 3D, with the price and pictures: https://office.test/c/tok123tok123tok123'));
       expect(message, isNot(contains('/view/QT-1')));
-      expect(message, contains('/api/client/tok123tok123tok123/pictures'));
+      // One link: the client's page has the pictures too.
+      expect(message, isNot(contains('/api/client/tok123tok123tok123/pictures')));
     });
 
     test('an older office without links still gets the quote-number link', () {
