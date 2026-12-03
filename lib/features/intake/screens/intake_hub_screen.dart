@@ -16,6 +16,7 @@ import '../../../shared/theme.dart';
 import '../../catalog/catalog_repository.dart';
 import '../../viewer/models/cpq_engine.dart';
 import '../../viewer/utils/offline_store.dart';
+import '../../visualize/ai_picture_screen.dart';
 import '../providers/consultation_provider.dart';
 
 /// Home screen.
@@ -82,30 +83,11 @@ class _IntakeHubScreenState extends ConsumerState<IntakeHubScreen> {
     }
   }
 
-  /// The client's file in the visualizer, for an AI picture of their room that
-  /// follows this quote. In a browser a new tab; on a tablet the browser app.
+  /// "See it in their room": the client's AI picture inside the app, following
+  /// this quote's design and look. Back shows the new picture count here.
   Future<void> _openAiPicture(String clientId) async {
-    var opened = false;
-    var url = AppConfig.visualizerUrl(clientId);
-    // On a tablet the browser has no login of its own: a one-time code logs it in.
-    if (!kIsWeb) {
-      final code = await ApiClient.browserLoginCode(Uri.parse(AppConfig.handoffEndpoint));
-      if (code != null) {
-        url = AppConfig.browserLoginUrl(
-            code, '/visualize/?p=${Uri.encodeQueryComponent(clientId)}');
-      }
-    }
-    try {
-      opened = await launchUrl(Uri.parse(url),
-          mode: kIsWeb ? LaunchMode.platformDefault : LaunchMode.externalApplication,
-          webOnlyWindowName: '_blank');
-    } catch (_) {
-      opened = false;
-    }
-    if (!opened && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text("Couldn't open the AI pictures. Try again from the office.")));
-    }
+    await AiPictureScreen.open(context, clientId);
+    if (mounted) _fetchProjects();
   }
 
   /// Logs out of the office (the browser's cookie too) and opens the login.

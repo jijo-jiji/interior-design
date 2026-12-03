@@ -31,11 +31,25 @@
     .menu-item[aria-current]::after { content: ''; width: .45rem; height: .45rem; border-radius: 999px; background: #3D6B69; margin-left: auto; }
     .menu-row { display: flex; align-items: center; justify-content: space-between; padding: .35rem .75rem; font-size: .875rem; font-weight: 600; color: #2C2724; }
     #home:focus-visible, #menuBtn:focus-visible { outline: 2px solid #2C2724; outline-offset: 2px; }
+    /* Inside the sales app (?embed=1): only the picture; the app has the client, the list and the message. */
+    body.embed .no-embed { display: none !important; }
+    body.embed .embed-only { display: block !important; }
+    body.embed #embedBar { display: flex !important; }
     .spinner { width: 18px; height: 18px; border: 2px solid rgba(255,255,255,.4); border-top-color: #fff; border-radius: 50%; animation: spin .8s linear infinite; }
   </style>
 </head>
 <body class="min-h-screen antialiased">
-  <header class="h-16 border-b border-[#DDD5CA] bg-white/90 px-4 md:px-8 flex items-center gap-3">
+  <script>if (new URLSearchParams(location.search).get('embed') === '1') document.body.classList.add('embed');</script>
+  <div id="embedBar" class="hidden sticky top-0 z-30 h-14 border-b border-[#DDD5CA] bg-white/95 px-3 flex items-center gap-2">
+    <button id="embedBack" type="button" class="shrink-0 flex items-center gap-1 text-sm font-bold rounded-lg px-2 py-1.5 hover:bg-[#F7F3ED]" aria-label="Back to the client">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg><span>Back</span>
+    </button>
+    <span class="min-w-0 leading-tight">
+      <span class="block text-[11px] font-bold uppercase tracking-wider text-[#7A6A5C]">See it in their room</span>
+      <span id="embedClient" data-no-i18n class="block font-extrabold text-sm truncate"></span>
+    </span>
+  </div>
+  <header class="no-embed h-16 border-b border-[#DDD5CA] bg-white/90 px-4 md:px-8 flex items-center gap-3">
     <a id="home" href="/visualize/" class="flex items-center gap-3 min-w-0 rounded-lg" title="Static Trace">
       <span class="shrink-0 w-9 h-9 rounded-xl bg-[#2C2724] flex items-center justify-center text-[#FAF7F2] font-extrabold">ST</span>
       <span class="min-w-0 leading-tight">
@@ -101,26 +115,26 @@
     <!-- Controls -->
     <form id="form" class="min-w-0 bg-white border border-[#DDD5CA] rounded-2xl p-5 space-y-5 h-fit">
       <div>
-        <h2 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] mb-2">Client</h2>
-        <div class="grid grid-cols-2 gap-2">
+        <h2 class="no-embed text-xs font-bold uppercase tracking-wider text-[#7A6A5C] mb-2">Client</h2>
+        <div class="no-embed grid grid-cols-2 gap-2">
           <input id="client" maxlength="120" placeholder="Client name" class="min-w-0 w-full text-sm border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]" />
           <input id="phone" maxlength="40" inputmode="tel" placeholder="Phone (WhatsApp)" class="min-w-0 w-full text-sm border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]" />
         </div>
-        <label class="mt-2 flex items-center gap-2 text-xs font-bold text-[#7A6A5C]">Client's language
+        <label class="no-embed mt-2 flex items-center gap-2 text-xs font-bold text-[#7A6A5C]">Client's language
           <select id="clientLang" data-no-i18n class="text-sm text-[#2C2724] border border-[#DDD5CA] rounded-lg px-2 py-1">
             <option value="ms">Bahasa Melayu</option><option value="en">English</option>
           </select>
         </label>
-        <p id="projectState" class="text-[11px] text-[#7A6A5C] mt-1">Every picture is saved under this client. Open old clients from <b>Clients</b> at the top.</p>
+        <p id="projectState" class="no-embed text-[11px] text-[#7A6A5C] mt-1">Every picture is saved under this client. Open old clients from <b>Clients</b> at the top.</p>
         <div id="quoteBox" class="hidden mt-2 border border-[#EDE6DC] bg-[#F7F3ED] rounded-xl p-3 space-y-2">
-          <p id="quoteRow" class="text-xs"><b id="quoteLine" data-no-i18n></b> <a id="toQuote" href="/studio/" target="_blank" rel="noopener" class="ml-1 font-bold underline">Open in Studio</a></p>
+          <p id="quoteRow" class="no-embed text-xs"><b id="quoteLine" data-no-i18n></b> <a id="toQuote" href="/studio/" target="_blank" rel="noopener" class="no-embed ml-1 font-bold underline">Open in Studio</a></p>
           <p id="goAhead" class="hidden text-xs font-bold text-[#3D6B69]"></p>
           <div id="planRow" class="space-y-1">
             <label class="flex items-start gap-2 text-[12px]"><input id="followPlan" type="checkbox" checked class="mt-0.5 accent-[#2C2724]" /> <span>The picture follows the cabinet plan:</span></label>
             <p id="planText" data-no-i18n class="text-[11px] text-[#7A6A5C]"></p>
           </div>
         </div>
-        <div class="flex items-center gap-3 mt-2">
+        <div class="no-embed flex items-center gap-3 mt-2">
           <a id="measure" href="/visualize/measure.html" class="text-sm font-bold border border-[#2C2724] rounded-lg px-3 py-1.5">Measure walls (3D)</a>
           <button id="delClient" type="button" class="hidden text-[11px] text-[#B0623F] underline">Delete this client</button>
         </div>
@@ -131,7 +145,7 @@
           <input id="photo" type="file" accept="image/jpeg,image/png,image/webp" class="hidden" />
           <span id="dropText" class="text-sm text-[#7A6A5C]">Tap to upload or drop a photo of the client's kitchen</span>
         </label>
-        <div id="samples" class="mt-2">
+        <div id="samples" class="no-embed mt-2">
           <p class="text-[11px] text-[#7A6A5C] mb-1">No photo at hand? Try one of ours:</p>
           <div class="grid grid-cols-3 gap-2">
             <button type="button" data-sample="old-kitchen.jpg" data-mode="renovate" class="rounded-lg overflow-hidden border border-[#DDD5CA] hover:border-[#2C2724]"><img src="/visualize/samples/old-kitchen.jpg" alt="Sample: old wooden kitchen" class="w-full h-14 object-cover" /></button>
@@ -171,17 +185,24 @@
         <p id="tallNote" class="hidden text-[11px] text-[#7A5A1C] mt-2">Tall photo: landscape photos give the most faithful result.</p>
       </div>
 
+      <div id="lookFromDesign" class="hidden border border-[#EDE6DC] bg-[#F7F3ED] rounded-xl p-3 space-y-1">
+        <p class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C]">The look from the design</p>
+        <p id="lookLine" data-no-i18n class="text-sm font-bold"></p>
+        <button id="lookChange" type="button" class="text-[12px] font-bold underline text-[#7A6A5C]">Try another look for this picture</button>
+      </div>
+      <div id="lookGroups" class="space-y-5">
       <div><h2 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] mb-2">2 · Door style</h2><div id="style" class="grid grid-cols-2 gap-2"></div></div>
       <div><h2 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] mb-2">3 · Colour / finish</h2><div id="finish" class="grid grid-cols-2 gap-2"></div></div>
       <div><h2 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] mb-2">4 · Countertop</h2><div id="countertop" class="grid grid-cols-2 gap-2"></div></div>
       <div><h2 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] mb-2">5 · Handles</h2><div id="hardware" class="grid grid-cols-2 gap-2"></div></div>
+      </div>
 
       <div>
         <h2 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] mb-2">Extra notes (optional)</h2>
         <textarea id="notes" rows="2" maxlength="500" placeholder="e.g. tall pantry on the left, open shelf above the sink" class="w-full text-sm border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]"></textarea>
       </div>
 
-      <details id="companyBox" class="hidden border border-[#EDE6DC] rounded-xl p-3 space-y-2">
+      <details id="companyBox" class="no-embed hidden border border-[#EDE6DC] rounded-xl p-3 space-y-2">
         <summary class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] cursor-pointer">Your company on quotes</summary>
         <p class="text-[11px] text-[#7A6A5C]">Shown on every quote PDF and on your clients' links, so they know who the quote is from and how to reach you.</p>
         <input id="coName" maxlength="80" placeholder="Company name, as on quotes" class="w-full min-w-0 text-sm border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]" />
@@ -199,7 +220,7 @@
         <p id="coState" class="hidden text-[12px]" role="status"></p>
       </details>
 
-      <details id="teamBox" class="hidden border border-[#EDE6DC] rounded-xl p-3 space-y-2">
+      <details id="teamBox" class="no-embed hidden border border-[#EDE6DC] rounded-xl p-3 space-y-2">
         <summary class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] cursor-pointer">Invite a salesperson</summary>
         <p class="text-[11px] text-[#7A6A5C]">They get a link to choose their own password. It works once, for 7 days.</p>
         <input id="inviteEmail" type="email" placeholder="Their email" class="w-full min-w-0 text-sm border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]" />
@@ -296,16 +317,17 @@
         <p id="demoNote" class="hidden text-sm bg-[#FFF6E5] border border-[#F0D9A8] text-[#7A5A1C] rounded-lg p-2"></p>
         <div class="bg-white border border-[#DDD5CA] rounded-2xl p-4 space-y-3">
           <div class="flex flex-wrap items-center gap-2">
-            <h3 class="font-bold text-sm">Send to the client</h3>
+            <h3 class="font-bold text-sm"><span class="no-embed">Send to the client</span></h3>
             <label class="ml-auto flex items-center gap-1 text-xs"><input id="pick" type="checkbox" class="accent-[#2C2724]" /> This is the one I chose</label>
           </div>
-          <label class="block text-xs font-bold text-[#7A6A5C]">Company name (the client sees it)
+          <label class="no-embed block text-xs font-bold text-[#7A6A5C]">Company name (the client sees it)
             <input id="company" maxlength="60" placeholder="e.g. Static Trace Kitchens" class="mt-1 w-full min-w-0 text-sm text-[#2C2724] border border-[#DDD5CA] rounded-lg p-2 focus:outline-none focus:border-[#2C2724]" />
           </label>
-          <button id="whatsapp" type="button" class="w-full text-base font-bold bg-[#25D366] text-white rounded-xl py-3 hover:brightness-95">Send on WhatsApp</button>
+          <button id="whatsapp" type="button" class="no-embed w-full text-base font-bold bg-[#25D366] text-white rounded-xl py-3 hover:brightness-95">Send on WhatsApp</button>
           <p id="shareNote" class="hidden text-[12px] text-[#7A6A5C]"></p>
           <button id="again" type="button" class="w-full text-sm font-bold bg-white border border-[#DDD5CA] rounded-xl py-2 hover:border-[#2C2724]">Try another variation</button>
-          <details class="text-sm">
+          <p class="hidden embed-only text-[12px] text-[#7A6A5C]">Back takes you to the client, where you send it with the design and the quote.</p>
+          <details class="no-embed text-sm">
             <summary class="cursor-pointer text-xs font-bold text-[#7A6A5C]">More</summary>
             <div class="flex flex-wrap gap-2 mt-2">
               <button id="share" type="button" class="text-sm font-bold bg-white border border-[#DDD5CA] rounded-lg px-3 py-2 hover:border-[#2C2724]">Share before / after</button>
@@ -644,7 +666,11 @@ async function generate(count = 1, quality = null) {
       const data = await makePicture(fd);
       if (data.version) { project.versions.push(data.version); setProject(project); ensureLink().catch(() => {}); }
       addVersion(data);
-      if (k === 1) showVersion(data);
+      if (k === 1) {
+        showVersion(data);
+        // In the sales app the options sit above the picture on a phone: bring it into view.
+        if (document.body.classList.contains('embed')) $('result').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
     }
   } catch (err) {
     showError(err.message);
@@ -848,6 +874,7 @@ function setProject(p) {
     ? I18N.t(`Saved as {0} · {1} picture${p.versions.length === 1 ? '' : 's'}`, p.client, p.versions.length)
     : 'Every picture is saved under this client. Open old clients from Clients at the top.';
   $('delClient').classList.toggle('hidden', !p);
+  $('embedClient').textContent = p ? [p.client, p.quote?.id].filter(Boolean).join(' · ') : '';
   $('measure').href = p ? `/visualize/measure.html?p=${p.id}` : '/visualize/measure.html';
   if (p) $('clientLang').value = p.lang || $('clientLang').value;
   showQuote(p);
@@ -993,6 +1020,7 @@ async function openProject(id) {
       $('result').classList.add('hidden'); $('empty').classList.remove('hidden');
       const o = p.options || {};
       ['style', 'finish', 'countertop', 'hardware'].forEach(k => o[k] && setChoice(k, o[k]));
+      showDesignLook(p);
       drawer(false);
       return;
     }
@@ -1009,6 +1037,7 @@ async function openProject(id) {
     }
     const o = p.options || {};
     ['style', 'finish', 'countertop', 'hardware'].forEach(k => o[k] && setChoice(k, o[k]));
+    showDesignLook(p);
     if (o.mode) selectMode(o.mode);
     $('notes').value = o.notes || '';
     const vs = p.versions.map(v => ({ image: v.image_url, prompt: v.prompt || '', model: v.model, seconds: v.seconds, version: v }));
@@ -1163,6 +1192,36 @@ $('share').onclick = async () => {
   }
   note.classList.remove('hidden');
 };
+
+// ─── Inside the sales app (?embed=1): the picture only, and Back to the client ───
+const EMBED = document.body.classList.contains('embed');
+// In the design's look (from the sales app): shown as one line, chosen there. It can
+// still be changed for one picture, which leaves the design as it is.
+function showDesignLook(p) {
+  const fromDesign = EMBED && p?.quote_look && Object.keys(p.quote_look).length > 0;
+  $('lookFromDesign').classList.toggle('hidden', !fromDesign);
+  $('lookGroups').classList.toggle('hidden', fromDesign);
+  if (fromDesign) $('lookLine').textContent = optionLine({}, I18N.lang);
+}
+$('lookChange').onclick = () => { $('lookFromDesign').classList.add('hidden'); $('lookGroups').classList.remove('hidden'); };
+// Back: tell the sales app (a WebView's channel on a tablet, the page around it in a
+// browser) which client and how many pictures, so it shows them straight away. A
+// picture still being made is kept with the client all the same.
+function backToClient() {
+  const msg = { type: 'viz-done', client: project?.id || new URLSearchParams(location.search).get('p'),
+                pictures: project?.versions.length || 0 };
+  if (window.StaticTrace?.postMessage) window.StaticTrace.postMessage(JSON.stringify(msg));
+  else if (window.parent !== window) window.parent.postMessage(msg, location.origin);
+  else location.href = '/sales/';
+}
+$('embedBack').onclick = () => {
+  if (busy && !confirm(I18N.t('The picture is still being made. It is saved with the client when it is ready. Go back?'))) return;
+  backToClient();
+};
+if (EMBED && !new URLSearchParams(location.search).get('p')) {
+  showError(I18N.t('Open the AI picture from a client in the sales app.'));
+  $('form').querySelectorAll('input, button, select, textarea').forEach(el => { el.disabled = true; });
+}
 
 // before/after slider
 const cmp = $('compare');

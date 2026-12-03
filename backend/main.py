@@ -963,6 +963,44 @@ def upload_pictures(quote_id: str, body: PicturesUpload, request: Request):
     return {"count": len(urls), "urls": urls, "page_url": page}
 
 
+# What the design screen may put in a quote not sent yet, for its client file (the
+# AI picture follows the client, the cabinets and the look).
+_DESIGN_KEYS = ("client_name", "client_phone", "wall", "obstacles", "placed_cabinets",
+                "style_archetype", "benchtop_material", "scene", "total_price")
+
+
+@app.post("/api/projects/{quote_id}/client-file")
+def make_client_file(quote_id: str, body: dict[str, Any], request: Request):
+    """The client file of a design, for its AI picture (the sales app's "See it in their
+    room"), made before the quote is sent if need be. A sent quote keeps its own: the
+    design in the body only fills a draft. Returns {"client_id"}."""
+    if not _QUOTE_ID.match(quote_id):
+        raise HTTPException(status_code=404, detail="Unknown quote")
+    company = _viewer_company(request)
+    design = {k: body[k] for k in _DESIGN_KEYS if k in body}
+    if "scene" in design:
+        design["scene"] = _clean_scene(design["scene"]) or {}
+    with _db_lock:
+        db = _load_projects_db()
+        record = db.get(quote_id)
+        if record is not None:
+            _own(record, request)
+        if record is None or record.get("draft"):
+            # Not sent yet: a draft that is this company's (as the Pictures button makes),
+            # brought up to date with the design. Sending the quote takes it over.
+            record = {**(record or {}), **design, "quote_id": quote_id, "draft": True}
+            if company is not None:
+                record["company"] = company
+                record.setdefault("made_by", current_user(request)["email"])
+            record.setdefault("created_at", datetime.utcnow().isoformat() + "Z")
+            record.setdefault("client_token", secrets.token_urlsafe(16))
+            record["updated_at"] = datetime.utcnow().isoformat() + "Z"
+        record["client_id"] = _link_client_file(record)
+        db[quote_id] = record
+        _save_projects_db(db)
+    return {"client_id": record["client_id"]}
+
+
 @app.get("/pictures/{quote_id}", response_class=HTMLResponse)
 def pictures_page(quote_id: str, request: Request):
     """What the client opens from the message: the pictures of their design,
