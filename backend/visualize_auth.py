@@ -56,9 +56,12 @@ _OPEN = re.compile(r"/(health|visualize/login\.html|visualize/view\.html|visuali
                    r"|api/visualize/share/.*)")
 
 # With the login on everything: what a client opens from their link (and the static
-# proposal page that shows it), a tablet's first set-up, and the app's download.
+# proposal page that shows it), a tablet's first set-up, the app's download, and the
+# sales app's name and icons (a phone adding it to the home screen fetches them
+# without the login).
 _OPEN_EVERYWHERE = re.compile(r"/(c/[A-Za-z0-9_-]{16,64}|api/client/[A-Za-z0-9_-]{16,64}(/[a-z0-9/-]*)?"
-                              r"|portal(/.*)?|setup(/[A-Za-z0-9._-]*)?|download/apk|favicon\.ico)")
+                              r"|portal(/.*)?|setup(/[A-Za-z0-9._-]*)?|download/apk|favicon\.ico"
+                              r"|sales/(manifest\.json|favicon\.png|icons/Icon-[a-z0-9-]+\.png))")
 
 router = APIRouter(prefix="/auth")
 

@@ -780,3 +780,11 @@ def test_a_design_picture_is_marked_when_the_design_changes_after_it():
     # Sent again unchanged: nothing new to say
     a_made_picture(pid, **look, followed_plan=True, design_sig=P.design_sig(P._read(pid)))
     assert ali.get(f"/api/visualize/projects/{pid}").json()["design_changed"] is False
+
+
+def test_a_phone_can_fetch_the_sales_apps_name_and_icons_without_logging_in():
+    # Adding the app to a phone's home screen fetches these without the login cookie.
+    for path in ("/sales/manifest.json", "/sales/favicon.png", "/sales/icons/Icon-180.png"):
+        assert A._OPEN_EVERYWHERE.fullmatch(path), path
+    for path in ("/sales/", "/sales/main.dart.js", "/sales/icons/../main.dart.js", "/sales/manifest.json.bak"):
+        assert not A._OPEN_EVERYWHERE.fullmatch(path), path

@@ -23,10 +23,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
 
   <!-- iOS meta tags & icons -->
+  <!-- Added to the home screen, it opens full screen like an app. -->
   <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="Static Trace">
-  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/Icon-180.png">
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
@@ -35,6 +37,23 @@
   <link rel="manifest" href="manifest.json">
 </head>
 <body style="margin: 0; background: #FAF7F2;">
+  <!-- Shown while the app loads (a few seconds on a phone), gone at its first frame. -->
+  <div id="loading" style="position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center;
+       justify-content: center; gap: 14px; font-family: -apple-system, 'Segoe UI', sans-serif; color: #7A6A5C;">
+    <div style="width: 64px; height: 64px; border-radius: 16px; background: #2C2724; color: #FAF7F2; display: flex;
+         align-items: center; justify-content: center; font-weight: 800; font-size: 24px;">ST</div>
+    <div style="font-size: 14px;">Loading…</div>
+  </div>
+  <script>
+    (function () {
+      function done() { var el = document.getElementById('loading'); if (el) el.remove(); }
+      window.addEventListener('flutter-first-frame', done);
+      // Not every build sends that: also once the app's view is on the page and has drawn.
+      var seen = setInterval(function () {
+        if (document.querySelector('flutter-view, flt-glass-pane')) { clearInterval(seen); setTimeout(done, 800); }
+      }, 200);
+    })();
+  </script>
   <!--
     You can customize the "flutter_bootstrap.js" script.
     This is useful to provide a custom configuration to the Flutter loader
