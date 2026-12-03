@@ -14,12 +14,23 @@ export function loginPage(where: Where): string {
 
 type Target = { fetch: typeof fetch; location: Where & { assign(url: string): void } }
 
+/** "Who is logged in?" only asks: on the office network the answer is "nobody". */
+const WHO_IS_IT = '/api/visualize/auth/me'
+
+function addressOf(input: Parameters<typeof fetch>[0]): string {
+  if (typeof input === 'string') return input
+  if (input instanceof URL) return input.pathname
+  return input.url
+}
+
 /** Wraps [target]'s fetch: a 401 answer sends the page to the login. */
 export function guardFetch(target: Target): void {
   const real = target.fetch.bind(target)
   target.fetch = async (...args: Parameters<typeof fetch>) => {
     const response = await real(...args)
-    if (response.status === 401) target.location.assign(loginPage(target.location))
+    if (response.status === 401 && !addressOf(args[0]).includes(WHO_IS_IT)) {
+      target.location.assign(loginPage(target.location))
+    }
     return response
   }
 }

@@ -100,6 +100,20 @@ app.state.https_port = None
 
 
 @app.middleware("http")
+async def fresh_pages(request: Request, call_next):
+    """The apps' pages and code are checked with the server each time they open (an
+    unchanged file answers 304, so it stays quick): after an update the new version
+    shows on the next load, not a stale copy. The Studio's code files carry their
+    version in their names, so the browser keeps those."""
+    response = await call_next(request)
+    path = request.scope["path"]
+    if (path.startswith(("/sales", "/visualize", "/portal", "/studio")) and not path.startswith("/studio/assets/")
+            and "cache-control" not in response.headers):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
+@app.middleware("http")
 async def sales_app_over_https(request: Request, call_next):
     """Browsers only allow the camera on https, so the sales app at
     http://...:8000/sales is sent to the same page on the https port."""

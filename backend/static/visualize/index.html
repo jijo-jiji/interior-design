@@ -27,6 +27,8 @@
     .menu-item { display: flex; width: 100%; align-items: center; padding: .55rem .75rem; border-radius: .6rem; font-size: .875rem; font-weight: 600; color: #2C2724; text-align: left; }
     .menu-item:hover, .menu-item:focus-visible { background: #F7F3ED; outline: none; }
     .menu-item.hidden { display: none; }
+    .menu-item[aria-current] { background: #F7F3ED; cursor: default; }
+    .menu-item[aria-current]::after { content: ''; width: .45rem; height: .45rem; border-radius: 999px; background: #3D6B69; margin-left: auto; }
     .menu-row { display: flex; align-items: center; justify-content: space-between; padding: .35rem .75rem; font-size: .875rem; font-weight: 600; color: #2C2724; }
     #home:focus-visible, #menuBtn:focus-visible { outline: 2px solid #2C2724; outline-offset: 2px; }
     .spinner { width: 18px; height: 18px; border: 2px solid rgba(255,255,255,.4); border-top-color: #fff; border-radius: 50%; animation: spin .8s linear infinite; }
@@ -38,7 +40,7 @@
       <span class="shrink-0 w-9 h-9 rounded-xl bg-[#2C2724] flex items-center justify-center text-[#FAF7F2] font-extrabold">ST</span>
       <span class="min-w-0 leading-tight">
         <span class="block font-extrabold text-sm tracking-tight truncate">Static Trace</span>
-        <span class="block text-[11px] text-[#7A6A5C] truncate">AI pictures</span>
+        <span id="partLine" data-no-i18n class="block text-[11px] text-[#7A6A5C] truncate">AI pictures</span>
       </span>
     </a>
     <span id="modeBadge" class="hidden md:inline shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#EDE6DC] text-[#7A6A5C]">…</span>
@@ -55,6 +57,7 @@
           <p id="who" class="hidden px-3 pt-2 pb-2.5 mb-1 border-b border-[#EDE6DC] text-[12px] text-[#7A6A5C] break-words"></p>
           <a id="menuHome" href="/" class="menu-item hidden">Front page</a>
           <a href="/sales/" class="menu-item">Sales app</a>
+          <span class="menu-item" aria-current="page">AI pictures</span>
           <a href="/studio/" class="menu-item">Studio</a>
           <a id="creditsLink" href="/visualize/credits.html" class="menu-item hidden">Credits</a>
           <button id="feedbackBtn" type="button" class="menu-item">Feedback</button>
@@ -364,6 +367,7 @@ fetch('/api/visualize/auth/me').then(r => r.ok ? r.json() : null).then(m => {
   if (!$('company').value.trim() && m.company_name) $('company').value = m.company_name;
   $('who').classList.remove('hidden'); $('logout').classList.remove('hidden');
   if (m.everywhere) { $('home').href = '/'; $('menuHome').classList.remove('hidden'); }
+  $('partLine').textContent = [I18N.t('AI pictures'), m.company_name].filter(Boolean).join(' · ');
   if (!$('company').value) { $('company').value = m.company_name; updateWhatsApp(); }
 }).finally(() => applyRole());
 let file = null;
@@ -687,6 +691,8 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !$('menu').classList.contains('hidden')) { setMenu(false); $('menuBtn').focus(); }
 });
 $('menu').addEventListener('click', e => { if (e.target.closest('.menu-item')) setMenu(false); });
+// From another part's menu (Feedback): the box opens here.
+if (new URLSearchParams(location.search).has('feedback')) setTimeout(() => $('feedbackBtn').click(), 0);
 
 $('feedbackBtn').onclick = () => { $('feedbackState').classList.add('hidden'); $('feedbackBox').showModal(); $('feedbackText').focus(); };
 $('feedbackClose').onclick = () => $('feedbackBox').close();

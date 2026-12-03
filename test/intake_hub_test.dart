@@ -42,7 +42,8 @@ void main() {
   testWidgets('home screen has no sales jargon or invented stats',
       (tester) async {
     await pumpHome(tester);
-    expect(find.text('SS Love'), findsOneWidget);
+    expect(find.text('Static Trace'), findsOneWidget);
+    expect(find.text('Sales app · SS Love'), findsOneWidget);
     expect(find.textContaining('Closer'), findsNothing);
     expect(find.textContaining('Avg Close'), findsNothing);
     expect(find.textContaining('Three.js'), findsNothing);
@@ -199,5 +200,65 @@ void main() {
     expect(name.maxLines, 1);
     expect(name.overflow, TextOverflow.ellipsis);
     expect(tester.takeException(), isNull);
+  });
+
+  group('the menu, top right', () {
+    tearDown(() async {
+      await ApiClient.setSession(null);
+    });
+
+    Future<List<String>> openMenu(WidgetTester tester) async {
+      await pumpHome(tester);
+      await tester.tap(find.byKey(const Key('top-menu')));
+      await tester.pumpAndSettle();
+      return tester
+          .widgetList<PopupMenuItem<String>>(find.byWidgetPredicate((w) => w is PopupMenuItem<String>))
+          .map((i) => i.value ?? '')
+          .toList();
+    }
+
+    testWidgets('on the office network: the other parts and Feedback', (tester) async {
+      final items = await openMenu(tester);
+      expect(items, containsAllInOrder(['/visualize/', '/studio/', '/visualize/?feedback=1']));
+      expect(items, isNot(contains('/')));
+      expect(items, isNot(contains('logout')));
+      expect(items, isNot(contains('/visualize/credits.html')));
+    });
+
+    testWidgets('logged in as the owner: who, the front page, Credits and Log out', (tester) async {
+      await tester.runAsync(() => ApiClient.setSession('abc123'));
+      ApiClient.userName = 'Adam';
+      ApiClient.companyName = 'Unipact';
+      ApiClient.isOwner = true;
+      ApiClient.everywhere = true;
+      final items = await openMenu(tester);
+      expect(find.text('Adam · Unipact'), findsOneWidget);
+      expect(items, containsAllInOrder(['/', '/visualize/', '/studio/', '/visualize/credits.html',
+                                        '/visualize/?feedback=1', 'logout']));
+      expect(tester.takeException(), isNull);
+    });
+
+    // It once sat in the middle of a wide screen: the "All sent" button took
+    // half the header's spare room and left a gap after it.
+    for (final (what, size) in [('a phone', Size(1170, 2532)), ('a wide window', Size(2400, 1500))]) {
+      testWidgets('sits in the top right corner on $what, and opens under it', (tester) async {
+        await pumpHome(tester);
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        final screen = size.width / tester.view.devicePixelRatio;
+        final button = tester.getRect(find.byKey(const Key('top-menu')));
+        expect(screen - button.right, lessThan(20), reason: 'the menu button is in the corner');
+
+        await tester.tap(find.byKey(const Key('top-menu')));
+        await tester.pumpAndSettle();
+        // The menu's card: the nearest Material around its rows.
+        final card = find.ancestor(of: find.text('Feedback'), matching: find.byType(Material)).first;
+        final menu = tester.getRect(card);
+        expect((menu.right - button.right).abs(), lessThan(12), reason: 'the menu lines up with its button');
+        expect(menu.top, greaterThanOrEqualTo(button.bottom - 8), reason: 'the menu opens under the button');
+        expect(menu.width, closeTo(256, 1));
+        expect(tester.takeException(), isNull);
+      });
+    }
   });
 }

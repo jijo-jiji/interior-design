@@ -60,6 +60,15 @@ class ApiClient {
   /// The logged-in company's name, for the home screen (null: the office's own).
   static String? companyName;
 
+  /// The logged-in person's name, for the menu (null: nobody logged in).
+  static String? userName;
+
+  /// Whether that person owns the server (the menu shows Credits).
+  static bool isOwner = false;
+
+  /// Whether the office's login covers everything (the menu shows the front page).
+  static bool everywhere = false;
+
   /// Reads the session kept from the last login (call once at start).
   static Future<void> loadSession() async {
     final kept = (await readLocal(_sessionKey))?.trim();
@@ -69,7 +78,12 @@ class ApiClient {
   /// Keeps [session] for the next requests, and on the device; null logs out.
   static Future<void> setSession(String? session) async {
     _session = session == null || session.isEmpty ? null : session;
-    if (_session == null) companyName = null;
+    if (_session == null) {
+      companyName = null;
+      userName = null;
+      isOwner = false;
+      everywhere = false;
+    }
     await writeLocal(_sessionKey, _session ?? '');
   }
 
@@ -91,6 +105,10 @@ class ApiClient {
         response.statusCode == 200 && json is Map && json['everywhere'] == true;
     final name = everywhere ? json['company_name'] : null;
     companyName = name is String && name.trim().isNotEmpty ? name.trim() : null;
+    final person = everywhere ? (json['name'] ?? json['email']) : null;
+    userName = person is String && person.trim().isNotEmpty ? person.trim() : null;
+    isOwner = everywhere && json['owner'] == true;
+    ApiClient.everywhere = everywhere;
     if (!inBrowser) return;
     if (everywhere) {
       await setSession(browserCookie);

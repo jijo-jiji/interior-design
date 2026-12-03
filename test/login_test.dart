@@ -109,11 +109,14 @@ void main() {
     });
 
     test("the company's name comes with it, and goes with the login", () async {
-      answer = (_) => http.Response('{"auth": true, "everywhere": true, "company_name": "Kayu Kabinet"}', 200);
+      answer = (_) => http.Response('{"auth": true, "everywhere": true, "company_name": "Kayu Kabinet", '
+          '"name": "Ah Seng", "owner": false}', 200);
       await withOffice(() => ApiClient.checkLogin(me, inBrowser: true));
       expect(ApiClient.companyName, 'Kayu Kabinet');
+      expect(ApiClient.userName, 'Ah Seng');
+      expect((ApiClient.isOwner, ApiClient.everywhere), (false, true));
       await ApiClient.setSession(null);
-      expect(ApiClient.companyName, isNull);
+      expect((ApiClient.companyName, ApiClient.userName, ApiClient.everywhere), (null, null, false));
     });
 
     test("an office it can't reach leaves it as it was", () async {
@@ -281,6 +284,11 @@ void main() {
       final message = ProposalDelivery.buildMessage(
         clientName: '', quoteId: 'QT-1', total: '1', styleName: 'Japandi', depositLocked: false, isOfflineQueued: false);
       expect(message, contains(AppConfig.portalUrl('QT-1')));
+    });
+
+    test('in a browser the login is the shared page, coming back to the sales app', () {
+      expect(AppConfig.sharedLoginUrl(), '${AppConfig.backendBaseUrl}/visualize/login.html');
+      expect(AppConfig.sharedLoginUrl('/sales/'), '${AppConfig.backendBaseUrl}/visualize/login.html?next=%2Fsales%2F');
     });
 
     test('the pictures page comes from the link', () {

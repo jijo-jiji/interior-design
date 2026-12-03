@@ -17,24 +17,44 @@
     .go svg { transition: transform .15s; }
     @media (prefers-reduced-motion: reduce) { .tile, .go svg { transition: none; } .tile:hover { transform: none; } }
     .num { font-variant-numeric: tabular-nums; }
+    .menu-item { display: flex; width: 100%; align-items: center; padding: .55rem .75rem; border-radius: .6rem; font-size: .875rem; font-weight: 600; color: #2C2724; text-align: left; }
+    .menu-item:hover, .menu-item:focus-visible { background: #F7F3ED; outline: none; }
+    .menu-item.hidden { display: none; }
+    .menu-item[aria-current] { background: #F7F3ED; cursor: default; }
+    .menu-item[aria-current]::after { content: ''; width: .45rem; height: .45rem; border-radius: 999px; background: #3D6B69; margin-left: auto; }
+    .menu-row { display: flex; align-items: center; justify-content: space-between; padding: .35rem .75rem; font-size: .875rem; font-weight: 600; color: #2C2724; }
     .skeleton { background: linear-gradient(90deg, #EFE8DF 25%, #F6F1EA 50%, #EFE8DF 75%); background-size: 200% 100%; animation: shimmer 1.4s infinite; border-radius: .75rem; }
     @keyframes shimmer { to { background-position: -200% 0; } }
     @media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
   </style>
 </head>
 <body class="min-h-screen antialiased">
-  <header class="h-16 border-b border-[#DDD5CA] bg-white/90 px-4 md:px-8 flex items-center justify-between gap-3">
-    <div class="flex items-center gap-3 min-w-0">
-      <div class="shrink-0 w-9 h-9 rounded-xl bg-[#2C2724] flex items-center justify-center text-[#FAF7F2] font-extrabold">ST</div>
-      <div class="min-w-0 leading-tight">
-        <div class="font-extrabold text-sm tracking-tight">Static Trace</div>
-        <p id="company" data-no-i18n class="text-[11px] text-[#7A6A5C] truncate"></p>
+  <!-- The same bar as AI pictures, the Studio and the sales app: the name, then the menu. -->
+  <header class="h-16 border-b border-[#DDD5CA] bg-white/90 px-4 md:px-8 flex items-center gap-3">
+    <a href="/" class="flex items-center gap-3 min-w-0 rounded-lg" title="Static Trace">
+      <span class="shrink-0 w-9 h-9 rounded-xl bg-[#2C2724] flex items-center justify-center text-[#FAF7F2] font-extrabold">ST</span>
+      <span class="min-w-0 leading-tight">
+        <span class="block font-extrabold text-sm tracking-tight truncate">Static Trace</span>
+        <span id="partLine" data-no-i18n class="block text-[11px] text-[#7A6A5C] truncate">Front page</span>
+      </span>
+    </a>
+    <nav class="ml-auto shrink-0 relative" aria-label="Static Trace">
+      <button id="menuBtn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="menu" aria-label="Menu" title="Menu"
+        class="w-9 h-9 rounded-lg border border-[#DDD5CA] bg-white flex items-center justify-center hover:border-[#2C2724]">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <div id="menu" class="hidden absolute right-0 top-11 z-50 w-64 max-w-[calc(100vw-2rem)] bg-white border border-[#DDD5CA] rounded-xl shadow-lg p-1.5">
+        <p id="who" data-no-i18n class="hidden px-3 pt-2 pb-2.5 mb-1 border-b border-[#EDE6DC] text-[12px] text-[#7A6A5C] break-words"></p>
+        <span class="menu-item" aria-current="page">Front page</span>
+        <a href="/sales/" class="menu-item">Sales app</a>
+        <a href="/visualize/" class="menu-item">AI pictures</a>
+        <a href="/studio/" class="menu-item">Studio</a>
+        <a id="credits" href="/visualize/credits.html" class="menu-item hidden">Credits</a>
+        <a href="/visualize/?feedback=1" class="menu-item">Feedback</a>
+        <div class="menu-row"><span>Language</span><span id="langSlot"></span></div>
+        <button id="logout" type="button" class="menu-item hidden">Log out</button>
       </div>
-    </div>
-    <div class="shrink-0 flex items-center gap-1">
-      <a id="credits" href="/visualize/credits.html" class="hidden whitespace-nowrap text-xs font-bold text-[#7A6A5C] px-2 py-1.5 rounded-lg hover:text-[#2C2724]">Credits</a>
-      <button id="logout" type="button" class="whitespace-nowrap text-xs font-bold text-[#7A6A5C] px-2 py-1.5 rounded-lg hover:text-[#2C2724]">Log out</button>
-    </div>
+    </nav>
   </header>
 
   <main class="max-w-5xl mx-auto px-4 md:px-8 py-8 md:py-10 space-y-10">
@@ -228,7 +248,8 @@ function showRecent(clients, quotes) {
   try { me = await json('/api/visualize/auth/me'); } catch { return; }
   const first = (me.name || '').split(/\s+/)[0];
   $('hello').textContent = first ? t(greeting + ', {0}', first) : t(greeting);
-  $('company').textContent = [me.company_name, me.name].filter(Boolean).join(' · ');
+  $('partLine').textContent = [t('Front page'), me.company_name].filter(Boolean).join(' · ');
+  if (me.auth) { $('who').textContent = [me.name || me.email, me.company_name].filter(Boolean).join(' · '); $('who').classList.remove('hidden'); }
   $('credits').classList.toggle('hidden', !me.owner);
   $('logout').classList.toggle('hidden', !me.auth);
 
@@ -242,6 +263,20 @@ function showRecent(clients, quotes) {
   if (company && !company.phone && !company.address) $('setup').classList.remove('hidden');
   window.I18N?.apply?.();
 })();
+
+// ─── The menu, top right (the same in every part) ───
+function setMenu(open) {
+  $('menu').classList.toggle('hidden', !open);
+  $('menuBtn').setAttribute('aria-expanded', String(open));
+  if (open) $('menu').querySelector('a:not(.hidden), button:not(.hidden)')?.focus();
+}
+$('menuBtn').onclick = e => { e.stopPropagation(); setMenu($('menu').classList.contains('hidden')); };
+document.addEventListener('click', e => { if (!$('menu').contains(e.target)) setMenu(false); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !$('menu').classList.contains('hidden')) { setMenu(false); $('menuBtn').focus(); }
+});
+$('menu').addEventListener('click', e => { if (e.target.closest('a.menu-item, button.menu-item')) setMenu(false); });
+if (window.I18N) $('langSlot').appendChild(I18N.toggle());
 
 $('logout').onclick = async () => { await fetch('/api/visualize/auth/logout', { method: 'POST' }); location.href = '/visualize/login.html'; };
 window.I18N?.apply?.();

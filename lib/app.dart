@@ -1,5 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'shared/config.dart';
 import 'shared/theme.dart';
 import 'features/intake/screens/intake_hub_screen.dart';
 import 'features/trace/screens/camera_screen.dart';
@@ -90,7 +93,14 @@ final _router = GoRouter(
 
 /// The office answered "please log in" (its login covers everything): the
 /// login screen, unless it is open already.
+/// The login ended (or there was none): in a browser the shared login page, the
+/// same as the rest of Static Trace, then back to the sales app; on a tablet the
+/// app's own login screen.
 void _askForLogin() {
+  if (kIsWeb) {
+    launchUrl(Uri.parse(AppConfig.sharedLoginUrl('/sales/')), webOnlyWindowName: '_self');
+    return;
+  }
   if (_router.routerDelegate.currentConfiguration.uri.path != '/login') {
     _router.go('/login');
   }

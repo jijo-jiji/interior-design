@@ -27,6 +27,12 @@ describe('the login guard', () => {
     }
   })
 
+  it("doesn't go to the login when it only asks who is logged in", async () => {
+    const { target, assign } = page(401)
+    expect((await target.fetch('/api/visualize/auth/me')).status).toBe(401)
+    expect(assign).not.toHaveBeenCalled()
+  })
+
   it('builds the way back from where you are', () => {
     expect(loginPage({ pathname: '/studio/', search: '' })).toBe('/visualize/login.html?next=%2Fstudio%2F')
   })

@@ -109,9 +109,15 @@ class _IntakeHubScreenState extends ConsumerState<IntakeHubScreen> {
   }
 
   /// Logs out of the office (the browser's cookie too) and opens the login.
+  /// Logs out. In a browser: the shared login page, as from the other parts (logging
+  /// in again opens the front page). On a tablet: the app's own login screen.
   Future<void> _logOut() async {
     await ApiClient.postJson(Uri.parse(AppConfig.logoutEndpoint), const {});
     await ApiClient.setSession(null);
+    if (kIsWeb) {
+      await launchUrl(Uri.parse(AppConfig.sharedLoginUrl()), webOnlyWindowName: '_self');
+      return;
+    }
     if (mounted) context.go('/login');
   }
 
@@ -242,51 +248,91 @@ class _IntakeHubScreenState extends ConsumerState<IntakeHubScreen> {
       padding: const EdgeInsets.fromLTRB(20, 14, 12, 14),
       child: Row(
         children: [
+          // The same name block as the other parts of Static Trace.
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: AppTheme.textPrimary,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            alignment: Alignment.center,
+            child: Text('ST',
+                style: context.textTheme.labelLarge?.copyWith(
+                    color: AppTheme.bg, fontWeight: FontWeight.w800)),
+          ),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // One line: a long company name ends in "…" instead of
-                // pushing the header to three lines on a phone.
                 Text(
-                  ApiClient.companyName ?? SalesConfig.brandName,
+                  'Static Trace',
+                  maxLines: 1,
+                  style: context.textTheme.titleSmall?.copyWith(
+                      color: context.colors.onSurface,
+                      fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 1),
+                // One line: a long company name ends in "…".
+                Text(
+                  'Sales app · ${ApiClient.companyName ?? SalesConfig.brandName}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: context.textTheme.titleMedium
-                      ?.copyWith(color: context.colors.onSurface),
-                ),
-                SizedBox(height: 2),
-                Text(
-                  SalesConfig.brandTagline,
                   style: context.textTheme.bodySmall
                       ?.copyWith(color: context.colors.onSurfaceVariant),
                 ),
               ],
             ),
           ),
-          TextButton.icon(
-            onPressed: _sendWaiting,
-            style: TextButton.styleFrom(
-              foregroundColor:
-                  waiting ? AppTheme.textPrimary : AppTheme.success,
-              minimumSize: const Size(48, 48),
+          // With large text on a phone the label gives way ("All se…") before
+          // anything runs off the edge. A cap rather than Flexible: Flexible
+          // took half the spare room and left a gap after it, so the menu sat
+          // in the middle of a wide screen instead of in the corner.
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.35),
+            child: TextButton.icon(
+              onPressed: _sendWaiting,
+              style: TextButton.styleFrom(
+                foregroundColor:
+                    waiting ? AppTheme.textPrimary : AppTheme.success,
+                minimumSize: const Size(48, 48),
+              ),
+              icon: Icon(
+                waiting ? Icons.cloud_upload_outlined : Icons.cloud_done_outlined,
+                size: 18,
+              ),
+              label: Text(waiting ? '$_waitingToSend to send' : 'All sent',
+                  maxLines: 1, overflow: TextOverflow.ellipsis),
             ),
-            icon: Icon(
-              waiting ? Icons.cloud_upload_outlined : Icons.cloud_done_outlined,
-              size: 18,
-            ),
-            label: Text(waiting ? '$_waitingToSend to send' : 'All sent'),
           ),
-          if (ApiClient.hasSession)
-            IconButton(
-              key: const Key('log-out'),
-              tooltip: 'Log out',
-              icon: const Icon(Icons.logout_rounded, color: AppTheme.textSecondary),
-              onPressed: _logOut,
-            ),
+          const SizedBox(width: 4),
+          _TopMenu(onOpen: _openPage, onLogOut: _logOut),
         ],
       ),
     );
+  }
+
+  /// A page of the office server from the menu. In a browser: this tab. On a
+  /// tablet: the browser app, logged in with a one-time code when there's a login.
+  Future<void> _openPage(String path) async {
+    var url = AppConfig.pageUrl(path);
+    if (!kIsWeb) {
+      final code = await ApiClient.browserLoginCode(Uri.parse(AppConfig.handoffEndpoint));
+      if (code != null) url = AppConfig.browserLoginUrl(code, path);
+    }
+    var opened = false;
+    try {
+      opened = await launchUrl(Uri.parse(url),
+          mode: kIsWeb ? LaunchMode.platformDefault : LaunchMode.externalApplication,
+          webOnlyWindowName: '_self');
+    } catch (_) {
+      opened = false;
+    }
+    if (!opened && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Couldn't open that page. Try again from the office.")));
+    }
   }
 
   Widget _buildTabs() {
@@ -903,6 +949,142 @@ class _ClientCard extends StatelessWidget {
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// The menu at the top right, the same in every part of Static Trace: who is
+/// logged in, the other parts, Credits (the owner), Feedback and Log out.
+/// It is drawn like the web pages' menu: a white card with a thin border,
+/// rounded rows that turn oat under the pointer, and a sage dot on the part
+/// you're in.
+class _TopMenu extends StatelessWidget {
+  const _TopMenu({required this.onOpen, required this.onLogOut});
+
+  final void Function(String path) onOpen;
+  final VoidCallback onLogOut;
+
+  @override
+  Widget build(BuildContext context) {
+    final who = [ApiClient.userName, ApiClient.companyName].whereType<String>().join(' · ');
+    PopupMenuItem<String> row(String label, {String? value, Key? key, bool current = false}) =>
+        PopupMenuItem<String>(
+          key: key,
+          value: value,
+          enabled: !current,
+          height: 40,
+          padding: EdgeInsets.zero,
+          child: _MenuRow(label: label, current: current),
+        );
+    // The rows draw their own rounded highlight, so the menu's square one is
+    // switched off (the theme is carried into the menu when it opens).
+    return Theme(
+      data: Theme.of(context).copyWith(
+        hoverColor: Colors.transparent,
+        focusColor: Colors.transparent,
+        highlightColor: Colors.transparent,
+        splashColor: Colors.transparent,
+      ),
+      child: PopupMenuButton<String>(
+        key: const Key('top-menu'),
+        tooltip: 'Menu',
+        icon: const Icon(Icons.menu_rounded, size: 20),
+        iconColor: AppTheme.textPrimary,
+        style: IconButton.styleFrom(
+          fixedSize: const Size(40, 40),
+          backgroundColor: AppTheme.surface,
+          side: const BorderSide(color: AppTheme.border),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        ),
+        position: PopupMenuPosition.under,
+        offset: const Offset(0, 6),
+        constraints: const BoxConstraints(minWidth: 256, maxWidth: 256),
+        menuPadding: const EdgeInsets.all(6),
+        color: AppTheme.surface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 10,
+        shadowColor: const Color(0x52241F1B),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: const BorderSide(color: AppTheme.border),
+        ),
+        onSelected: (path) => path == 'logout' ? onLogOut() : onOpen(path),
+        itemBuilder: (context) => [
+          if (who.isNotEmpty)
+            PopupMenuItem<String>(
+              enabled: false,
+              height: 0,
+              padding: EdgeInsets.zero,
+              child: Container(
+                width: double.infinity,
+                margin: const EdgeInsets.only(bottom: 4),
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+                decoration: const BoxDecoration(
+                    border: Border(bottom: BorderSide(color: AppTheme.borderSubtle))),
+                child: Text(who,
+                    style: context.textTheme.bodySmall
+                        ?.copyWith(fontSize: 12, color: AppTheme.textSecondary)),
+              ),
+            ),
+          if (ApiClient.everywhere) row('Front page', value: '/'),
+          row('Sales app', current: true), // where you are
+          row('AI pictures', value: '/visualize/'),
+          row('Studio', value: '/studio/'),
+          if (ApiClient.isOwner) row('Credits', value: '/visualize/credits.html'),
+          row('Feedback', value: '/visualize/?feedback=1'),
+          if (ApiClient.hasSession) row('Log out', value: 'logout', key: const Key('log-out')),
+        ],
+      ),
+    );
+  }
+}
+
+/// One row of the top menu: rounded, oat under the pointer or keyboard focus,
+/// and oat with a sage dot for the part you're in.
+class _MenuRow extends StatefulWidget {
+  const _MenuRow({required this.label, this.current = false});
+
+  final String label;
+  final bool current;
+
+  @override
+  State<_MenuRow> createState() => _MenuRowState();
+}
+
+class _MenuRowState extends State<_MenuRow> {
+  bool _pointer = false;
+
+  @override
+  Widget build(BuildContext context) {
+    // The menu item around this row holds the keyboard focus.
+    final focused = Focus.maybeOf(context)?.hasPrimaryFocus ?? false;
+    final lit = widget.current || _pointer || focused;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _pointer = true),
+      onExit: (_) => setState(() => _pointer = false),
+      child: Container(
+        width: double.infinity,
+        height: 40,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          color: lit ? AppTheme.surfaceRaised : null,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(children: [
+          Expanded(
+            child: Text(widget.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: context.textTheme.bodyMedium?.copyWith(
+                    fontSize: 14, fontWeight: FontWeight.w600, color: AppTheme.textPrimary)),
+          ),
+          if (widget.current)
+            Container(
+                width: 7,
+                height: 7,
+                decoration: const BoxDecoration(color: AppTheme.success, shape: BoxShape.circle)),
+        ]),
       ),
     );
   }

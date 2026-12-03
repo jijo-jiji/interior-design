@@ -335,3 +335,16 @@ def test_every_function_the_clients_page_calls_is_there():
     browser = {"fetch", "setTimeout", "requestAnimationFrame", "encodeURIComponent", "if", "for", "while", "switch",
                "catch", "function", "return", "typeof", "async", "await", "new", "alert", "parseInt", "parseFloat"}
     assert called - defined - browser == set()
+
+
+# ─── After an update, the new version shows ──────────────────────────────────
+
+def test_the_apps_are_checked_for_a_newer_version_each_time(monkeypatch):
+    monkeypatch.delenv("STATIC_TRACE_LOGIN")  # the office network: the Studio is open
+    c = TestClient(main.app)
+    assert c.get("/visualize/login.html").headers["cache-control"] == "no-cache"
+    assert c.get("/studio/").headers["cache-control"] == "no-cache"
+    assert c.get("/portal/").headers["cache-control"] == "no-cache"
+    asset = next(n for n in os.listdir(os.path.join(main.STUDIO_DIR, "assets")) if n.endswith(".js"))
+    assert "cache-control" not in c.get(f"/studio/assets/{asset}").headers  # its name changes with each version
+    assert c.get("/api/catalog").headers.get("cache-control") != "no-cache"  # the API is left as it is

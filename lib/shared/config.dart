@@ -63,6 +63,14 @@ class AppConfig {
   static String get meEndpoint => '$backendBaseUrl/api/visualize/auth/me';
   static String get handoffEndpoint => '$backendBaseUrl/api/visualize/auth/handoff';
 
+  /// The shared login page of the office server (in a browser), coming back to
+  /// [next] afterwards; without it, to the front page.
+  static String sharedLoginUrl([String? next]) => '$backendBaseUrl/visualize/login.html'
+      '${next == null ? '' : '?next=${Uri.encodeQueryComponent(next)}'}';
+
+  /// A page of the office server (the menu's Front page, AI pictures, Studio...).
+  static String pageUrl(String path) => '$backendBaseUrl$path';
+
   /// The client's file in the visualizer: AI pictures of their room that follow
   /// the quote's cabinets (inside the owner's picture limits and the client's consent).
   static String visualizerUrl(String clientId) =>

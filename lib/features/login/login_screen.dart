@@ -91,72 +91,102 @@ class _LoginScreenState extends State<LoginScreen> {
             padding: const EdgeInsets.all(24),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 420),
-              child: AutofillGroup(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text('Static Trace',
-                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w800,
-                            color: AppTheme.textPrimary)),
-                    const SizedBox(height: 4),
-                    Text('Log in',
-                        style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                            fontWeight: FontWeight.w800,
-                            color: AppTheme.textPrimary)),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Use the email and password you chose from your invitation.',
-                      style: Theme.of(context)
-                          .textTheme
-                          .bodyMedium
-                          ?.copyWith(color: AppTheme.textSecondary),
-                    ),
-                    const SizedBox(height: 24),
-                    TextField(
-                      key: const Key('login-email'),
-                      controller: _email,
-                      keyboardType: TextInputType.emailAddress,
-                      autofillHints: const [AutofillHints.email],
-                      textInputAction: TextInputAction.next,
-                      enabled: !_busy,
-                      decoration: const InputDecoration(labelText: 'Email'),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      key: const Key('login-password'),
-                      controller: _password,
-                      obscureText: true,
-                      autofillHints: const [AutofillHints.password],
-                      textInputAction: TextInputAction.done,
-                      enabled: !_busy,
-                      onSubmitted: (_) => _logIn(),
-                      decoration: const InputDecoration(labelText: 'Password'),
-                    ),
-                    if (_error != null) ...[
-                      const SizedBox(height: 12),
-                      Text(_error!,
-                          key: const Key('login-error'),
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodyMedium
-                              ?.copyWith(color: AppTheme.danger)),
-                    ],
-                    const SizedBox(height: 20),
-                    FilledButton(
-                      key: const Key('login-go'),
-                      onPressed: _busy ? null : _logIn,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        child: _busy
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(strokeWidth: 2))
-                            : const Text('Log in'),
+              // The same card as the shared login page (visualize/login.html).
+              child: Container(
+                padding: const EdgeInsets.all(24),
+                decoration: BoxDecoration(
+                  color: AppTheme.surface,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: AppTheme.border),
+                ),
+                child: AutofillGroup(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(children: [
+                        Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: AppTheme.textPrimary,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          alignment: Alignment.center,
+                          child: Text('ST',
+                              style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                                  color: AppTheme.bg, fontWeight: FontWeight.w800)),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Static Trace',
+                                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                                      fontWeight: FontWeight.w800,
+                                      color: AppTheme.textPrimary)),
+                              Text('Measure, design, quote and picture kitchens',
+                                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                      color: AppTheme.textSecondary)),
+                            ],
+                          ),
+                        ),
+                      ]),
+                      const SizedBox(height: 20),
+                      Text('Log in',
+                          style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: AppTheme.textPrimary)),
+                      const SizedBox(height: 16),
+                      TextField(
+                        key: const Key('login-email'),
+                        controller: _email,
+                        keyboardType: TextInputType.emailAddress,
+                        autofillHints: const [AutofillHints.email],
+                        textInputAction: TextInputAction.next,
+                        enabled: !_busy,
+                        decoration: const InputDecoration(labelText: 'Email'),
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 12),
+                      TextField(
+                        key: const Key('login-password'),
+                        controller: _password,
+                        obscureText: true,
+                        autofillHints: const [AutofillHints.password],
+                        textInputAction: TextInputAction.done,
+                        enabled: !_busy,
+                        onSubmitted: (_) => _logIn(),
+                        decoration: const InputDecoration(labelText: 'Password'),
+                      ),
+                      if (_error != null) ...[
+                        const SizedBox(height: 12),
+                        Text(_error!,
+                            key: const Key('login-error'),
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodyMedium
+                                ?.copyWith(color: AppTheme.danger)),
+                      ],
+                      const SizedBox(height: 20),
+                      FilledButton(
+                        key: const Key('login-go'),
+                        onPressed: _busy ? null : _logIn,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          child: _busy
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(strokeWidth: 2))
+                              : const Text('Log in'),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Text("No login yet? Ask your company's admin.",
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: AppTheme.textSecondary)),
+                    ],
+                  ),
                 ),
               ),
             ),
