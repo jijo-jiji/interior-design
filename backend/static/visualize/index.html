@@ -135,7 +135,7 @@
           </div>
         </div>
         <div class="no-embed flex items-center gap-3 mt-2">
-          <a id="measure" href="/visualize/measure.html" class="text-sm font-bold border border-[#2C2724] rounded-lg px-3 py-1.5">Measure walls (3D)</a>
+          <a id="measure" href="/visualize/measure.html" class="hidden text-sm font-bold border border-[#2C2724] rounded-lg px-3 py-1.5">Old wall measurements</a>
           <button id="delClient" type="button" class="hidden text-[11px] text-[#B0623F] underline">Delete this client</button>
         </div>
       </div>
@@ -875,7 +875,9 @@ function setProject(p) {
     : 'Every picture is saved under this client. Open old clients from Clients at the top.';
   $('delClient').classList.toggle('hidden', !p);
   $('embedClient').textContent = p ? [p.client, p.quote?.id].filter(Boolean).join(' · ') : '';
+  // Walls are measured in the sales app now; the old page only shows what was measured there before.
   $('measure').href = p ? `/visualize/measure.html?p=${p.id}` : '/visualize/measure.html';
+  $('measure').classList.toggle('hidden', !(p && p.measure && p.measure.walls?.length));
   if (p) $('clientLang').value = p.lang || $('clientLang').value;
   showQuote(p);
   updateWhatsApp();
@@ -929,17 +931,6 @@ $('clientLang').onchange = async () => {
   catch (err) { showError(err.message); }
 };
 window.onLangChange = () => { setProject(project); showMine(); showTrial(); showConsent(); };
-// Measuring can come first: make the client now (no photo needed) and go.
-$('measure').onclick = async e => {
-  e.preventDefault();
-  try {
-    await ensureProject();
-    const look = Object.fromEntries(['style', 'finish', 'countertop', 'hardware'].map(k => [k, choice[k]]));
-    await api(`/api/visualize/projects/${project.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ options: look }) });
-    location.href = `/visualize/measure.html?p=${project.id}`;
-  }
-  catch (err) { showError(err.message); }
-};
 // A photo taken after measuring joins the same client.
 async function attachPhoto(f, replace = false) {
   try {

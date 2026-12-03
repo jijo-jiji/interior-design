@@ -22,6 +22,7 @@ import '../../layout/width_check.dart';
 import '../models/cpq_engine.dart';
 import '../models/cabinet_choices.dart';
 import '../models/scene_look.dart';
+import '../models/site_points.dart';
 import '../scene/finish_textures.dart';
 import '../scene/scene_bridge.dart';
 import '../../trace/utils/wall_photo.dart';
@@ -135,6 +136,12 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
   /// opening goes there).
   bool _wallOpen = false;
   int? _wallSelected;
+
+  /// Pipes, the gas point, sockets... noted on the main wall
+  /// (models/site_points.dart). Kept beside the doors and windows, not among
+  /// them: they change neither the layout nor the price.
+  List<Map<String, dynamic>> _sitePoints = [];
+  int? _pointSelected;
   double? _wallTapMm;
   WallTab _wallTab = WallTab.openings;
 
@@ -230,6 +237,7 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
       ];
       final finish = parsed['wall_finish'];
       _wallFinish = finish is Map ? Map<String, dynamic>.from(finish) : null;
+      _sitePoints = SitePoints.read(parsed['site_points']);
       _payload = parsed;
       _floorPlan = parsed['floor_plan'] as Map<String, dynamic>?;
       _capture = parsed['capture'] as Map<String, dynamic>?;
@@ -470,6 +478,7 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
     // The wall as it is now (a door or a finish may have been added since
     // the design was opened).
     await _pushWallWork();
+    await _pushSitePoints();
     await _showBenchtop();
     await _applyLook();
     if (_activeVariantKey != null) {
@@ -586,6 +595,7 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
       'status': _status.name,
       'wall': _wallData,
       'obstacles': _obstacles,
+      if (_sitePoints.isNotEmpty) 'site_points': _sitePoints,
       if (_wallFinish != null) 'wall_finish': _wallFinish,
       if (_floorPlan != null) 'floor_plan': _floorPlan,
       if (_capture != null) 'capture': _capture,
@@ -687,6 +697,20 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
   /// The wall as the app has it, to the 3D page.
   Future<void> _pushWallWork() => _scene.runJavaScript('setWallWork(${jsonEncode(
       jsonEncode({'obstacles': _obstacles, 'wall_finish': _wallFinish}))})');
+
+  /// The wall's pipes and points, to the 3D page.
+  Future<void> _pushSitePoints() => _scene.runJavaScript(
+      'setSitePoints(${jsonEncode(jsonEncode(_sitePoints))})');
+
+  /// A change to the wall's pipes and points. Saved with the design.
+  void _changePoints(List<Map<String, dynamic>> points, {int? select}) {
+    setState(() {
+      _sitePoints = points;
+      _pointSelected = select;
+    });
+    _pushSitePoints();
+    _scheduleSave();
+  }
 
   /// The A/B/C layouts again, for the wall as it is now (a new door must not
   /// get cabinets in front of it). The current one stays chosen only if it
@@ -847,6 +871,45 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
         _changeWall(next, select: next.length - 1);
       },
       onClose: _closeWall,
+      points: [
+        for (final p in _sitePoints)
+          WallPointItem(
+            name: SitePoints.nameOf(p),
+            fromLeftMm: (p['from_left_mm'] as num).toDouble(),
+            fromFloorMm: (p['from_floor_mm'] as num).toDouble(),
+          ),
+      ],
+      pointSelected: _pointSelected,
+      pointKinds: [for (final k in SitePoints.kinds) (k.key, k.name)],
+      onPointSelect: (i) => setState(() => _pointSelected = i),
+      onPointAdd: (kind) {
+        final width = (_wallData['width_mm'] as num? ?? 3000).toDouble();
+        final height = (_wallData['height_mm'] as num? ?? 2700).toDouble();
+        final next = [
+          ..._sitePoints,
+          SitePoints.make(kind, _wallTapMm ?? width / 2, widthMm: width, heightMm: height),
+        ];
+        HapticFeedback.lightImpact();
+        _changePoints(next, select: next.length - 1);
+      },
+      onPointMove: (left, up) {
+        final i = _pointSelected;
+        if (i == null || i >= _sitePoints.length) return;
+        final width = (_wallData['width_mm'] as num? ?? 3000).toDouble();
+        final height = (_wallData['height_mm'] as num? ?? 2700).toDouble();
+        final next = [..._sitePoints];
+        next[i] = {
+          ...next[i],
+          'from_left_mm': left.clamp(0, width).toDouble(),
+          'from_floor_mm': up.clamp(0, height).toDouble(),
+        };
+        _changePoints(next, select: i);
+      },
+      onPointRemove: () {
+        final i = _pointSelected;
+        if (i == null || i >= _sitePoints.length) return;
+        _changePoints([..._sitePoints]..removeAt(i));
+      },
     );
   }
 

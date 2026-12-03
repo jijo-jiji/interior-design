@@ -520,3 +520,49 @@ def test_another_companys_design_gets_no_client_file():
 def test_a_client_file_for_a_design_needs_a_login_and_a_quote_number():
     assert client().post("/api/projects/QT-DESIGN-5/client-file", json=design_body()).status_code == 401
     assert client("ali@mine.test").post("/api/projects/not-a-quote/client-file", json=design_body()).status_code == 404
+
+
+# ─── Pipes and points on the wall (one app, step 2) ───
+
+POINTS = [{"kind": "gas", "wall": 0, "from_left_mm": 600, "from_floor_mm": 1400},
+          {"kind": "drain", "from_left_mm": 1500.4, "from_floor_mm": 300},
+          {"kind": "made_up", "from_left_mm": 10, "from_floor_mm": 10},
+          {"kind": "socket", "from_left_mm": -5, "from_floor_mm": 1100},
+          {"kind": "socket", "from_left_mm": "x", "from_floor_mm": 1100}]
+
+
+def test_a_quote_keeps_its_pipes_and_points_and_drops_what_it_doesnt_know():
+    ali = client("ali@mine.test")
+    send(ali, "QT-POINTS-1", site_points=POINTS)
+    assert db()["QT-POINTS-1"]["site_points"] == [
+        {"kind": "gas", "wall": 0, "from_left_mm": 600, "from_floor_mm": 1400},
+        {"kind": "drain", "wall": 0, "from_left_mm": 1500, "from_floor_mm": 300}]
+
+
+def test_the_ai_picture_is_told_where_the_pipes_and_points_are():
+    ali = client("ali@mine.test")
+    pid = send(ali, "QT-POINTS-2", site_points=POINTS)["client_id"]
+    plan = ali.get(f"/api/visualize/projects/{pid}").json()["plan"]
+    assert plan.endswith("Fixed points on the main wall (from the left corner, up from the floor): "
+                         "gas point at 600 mm, 1400 mm; drain pipe at 1500 mm, 300 mm")
+    assert "sink cabinet 800 mm" in plan
+
+
+def test_a_design_not_sent_yet_takes_its_points_to_the_picture():
+    ali = client("ali@mine.test")
+    pid = ali.post("/api/projects/QT-POINTS-3/client-file", json=design_body(site_points=POINTS[:1])).json()["client_id"]
+    assert "gas point at 600 mm, 1400 mm" in ali.get(f"/api/visualize/projects/{pid}").json()["plan"]
+
+
+def test_the_studio_keeps_the_points_when_it_saves():
+    ali = client("ali@mine.test")
+    send(ali, "QT-POINTS-4", site_points=POINTS[:1])
+    r = ali.put("/api/projects/QT-POINTS-4", json={"site_points": POINTS[1:2]})
+    assert r.status_code == 200, r.text
+    assert db()["QT-POINTS-4"]["site_points"] == [{"kind": "drain", "wall": 0, "from_left_mm": 1500, "from_floor_mm": 300}]
+
+
+def test_the_old_measure_pages_points_reach_the_picture_too():
+    project = {"measure": {"walls": [{"name": "Wall A", "length": 3600, "items": [
+        {"type": "pipe", "from_left": 900, "from_floor": 500}, {"type": "beam", "from_left": 0, "from_floor": 2400}]}]}}
+    assert P.plan_text(project) == "Fixed points on the Wall A (from the left corner, up from the floor): water pipe at 900 mm, 500 mm"

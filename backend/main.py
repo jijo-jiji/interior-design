@@ -259,6 +259,10 @@ class QuoteRequest(BaseModel):
     # "tiles" | "panels", "area_m2": 9.72, "colour": "#d9d4cc"}. Priced per
     # square metre from the catalogue's wall_work.finishes.
     wall_finish: dict[str, Any] | None = None
+    # Pipes, the gas point, sockets... noted on the wall (sales app wall card):
+    # [{"kind": "gas", "wall": 0, "from_left_mm": 600, "from_floor_mm": 1400}],
+    # each at its centre. Not priced; for the office, the 3D and the AI picture.
+    site_points: list[Any] = []
 
 class LineItem(BaseModel):
     description: str
@@ -411,6 +415,9 @@ def create_quote(request: QuoteRequest, http: Request):
     wall_finish = _clean_wall_finish(request.wall_finish)
     if wall_finish:
         record["wall_finish"] = wall_finish
+    site_points = clean_site_points(request.site_points)
+    if site_points:
+        record["site_points"] = site_points
     if pictures:
         record["pictures"] = [f"/api/projects/{quote_id}/picture/{n}" for n in range(1, len(pictures) + 1)]
     with _db_lock:
@@ -966,7 +973,7 @@ def upload_pictures(quote_id: str, body: PicturesUpload, request: Request):
 # What the design screen may put in a quote not sent yet, for its client file (the
 # AI picture follows the client, the cabinets and the look).
 _DESIGN_KEYS = ("client_name", "client_phone", "wall", "obstacles", "placed_cabinets",
-                "style_archetype", "benchtop_material", "scene", "total_price")
+                "style_archetype", "benchtop_material", "scene", "total_price", "site_points")
 
 
 @app.post("/api/projects/{quote_id}/client-file")
@@ -980,6 +987,8 @@ def make_client_file(quote_id: str, body: dict[str, Any], request: Request):
     design = {k: body[k] for k in _DESIGN_KEYS if k in body}
     if "scene" in design:
         design["scene"] = _clean_scene(design["scene"]) or {}
+    if "site_points" in design:
+        design["site_points"] = clean_site_points(design["site_points"])
     with _db_lock:
         db = _load_projects_db()
         record = db.get(quote_id)
@@ -1065,6 +1074,8 @@ def update_project(quote_id: str, updated: dict[str, Any], request: Request):
             project["wall"] = updated["wall"]
         if "wall_finish" in updated:
             project["wall_finish"] = _clean_wall_finish(updated["wall_finish"])
+        if "site_points" in updated:
+            project["site_points"] = clean_site_points(updated["site_points"])
         if "subtotal" in updated:
             project["subtotal"] = updated["subtotal"]
         if "gst" in updated:
@@ -1243,6 +1254,31 @@ _SCENE_OPTIONS = {
 
 
 _COLOUR = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+# What can be noted on a wall besides doors and windows (the visualizer's old
+# measure page used the same words).
+SITE_POINT_KINDS = ("drain", "pipe", "gas", "socket", "switch", "hood_vent", "water_heater")
+MAX_SITE_POINTS = 40
+
+
+def clean_site_points(raw: Any) -> list[dict[str, Any]]:
+    """The wall's pipes and points as kept: known kinds, sizes in mm within 0 to
+    20000, at most MAX_SITE_POINTS; anything else is dropped."""
+    out: list[dict[str, Any]] = []
+    for p in raw if isinstance(raw, list) else []:
+        if not isinstance(p, dict) or p.get("kind") not in SITE_POINT_KINDS:
+            continue
+        try:
+            left, up = float(p.get("from_left_mm")), float(p.get("from_floor_mm"))
+        except (TypeError, ValueError):
+            continue
+        if not (0 <= left <= 20000 and 0 <= up <= 20000):
+            continue
+        out.append({"kind": p["kind"], "wall": 1 if p.get("wall") == 1 else 0,
+                    "from_left_mm": round(left), "from_floor_mm": round(up)})
+        if len(out) == MAX_SITE_POINTS:
+            break
+    return out
 
 
 def _clean_wall_finish(raw: Any) -> dict[str, Any] | None:

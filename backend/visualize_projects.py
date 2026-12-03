@@ -678,9 +678,28 @@ def design_of(quote: dict[str, Any]) -> dict[str, Any]:
         on_return = c.get("run") == "return" or c.get("wall_index") == 1
         cabinets.append({"type": kind, "width_mm": _num(c.get("width_mm")), "x_mm": _num(c.get("x_mm")) or 0,
                          "row": "upper" if upper else "base", "wall": 1 if on_return else 0})
+    points = []
+    for p in (quote.get("site_points") or [])[:40]:
+        if isinstance(p, dict) and p.get("kind") in _POINT_WORDS:
+            points.append({"kind": p["kind"], "wall": 1 if p.get("wall") == 1 else 0,
+                           "from_left_mm": _num(p.get("from_left_mm")), "from_floor_mm": _num(p.get("from_floor_mm"))})
     return {"wall": {"width_mm": _num(wall.get("width_mm")), "height_mm": _num(wall.get("height_mm")),
                      "shape": str(wall.get("shape") or "singleWall")[:20], "return_mm": _num(wall.get("return_mm"))},
-            "cabinets": cabinets}
+            "cabinets": cabinets, "site_points": points}
+
+
+# The wall's pipes and points in words, for the AI picture (the sales app's wall
+# card and the old measure page use the same kinds).
+_POINT_WORDS = {"drain": "drain pipe", "pipe": "water pipe", "gas": "gas point", "socket": "socket",
+                "switch": "switch", "hood_vent": "cooker hood vent hole", "water_heater": "water heater"}
+
+
+def _points_text(title: str, points: list[tuple[str, float | None, float | None]]) -> str:
+    """'Fixed points on the main wall (from the left corner, up from the floor): gas point
+    at 600 mm, 1400 mm; ...', left to right. Empty without any."""
+    said = [f"{_POINT_WORDS[k]} at {_mm_words(left) or '0 mm'}, {_mm_words(up) or '0 mm'}"
+            for k, left, up in sorted(points, key=lambda p: p[1] or 0) if k in _POINT_WORDS]
+    return f"Fixed points on the {title} (from the left corner, up from the floor): " + "; ".join(said) if said else ""
 
 
 # A cabinet type in words, by how its name starts. Fillers get no word.
@@ -732,6 +751,19 @@ def plan_text(project: dict[str, Any]) -> str:
                 size = (measured[i] if i < len(measured) else {}).get("length")
                 title = w.get("name") or f"Wall {chr(65 + i)}"
                 walls.append((title + (f", {_mm_words(size)} long" if size else ""), units))
+    points: list[tuple[str, str]] = []  # (wall title, words)
+    if design:
+        for index, title in ((0, "main wall"), (1, "return wall")):
+            text = _points_text(title, [(p.get("kind"), p.get("from_left_mm"), p.get("from_floor_mm"))
+                                        for p in design.get("site_points") or [] if p.get("wall", 0) == index])
+            if text:
+                points.append((title, text))
+    else:
+        for i, w in enumerate((project.get("measure") or {}).get("walls") or []):
+            text = _points_text(w.get("name") or f"Wall {chr(65 + i)}",
+                                [(it.get("type"), it.get("from_left"), it.get("from_floor")) for it in w.get("items") or []])
+            if text:
+                points.append((w.get("name") or "", text))
     parts = []
     for title, units in walls:
         rows = []
@@ -740,6 +772,7 @@ def plan_text(project: dict[str, Any]) -> str:
             if line:
                 rows.append(f"{label}: " + ", ".join(line))
         parts.append(f"{title}, left to right, " + "; ".join(rows))
+    parts += [text for _, text in points]
     return ". ".join(parts)
 
 

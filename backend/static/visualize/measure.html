@@ -27,11 +27,17 @@
     <a id="back" href="/visualize/" class="text-sm font-bold text-[#7A6A5C] hover:text-[#2C2724]">← Back</a>
     <div class="min-w-0">
       <div class="font-extrabold text-sm truncate" id="client">Site measure</div>
-      <p class="text-[11px] text-[#7A6A5C]">All sizes in mm</p>
+      <p class="text-[11px] text-[#7A6A5C]">Old measurements · read only · all sizes in mm</p>
     </div>
     <span id="saveState" class="ml-auto text-[11px] font-bold text-[#7A6A5C]"></span>
     <span id="langSlot"></span>
   </header>
+
+  <div class="px-4 md:px-8 pt-3"><p id="readOnly" class="max-w-6xl mx-auto text-[13px] bg-[#FFF8E8] border border-[#E6D3A3] rounded-lg p-3">
+    These are this client's old wall measurements, kept so you can read them. They can't be changed here any more.
+    Measure walls in the sales app: open the client's 3D design, tap a wall and use <b>Pipes and points</b> for pipes, gas and sockets.
+    <a href="/sales/" class="font-bold underline">Open the sales app</a>
+  </p></div>
 
   <main class="max-w-6xl mx-auto px-4 pb-4 md:p-8 grid gap-4 md:gap-6 lg:grid-cols-[400px_1fr] lg:items-start">
     <!-- 3D: pinned at the top on a phone so it updates in sight while typing -->
@@ -51,9 +57,9 @@
       <p id="error" class="hidden text-sm bg-[#FFF4EF] border border-[#E9C2B0] text-[#8A3F22] rounded-lg p-3"></p>
       <div>
         <div id="tabs" class="flex flex-wrap gap-2"></div>
-        <p class="text-[11px] text-[#7A6A5C] mt-1">Measure the walls in order going around the kitchen. Each new wall starts at the corner where the last one ends.</p>
       </div>
-      <div id="wall" class="space-y-4"></div>
+      <!-- read only: everything typed or tapped in here is switched off -->
+      <fieldset disabled class="min-w-0 m-0 p-0 border-0"><div id="wall" class="space-y-4"></div></fieldset>
     </section>
 
     <section class="min-w-0 lg:col-start-2 lg:row-start-2">
@@ -63,9 +69,11 @@
           <label class="ml-auto flex items-center gap-1.5 text-[12px] font-bold"><input id="showCabs" type="checkbox" checked /> Show in 3D</label>
         </div>
         <p class="text-[11px] text-[#7A6A5C]">Placed for you from the measurements: the sink goes on the drain, the hob under the hood vent, and nothing goes over doors, low windows or columns.</p>
+        <fieldset disabled class="min-w-0 m-0 p-0 border-0 space-y-3">
         <div id="cabSettings" class="grid grid-cols-3 gap-2 items-end"></div>
         <div id="cabLook" class="grid grid-cols-2 gap-2"></div>
         <div id="cabWalls" class="space-y-2"></div>
+        </fieldset>
         <p id="cabSummary" class="text-[12px] font-bold"></p>
         <p id="cabWarn" class="text-[12px] text-[#8A3F22] space-y-1"></p>
       </div>
@@ -118,22 +126,8 @@ const val = v => (v === null || v === undefined || v === '') ? null : Number(v);
 
 function showError(msg) { $('error').textContent = msg; $('error').classList.toggle('hidden', !msg); }
 
-// ─── Saving: a moment after the last change ───
-let saveTimer;
-function changed() {
-  $('saveState').textContent = 'Saving…';
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(save, 700);
-  draw();
-}
-async function save() {
-  try {
-    const res = await fetch(`/api/visualize/projects/${pid}/measure`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
-    const d = await res.json();
-    if (!res.ok) throw new Error(d.detail || 'Could not save.');
-    $('saveState').textContent = 'Saved'; showError('');
-  } catch (err) { $('saveState').textContent = 'Not saved'; showError(err.message); }
-}
+// ─── Read only: the sales app measures now; nothing here is saved ───
+function changed() { draw(); }
 
 // ─── Form ───
 function numBox(label, value, onset, key) {
@@ -170,13 +164,7 @@ function renderTabs() {
     b.onclick = () => { cur = i; render(); };
     t.appendChild(b);
   });
-  if (data.walls.length < 8) {
-    const add = document.createElement('button');
-    add.type = 'button'; add.className = 'chip'; add.textContent = '+ Next wall';
-    add.onclick = () => { data.walls.push(blankWall(data.walls.length)); cur = data.walls.length - 1; render(); changed(); };
-    t.appendChild(add);
-  }
-}
+}  // read only: no new walls here
 function render() {
   renderTabs();
   const w = data.walls[cur], box = $('wall');
@@ -397,7 +385,6 @@ function renderLook() {
       const v = e.target.value, lay = layoutOf();
       lay.look = Object.assign(currentLook(), { [k]: v });
       if (project) project.options = Object.assign({}, project.options, { [k]: v });  // the visualizer page uses it too
-      fetch(`/api/visualize/projects/${pid}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ options: { [k]: v } }) });
       changed();
     };
     box.appendChild(l);
@@ -512,7 +499,7 @@ $('legend').innerHTML = Object.values(TYPES).map(t => `<span><span class="inline
     renderCabPanel();
     renderLook();
     render();
-    $('saveState').textContent = p.measure ? 'Saved' : '';
+    if (!(p.measure && p.measure.walls?.length)) showError(I18N.t('This client has no old measurements. Measure the walls in the sales app.'));
   } catch (err) { showError(err.message); }
 })();
 </script>

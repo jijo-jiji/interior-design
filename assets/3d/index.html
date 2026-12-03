@@ -603,7 +603,57 @@ function buildWallShell(wallData, obstacles) {
   // Doors and windows (a hidden door is a leaf flush with the wall)
   obstacles.forEach((obs, index) => addObstacleMarker(obs, W, index));
   applyWallFinish();
+  buildSitePoints();
 }
+
+// ── Pipes and points on the wall ─────────────────────────────────────────────
+// What the salesperson noted on the app's wall card: pipes, the gas point,
+// sockets, the hood's vent hole, a water heater. Each at its centre, in mm
+// from the wall's left end and up from the floor, drawn at its usual size and
+// how far it stands out. They change nothing else in the design.
+const SITE_POINT_LOOK = {
+  pipe:         { colour: 0x3B82C4, w: 25,  h: 25,  out: 60,  round: true },
+  drain:        { colour: 0x6B7280, w: 50,  h: 50,  out: 60,  round: true },
+  socket:       { colour: 0xCFC7BA, w: 86,  h: 86,  out: 15 },
+  switch:       { colour: 0xD6CFC3, w: 86,  h: 86,  out: 15 },
+  gas:          { colour: 0xE0A526, w: 20,  h: 20,  out: 50,  round: true },
+  hood_vent:    { colour: 0x2C2724, w: 150, h: 150, out: 5,   round: true },
+  water_heater: { colour: 0xC9CED4, w: 350, h: 550, out: 250 },
+};
+let sitePointGroup = null;
+function buildSitePoints() {
+  if (sitePointGroup) {
+    scene.remove(sitePointGroup);
+    sitePointGroup.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+  }
+  sitePointGroup = new THREE.Group();
+  sitePointGroup.userData.sitePoints = true;
+  (scenePayload.site_points || []).forEach(p => {
+    const look = SITE_POINT_LOOK[p.kind];
+    if (!look || (p.wall || 0) !== 0) return;
+    const w = look.w * MM, h = look.h * MM, out = look.out * MM;
+    const geo = look.round ? new THREE.CylinderGeometry(w / 2, w / 2, out, 24) : new THREE.BoxGeometry(w, h, out);
+    if (look.round) geo.rotateX(Math.PI / 2);
+    const mat = new THREE.MeshStandardMaterial({ color: look.colour, roughness: 0.5, metalness: p.kind === 'pipe' || p.kind === 'gas' ? 0.4 : 0 });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(Number(p.from_left_mm) * MM - currentWallW / 2, Number(p.from_floor_mm) * MM, currentWallDepth + out / 2);
+    mesh.castShadow = true;
+    mesh.userData.ownMaterial = true;
+    sitePointGroup.add(mesh);
+  });
+  scene.add(sitePointGroup);
+}
+
+/** The app's wall card changed the wall's pipes and points. */
+window.setSitePoints = function(json) {
+  let list;
+  try { list = typeof json === 'string' ? JSON.parse(json) : json; } catch (e) { return false; }
+  if (!Array.isArray(list)) return false;
+  scenePayload.site_points = list;
+  buildSitePoints();
+  invalidate();
+  return true;
+};
 
 // ── The wall's finish ────────────────────────────────────────────────────────
 // Paint (a colour), tiles (a grid with grout lines) or panels (vertical
