@@ -19,6 +19,7 @@ import '../../viewer/utils/offline_store.dart';
 import '../../visualize/ai_picture_screen.dart';
 import '../../visualize/measure_flow.dart';
 import '../providers/consultation_provider.dart';
+import 'client_screen.dart';
 
 /// Home screen.
 /// - New client: enter the client's name, then choose how to measure the
@@ -66,21 +67,91 @@ class _IntakeHubScreenState extends ConsumerState<IntakeHubScreen> {
     super.dispose();
   }
 
-  /// The client the front page asked for: their design opens; a client with
-  /// no design yet is shown in the list.
+  /// The client the front page asked for: their page opens.
   void _openAskedClient() {
     final id = _openAtClient;
     _openAtClient = null;
     if (id == null) return;
     final found = _projects.where((p) => p['client_id'] == id).firstOrNull;
-    if (found == null) return;
-    if (found['file_only'] == true) {
-      final name = found['client_name'] as String? ?? '';
-      _searchField.text = name;
-      setState(() => _search = name);
-    } else {
-      _openProject(found);
+    if (found != null) _openClient(found);
+  }
+
+  /// The client's page: Picture, Measure, Design, Quote and Send, in any order.
+  Future<void> _openClient(Map<String, dynamic> client) async {
+    await ClientScreen.open(
+      context,
+      ClientScreen(
+        client: client,
+        reload: _reloadClient,
+        onPicture: _pictureFor,
+        // A sent quote keeps its sizes: only drafts are measured again.
+        onMeasure: (c) => c['file_only'] == true
+            ? _designForFile
+            : ProjectStatus.of(c) == ProjectStatus.draft
+                ? _measureClient
+                : null,
+        onDesign: _openProject,
+      ),
+    );
+    if (mounted) _fetchProjects();
+  }
+
+  /// The client's row after a part changed it: found by their file, else by
+  /// their quote number.
+  Future<Map<String, dynamic>?> _reloadClient(Map<String, dynamic> client) async {
+    await _fetchProjects();
+    final id = client['client_id'];
+    final quote = client['quote_id'];
+    return _projects
+            .where((p) => id is String && p['client_id'] == id)
+            .firstOrNull ??
+        _projects.where((p) => quote is String && p['quote_id'] == quote).firstOrNull;
+  }
+
+  /// The client's AI picture. A design not sent yet gets its client file first.
+  Future<void> _pictureFor(Map<String, dynamic> client) async {
+    var id = client['client_id'];
+    if (id is! String || id.isEmpty) {
+      final quoteId = client['quote_id'] as String? ?? '';
+      if (quoteId.isEmpty) return;
+      id = await MeasureFlow.clientFile(quoteId, {
+        for (final k in const ['client_name', 'client_phone', 'wall', 'obstacles',
+            'placed_cabinets', 'style_archetype', 'benchtop_material', 'scene', 'site_points'])
+          if (client[k] != null) k: client[k],
+      });
+      if (!mounted) return;
+      if (id == null) {
+        return MeasureFlow.say(context,
+            "Couldn't reach the office. AI pictures need the internet.");
+      }
     }
+    await AiPictureScreen.open(context, id);
+  }
+
+  /// "Quick picture": the client's name, then their room photo, a look and
+  /// the picture, then their page, where measuring carries on.
+  Future<void> _quickPicture() async {
+    final c = await showModalBottomSheet<Consultation>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => const _NewClientSheet(),
+    );
+    if (c == null || !mounted) return;
+    final clientId = await MeasureFlow.clientFile(c.quoteId, {
+      'client_name': c.clientName,
+      'client_phone': c.clientPhone,
+    });
+    if (!mounted) return;
+    if (clientId == null) {
+      return MeasureFlow.say(context, "Couldn't reach the office. AI pictures need the internet.");
+    }
+    await AiPictureScreen.open(context, clientId);
+    if (!mounted) return;
+    await _fetchProjects();
+    if (!mounted) return;
+    final found = _projects.where((p) => p['client_id'] == clientId).firstOrNull;
+    if (found != null) await _openClient(found);
   }
 
   Future<void> _fetchProjects() async {
@@ -125,7 +196,10 @@ class _IntakeHubScreenState extends ConsumerState<IntakeHubScreen> {
             ...merged[i],
             'client_id': merged[i]['client_id'] ?? file['id'],
             'ai_pictures': merged[i]['ai_pictures'] ?? file['versions'],
-            'client_lang': merged[i]['client_lang'] ?? file['lang'],
+            // The file has the latest: the client's page and the design both keep it there.
+            'client_lang': file['lang'] ?? merged[i]['client_lang'],
+            'measured': file['measured'] == true,
+            'look_changed': file['look_changed'] == true,
           };
         } else {
           // No design yet, or one started but not on this phone: picked up
@@ -505,13 +579,25 @@ class _IntakeHubScreenState extends ConsumerState<IntakeHubScreen> {
           ),
           const SizedBox(height: 20),
         ],
+        _MeasureCard(
+          key: const Key('quick-picture'),
+          title: 'Quick picture',
+          description:
+              "Their name, a photo of their kitchen and a look: show them the "
+              'new cabinets in their own room first. Measure after, on their page.',
+          tag: 'Start with the picture',
+          icon: Icons.auto_awesome_rounded,
+          accentColor: AppTheme.accent,
+          onTap: _quickPicture,
+        ),
+        const SizedBox(height: 24),
         Padding(
           padding: EdgeInsets.fromLTRB(4, 0, 4, 14),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'How will you measure the room?',
+                'Or measure the room first',
                 style: context.textTheme.titleMedium
                     ?.copyWith(color: context.colors.onSurface),
               ),
@@ -645,9 +731,7 @@ class _IntakeHubScreenState extends ConsumerState<IntakeHubScreen> {
                         return _ClientCard(
                           project: visible[i],
                           unsent: _isUnsent(visible[i]),
-                          onTap: fileOnly
-                              ? () => _designForFile(visible[i])
-                              : () => _openProject(visible[i]),
+                          onTap: () => _openClient(visible[i]),
                           onAiPicture: clientId is String && clientId.isNotEmpty
                               ? () => _openAiPicture(clientId)
                               : null,
@@ -784,6 +868,7 @@ class _MeasureCard extends StatelessWidget {
   final bool isLoading;
 
   const _MeasureCard({
+    super.key,
     required this.title,
     required this.description,
     required this.tag,
@@ -1163,7 +1248,6 @@ class _TopMenu extends StatelessWidget {
             ),
           if (ApiClient.everywhere) row('Front page', value: '/'),
           row('Sales app', current: true), // where you are
-          row('AI pictures', value: '/visualize/'),
           row('Studio', value: '/studio/'),
           if (ApiClient.isOwner) row('Credits', value: '/visualize/credits.html'),
           row('Feedback', value: '/visualize/?feedback=1'),

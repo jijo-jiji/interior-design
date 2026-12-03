@@ -678,3 +678,42 @@ def test_the_clients_language_is_kept_with_the_quote_and_their_file():
     assert ali.get(f"/api/visualize/projects/{sent['client_id']}").json()["lang"] == "ms"
     send(ali, "QT-LANG-2", client_lang="fr")
     assert "client_lang" not in db()["QT-LANG-2"]
+
+
+# ─── The client page: parts in any order (one app, step 4) ───
+
+def a_made_picture(pid, **look):
+    buf = io.BytesIO()
+    Image.new("RGB", (4, 4), "white").save(buf, "PNG")
+    image = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+    return P.save_version(pid, {"image": image, "model": "test"}, look, None)
+
+
+def test_the_look_picked_for_a_picture_starts_the_design():
+    ali = client("ali@mine.test")
+    pid = a_picture_only_client(ali)
+    a_made_picture(pid, style="shaker", finish="white_matte", countertop="white_quartz", hardware="none")
+    ali.put(f"/api/visualize/projects/{pid}/measure", json={"walls": [{"name": "Wall A", "length": 3000}]})
+    look = ali.get(f"/api/visualize/projects/{pid}/design").json()["look"]
+    assert look == {"style_archetype": "minimalist", "benchtop_material": "quartz_calacatta",
+                    "scene": {"doors": "shaker"}}
+
+
+def test_a_look_with_no_match_in_the_sales_app_starts_nothing():
+    assert P.sales_look_of({"finish": "navy", "countertop": "oak_butcher", "style": "fluted"}) == {}
+    assert P.sales_look_of(None) == {}
+    assert P.sales_look_of({"finish": "light_oak", "hardware": "stainless"})["style_archetype"] == "nordic"
+
+
+def test_the_client_page_knows_when_the_design_look_changed_after_the_picture():
+    ali = client("ali@mine.test")
+    pid = a_picture_only_client(ali)
+    a_made_picture(pid, style="flat_modern", finish="light_oak", countertop="white_quartz", hardware="brushed_brass")
+    assert ali.get(f"/api/visualize/projects/{pid}").json()["look_changed"] is False  # no design look yet
+    send(ali, "QT-LOOK-1", client_id=pid, style_archetype="japandi", benchtop_material="quartz_calacatta")
+    assert ali.get(f"/api/visualize/projects/{pid}").json()["look_changed"] is False  # the same look
+    send(ali, "QT-LOOK-1", client_id=pid, style_archetype="industrial", benchtop_material="quartz_calacatta")
+    row = next(p for p in ali.get("/api/visualize/projects").json() if p["id"] == pid)
+    assert row["look_changed"] is True
+    a_made_picture(pid, **P._read(pid)["options"])  # a new picture in the new look
+    assert ali.get(f"/api/visualize/projects/{pid}").json()["look_changed"] is False

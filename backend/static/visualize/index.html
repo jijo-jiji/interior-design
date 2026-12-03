@@ -1203,7 +1203,8 @@ const EMBED = document.body.classList.contains('embed');
 // In the design's look (from the sales app): shown as one line, chosen there. It can
 // still be changed for one picture, which leaves the design as it is.
 function showDesignLook(p) {
-  const fromDesign = EMBED && p?.quote_look && Object.keys(p.quote_look).length > 0;
+  // A real true/false: toggle(..., undefined) would flip the class instead of setting it.
+  const fromDesign = Boolean(EMBED && p?.quote_look && Object.keys(p.quote_look).length > 0);
   $('lookFromDesign').classList.toggle('hidden', !fromDesign);
   $('lookGroups').classList.toggle('hidden', fromDesign);
   if (fromDesign) $('lookLine').textContent = optionLine({}, I18N.lang);

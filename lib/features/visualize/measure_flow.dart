@@ -142,16 +142,18 @@ class MeasureFlow {
     }
     final notes = [for (final n in (design['notes'] as List?) ?? const []) '$n'];
     if (notes.isNotEmpty) say(context, notes.join(' '));
+    // The look picked for the client's picture, when the design has none yet.
+    final look = design['look'] is Map ? design['look'] as Map : const {};
     final payload = {
       ...keep,
       'wall': design['wall'],
       'obstacles': design['obstacles'] ?? [],
       'site_points': design['site_points'] ?? [],
       'placed_cabinets': <Object>[],
-      'style_archetype': project?['style_archetype'] ?? 'japandi',
-      if (project?['benchtop_material'] != null)
-        'benchtop_material': project!['benchtop_material'],
-      if (project?['scene'] != null) 'scene': project!['scene'],
+      'style_archetype': project?['style_archetype'] ?? look['style_archetype'] ?? 'japandi',
+      if ((project?['benchtop_material'] ?? look['benchtop_material']) case final top?)
+        'benchtop_material': top,
+      if ((project?['scene'] ?? look['scene']) case final scene?) 'scene': scene,
       'client_name': project?['client_name'] ?? design['client'] ?? '',
       'client_phone': project?['client_phone'] ?? design['phone'] ?? '',
       'client_email': project?['client_email'] ?? '',
