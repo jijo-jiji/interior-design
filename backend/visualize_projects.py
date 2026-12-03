@@ -433,6 +433,83 @@ def save_measure(pid: str, request: Request, body: dict[str, Any] = Body(...)):
     return _public(p)
 
 
+# ─── From the measurements to the sales app's 3D design ──────────────────────
+# The measure page goes around the kitchen: each wall starts at the corner where
+# the last one ended, turning into the room. Seen from the room, Wall B has that
+# corner on its left, just as the sales app's L-shape has its return wall on the
+# main wall's left. So one wall is the main wall; with two or more, Wall B is the
+# main wall and Wall A its return.
+
+DESIGN_POINT_KINDS = {"pipe", "drain", "socket", "switch", "gas", "hood_vent", "water_heater"}
+_ITEM_WORDS = {"beam": "beam", "column": "column", "other": "other item", "door": "door"}
+
+
+def design_from_measure(measure: dict[str, Any] | None) -> dict[str, Any]:
+    """The sales app's starting design (wall, obstacles, site_points) from the
+    measure page's walls, and notes on what it could not use."""
+    walls = [w for w in (measure or {}).get("walls") or [] if isinstance(w, dict)]
+    if not walls or not walls[0].get("length"):
+        raise HTTPException(status_code=400, detail="Measure the first wall's length first.")
+    if len(walls) >= 2 and not walls[1].get("length"):
+        raise HTTPException(status_code=400, detail=f"Measure {walls[1].get('name') or 'Wall B'}'s length first.")
+    main, ret = (walls[1], walls[0]) if len(walls) >= 2 else (walls[0], None)
+    width = float(main["length"])
+    height = float(main.get("height") or (ret or {}).get("height") or 2700)
+    notes: list[str] = []
+    if len(walls) > 2:
+        others = ", ".join(str(w.get("name") or "") for w in walls[2:])
+        notes.append(f"The 3D design has {walls[0].get('name')} and {walls[1].get('name')} for now (an L-shape); "
+                     f"{others} stay in the measurements.")
+
+    def on_wall(left: float, size: float) -> bool:
+        return left >= 0 and size > 0 and left + size <= width + 1
+
+    obstacles: list[dict[str, Any]] = []
+    for win in main.get("windows") or []:
+        left, w, h = win.get("from_left"), win.get("width"), win.get("height")
+        if left is None or not w or not h or not on_wall(left, w):
+            notes.append(f"A window on {main.get('name')} is missing a size, so it isn't in the 3D design.")
+            continue
+        obstacles.append({"type": "window", "distance_from_left_mm": left,
+                          "distance_from_floor_mm": win.get("sill") if win.get("sill") is not None else 900.0,
+                          "width_mm": w, "height_mm": h})
+
+    points: list[dict[str, Any]] = []
+    for wall_no, wall in ((0, main), (1, ret)):
+        for it in (wall or {}).get("items") or []:
+            kind, left, up = it.get("type"), it.get("from_left"), it.get("from_floor")
+            if kind == "door" and wall_no == 0:
+                w, h = it.get("width") or 900.0, it.get("height") or 2100.0
+                if left is not None and on_wall(left, w):
+                    obstacles.append({"type": "door", "distance_from_left_mm": left, "distance_from_floor_mm": 0.0,
+                                      "width_mm": w, "height_mm": min(h, height)})
+                    continue
+            elif kind in DESIGN_POINT_KINDS and left is not None and up is not None:
+                if kind == "water_heater":  # measured from its bottom left corner; a point is its centre
+                    left += (it.get("width") or 350.0) / 2
+                    up += (it.get("height") or 550.0) / 2
+                points.append({"kind": kind, "wall": wall_no, "from_left_mm": round(left), "from_floor_mm": round(up)})
+                continue
+            word = _ITEM_WORDS.get(kind) or _POINT_WORDS.get(kind) or "item"
+            notes.append(f"The {word} on {wall.get('name')} isn't in the 3D design"
+                         + (" (it needs both sizes)." if kind in DESIGN_POINT_KINDS else "."))
+    return {
+        "wall": {"width_mm": width, "height_mm": height, "depth_mm": 150.0,
+                 "shape": "lShape" if ret else "singleWall", "return_mm": float(ret["length"]) if ret else 0.0},
+        "obstacles": obstacles,
+        "site_points": points[:40],
+        "notes": list(dict.fromkeys(notes)),
+    }
+
+
+@router.get("/{pid}/design")
+def design_of_measure(pid: str, request: Request):
+    """The client's measurements as the sales app's starting 3D design."""
+    p = own_project(pid, request)
+    return {"client_id": p["id"], "client": p.get("client") or "", "phone": p.get("phone") or "",
+            **design_from_measure(p.get("measure"))}
+
+
 @router.delete("/{pid}/versions/{n}")
 def delete_version(pid: str, n: int, request: Request):
     with _lock:

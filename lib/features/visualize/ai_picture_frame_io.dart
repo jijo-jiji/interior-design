@@ -14,16 +14,13 @@ const kAiPictureChannel = 'StaticTrace';
 /// Tablet: the AI picture page in a WebView. The WebView has no login of its
 /// own, so it opens through a one-time login code (as the browser did before).
 class AiPictureFrame {
-  AiPictureFrame({required this.url, required this.onDone}) {
+  AiPictureFrame({required this.url, required this.onDone, this.doneType = 'viz-done'}) {
     _controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..addJavaScriptChannel(kAiPictureChannel, onMessageReceived: (message) {
         try {
           final data = jsonDecode(message.message);
-          if (data is Map && data['type'] == 'viz-done') {
-            final pictures = data['pictures'];
-            onDone(pictures is num ? pictures.toInt() : 0);
-          }
+          if (data is Map && data['type'] == doneType) onDone(data);
         } on FormatException {
           // not ours
         }
@@ -38,8 +35,12 @@ class AiPictureFrame {
   /// The page to show, a full address.
   final String url;
 
-  /// The salesperson tapped Back: how many pictures the client has now.
-  final ValueChanged<int> onDone;
+  /// The page said it is done (its Back, or the measure page's Done): what it sent.
+  final ValueChanged<Map<dynamic, dynamic>> onDone;
+
+  /// The `type` of the page's done message: `viz-done` (AI picture) or
+  /// `measure-done` (the measure page).
+  final String doneType;
 
   late final WebViewController _controller;
   late final Widget _view = WebViewWidget(controller: _controller);
