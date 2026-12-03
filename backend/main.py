@@ -994,6 +994,18 @@ def make_client_file(quote_id: str, body: dict[str, Any], request: Request):
         design["site_points"] = clean_site_points(design["site_points"])
     if design.get("client_lang") not in client_files.LANGS:
         design.pop("client_lang", None)
+    # Only the shapes the rest of the server reads (a sent quote is checked by QuoteRequest).
+    if not isinstance(design.get("wall", {}), dict):
+        design.pop("wall")
+    for key in ("obstacles", "placed_cabinets"):
+        if key in design:
+            design[key] = [x for x in design[key] if isinstance(x, dict)][:200] if isinstance(design[key], list) else []
+    for key in ("client_name", "client_phone", "style_archetype", "benchtop_material"):
+        if key in design and not isinstance(design[key], str):
+            design.pop(key)
+    if "total_price" in design and (isinstance(design["total_price"], bool)
+                                    or not isinstance(design["total_price"], (int, float))):
+        design.pop("total_price")
     with _db_lock:
         db = _load_projects_db()
         record = db.get(quote_id)

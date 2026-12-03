@@ -568,6 +568,22 @@ def test_the_old_measure_pages_points_reach_the_picture_too():
     assert P.plan_text(project) == "Fixed points on the Wall A (from the left corner, up from the floor): water pipe at 900 mm, 500 mm"
 
 
+def test_a_design_in_the_wrong_shape_is_left_out_not_a_server_error():
+    ali = client("ali@mine.test")
+    r = ali.post("/api/projects/QT-DESIGN-3/client-file",
+                 json=design_body(wall=[], placed_cabinets=["sink", CABINETS[0]], obstacles="x", total_price="lots"))
+    assert r.status_code == 200, r.text
+    draft = db()["QT-DESIGN-3"]
+    assert "wall" not in draft and draft["placed_cabinets"] == [CABINETS[0]] and draft["obstacles"] == []
+    assert "total_price" not in draft
+
+
+def test_the_water_heater_is_said_where_the_design_puts_it_at_its_centre():
+    measure = {"walls": [wall("Wall A", 3600, items=[
+        {"type": "water_heater", "from_left": 100, "from_floor": 1800, "width": 400, "height": 600}])]}
+    assert "water heater at 300 mm, 2100 mm" in P.plan_text({"measure": measure})
+
+
 # ─── Measured on the measure page, designed in the sales app ───
 
 def wall(name, length, height=2700, windows=(), items=()):

@@ -105,6 +105,7 @@ def _public(project: dict[str, Any]) -> dict[str, Any]:
                           if out["share_url"] else None)
     out.pop("share", None)
     out.pop("share_made", None)
+    out.pop("deleted_versions", None)  # kept for training only, never shown
     out["plan"] = plan_text(project)
     out["look_changed"] = look_changed(project)
     sig = design_sig(project)
@@ -169,7 +170,8 @@ def save_version(pid: str, result: dict[str, Any], meta: dict[str, Any], mask: b
     data = base64.b64decode(b64)
     with _lock:
         project = _read(pid)
-        n = max((v["n"] for v in project["versions"]), default=0) + 1
+        # Deleted pictures keep their number and file (see delete_version)
+        n = max((v["n"] for v in project["versions"] + project.get("deleted_versions", [])), default=0) + 1
         name = f"v{n}.{_EXT.get(mime, 'png')}"
         folder = _dir(pid)
         with open(os.path.join(folder, name), "wb") as f:
@@ -513,9 +515,7 @@ def design_from_measure(measure: dict[str, Any] | None) -> dict[str, Any]:
                                       "width_mm": w, "height_mm": min(h, height)})
                     continue
             elif kind in DESIGN_POINT_KINDS and left is not None and up is not None:
-                if kind == "water_heater":  # measured from its bottom left corner; a point is its centre
-                    left += (it.get("width") or 350.0) / 2
-                    up += (it.get("height") or 550.0) / 2
+                left, up = _point_centre(it)  # a point is its centre (the plan in words says the same)
                 points.append({"kind": kind, "wall": wall_no, "from_left_mm": round(left), "from_floor_mm": round(up)})
                 continue
             word = _ITEM_WORDS.get(kind) or _POINT_WORDS.get(kind) or "item"
@@ -570,10 +570,10 @@ def delete_version(pid: str, n: int, request: Request):
         p["versions"].remove(v)
         if p.get("picked") == n:
             p["picked"] = None
-        try:
-            os.remove(os.path.join(_dir(pid), v["file"]))
-        except OSError:
-            pass
+        # Gone from the salesperson and the client, but the picture, its settings and
+        # its Good/Bad stay on the server: the bad ones deleted are what our own AI
+        # most needs to learn from. Deleting the whole client removes them too.
+        p.setdefault("deleted_versions", []).append({**v, "deleted": _now()})
         p["updated"] = _now()
         _write(p)
     return _public(p)
@@ -589,8 +589,8 @@ BAD_REASONS = ("wrong_place", "room_changed", "looks_fake", "old_cabinets", "wro
 def rate_version(pid: str, n: int, request: Request, rating: dict[str, Any] = Body(...)):
     """Good or bad for one picture: ``{"good": true}`` or
     ``{"good": false, "reasons": [...], "note": "..."}``; ``{"good": null}`` takes it back."""
-    good = rating.get("good")
-    if good not in (True, False, None):
+    good = rating.get("good", "missing")
+    if not (good is None or isinstance(good, bool)):  # not 1 or 0: 1 == True in Python
         raise HTTPException(status_code=400, detail="good must be true, false or null.")
     reasons = rating.get("reasons") or []
     if not isinstance(reasons, list) or any(r not in BAD_REASONS for r in reasons):
@@ -925,6 +925,16 @@ def _mm_words(v: float | None) -> str:
     return f"{round(v)} mm" if v else ""
 
 
+def _point_centre(item: dict[str, Any]) -> tuple[float | None, float | None]:
+    """A measured point as (from the left, up from the floor) to its centre: a water
+    heater is measured from its bottom left corner, the rest at their centre."""
+    left, up = _num(item.get("from_left")), _num(item.get("from_floor"))
+    if item.get("type") == "water_heater" and left is not None and up is not None:
+        left += (_num(item.get("width")) or 350.0) / 2
+        up += (_num(item.get("height")) or 550.0) / 2
+    return left, up
+
+
 def _openings_text(title: str, openings: list[dict[str, Any]]) -> str:
     """'Windows and doors on the main wall (from the left corner): window 1100 mm from the
     left, 1200 mm wide, its sill 1000 mm up; ...', left to right. Empty without any."""
@@ -1033,8 +1043,8 @@ def plan_text(project: dict[str, Any]) -> str:
             openings += [{"type": "door", "from_left_mm": _num(x.get("from_left")), "width_mm": _num(x.get("width"))}
                          for x in w.get("items") or [] if isinstance(x, dict) and x.get("type") == "door"]
             for text in (_openings_text(title, openings),
-                         _points_text(title, [(it.get("type"), it.get("from_left"), it.get("from_floor"))
-                                              for it in w.get("items") or []])):
+                         _points_text(title, [(it.get("type"), *_point_centre(it))
+                                              for it in w.get("items") or [] if isinstance(it, dict)])):
                 if text:
                     points.append((title, text))
     parts = []
