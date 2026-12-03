@@ -76,6 +76,11 @@ class AppConfig {
   static String visualizerUrl(String clientId) =>
       '$backendBaseUrl/visualize/?p=${Uri.encodeQueryComponent(clientId)}';
 
+  /// A design's client file for its AI picture, made before the quote is sent
+  /// if need be (POST the design; the reply has its client_id).
+  static String clientFileEndpoint(String quoteId) =>
+      '$backendBaseUrl/api/projects/${Uri.encodeComponent(quoteId)}/client-file';
+
   /// The same page, opened in a browser that isn't logged in: [code] (from
   /// ApiClient.browserLoginCode) logs it in once, then it goes to [next].
   static String browserLoginUrl(String code, String next) =>

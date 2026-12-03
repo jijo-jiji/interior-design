@@ -467,3 +467,56 @@ def test_ids_with_a_line_break_are_not_client_files():
     assert P.picture_count("abcdefghij\n") == 0
     assert P.client_pictures("abcdefghij\n") == (None, [])
     assert P.has_file("abcdefghij\n", "mine") is False
+
+
+# ─── The design screen's "See it in their room": a client file before the quote is sent ───
+
+def design_body(**more):
+    return {"client_name": "Puan Aminah", "client_phone": "0123456789",
+            "wall": {"width_mm": 3000, "height_mm": 2700, "depth_mm": 150}, "placed_cabinets": CABINETS,
+            "scene": {"doors": "shaker", "made_up": "x"}, **more}
+
+
+def test_a_design_not_sent_yet_gets_a_client_file_that_follows_it():
+    ali = client("ali@mine.test")
+    r = ali.post("/api/projects/QT-DESIGN-1/client-file", json=design_body())
+    assert r.status_code == 200, r.text
+    pid = r.json()["client_id"]
+    draft = db()["QT-DESIGN-1"]
+    assert draft["draft"] and draft["company"] == "mine" and draft["client_id"] == pid
+    assert "made_up" not in draft["scene"]
+    file = ali.get(f"/api/visualize/projects/{pid}").json()
+    assert (file["client"], file["phone"]) == ("Puan Aminah", "0123456789")
+    assert "sink cabinet 800 mm" in file["plan"]
+    # The Studio still doesn't list a draft
+    assert all(p.get("quote_id") != "QT-DESIGN-1" for p in ali.get("/api/projects").json())
+
+
+def test_asking_again_keeps_the_same_file_and_follows_the_changed_design():
+    ali = client("ali@mine.test")
+    first = ali.post("/api/projects/QT-DESIGN-2/client-file", json=design_body()).json()["client_id"]
+    again = ali.post("/api/projects/QT-DESIGN-2/client-file", json=design_body(placed_cabinets=CABINETS[:1])).json()
+    assert again["client_id"] == first
+    assert "sink" not in ali.get(f"/api/visualize/projects/{first}").json()["plan"]
+
+
+def test_sending_the_quote_keeps_the_file_made_for_the_design():
+    ali = client("ali@mine.test")
+    pid = ali.post("/api/projects/QT-DESIGN-3/client-file", json=design_body()).json()["client_id"]
+    sent = send(ali, "QT-DESIGN-3")
+    assert sent["client_id"] == pid
+    assert not db()["QT-DESIGN-3"].get("draft")
+    # A sent quote keeps its own design: a body asked with later only names its file
+    after = ali.post("/api/projects/QT-DESIGN-3/client-file", json=design_body(placed_cabinets=[])).json()
+    assert after["client_id"] == pid and db()["QT-DESIGN-3"]["placed_cabinets"]
+
+
+def test_another_companys_design_gets_no_client_file():
+    send(client("ali@mine.test"), "QT-DESIGN-4")
+    r = client("boss@kayu.test").post("/api/projects/QT-DESIGN-4/client-file", json=design_body())
+    assert r.status_code == 404
+
+
+def test_a_client_file_for_a_design_needs_a_login_and_a_quote_number():
+    assert client().post("/api/projects/QT-DESIGN-5/client-file", json=design_body()).status_code == 401
+    assert client("ali@mine.test").post("/api/projects/not-a-quote/client-file", json=design_body()).status_code == 404

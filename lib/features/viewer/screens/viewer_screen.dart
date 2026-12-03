@@ -34,6 +34,7 @@ import '../widgets/closing_modal.dart';
 import '../widgets/pictures_sheet.dart';
 import 'proposal_preview_screen.dart';
 import '../utils/offline_store.dart';
+import '../../visualize/ai_picture_screen.dart';
 
 /// The 3D design screen the salesperson shares with the client.
 ///
@@ -1718,6 +1719,38 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
           ? _rendered!.images
           : null;
 
+  bool _openingAiPicture = false;
+
+  /// "See it in their room": an AI picture of the client's own room with this
+  /// design and look. The office keeps the design in the client's file (made
+  /// now if the quote isn't sent yet), and the picture follows it.
+  Future<void> _seeItInTheirRoom() async {
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _openingAiPicture = true);
+    String? clientId;
+    try {
+      await _saveNow();
+      final reply = await ApiClient.postJson(
+        Uri.parse(AppConfig.clientFileEndpoint(_quoteId)),
+        _projectRecord(),
+      );
+      final json = reply != null && reply.ok ? reply.json : null;
+      final id = json is Map ? json['client_id'] : null;
+      clientId = id is String && id.isNotEmpty ? id : null;
+    } finally {
+      if (mounted) setState(() => _openingAiPicture = false);
+    }
+    if (!mounted) return;
+    if (clientId == null) {
+      messenger.showSnackBar(const SnackBar(
+        content: Text("Couldn't reach the office for the AI picture. "
+            "Try again when you're online."),
+      ));
+      return;
+    }
+    await AiPictureScreen.open(context, clientId);
+  }
+
   /// The Pictures button: pictures to show the client, and to send on.
   Future<void> _takePictures() async {
     final messenger = ScaffoldMessenger.of(context);
@@ -2304,6 +2337,13 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
             tooltip: 'Take pictures of this design',
             onPressed: _sceneLoaded && !_rendering ? _takePictures : null,
             icon: const Icon(Icons.photo_camera_outlined),
+          ),
+          IconButton(
+            tooltip: 'See it in their room (AI picture)',
+            onPressed: _sceneLoaded && !_rendering && !_openingAiPicture && _placedCabinets.isNotEmpty
+                ? _seeItInTheirRoom
+                : null,
+            icon: const Icon(Icons.auto_awesome_outlined),
           ),
           IconButton(
             tooltip: _controlsHidden ? 'Show controls' : 'Full view',

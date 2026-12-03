@@ -27,6 +27,15 @@
       'Pelanggan mahu teruskan ({0}). Hubungi mereka untuk sahkan dan atur deposit.',
     'Saved photo · tap to change': 'Gambar disimpan · ketik untuk tukar',
     'Measure, design, quote and picture kitchens': 'Ukur, reka, sebut harga dan gambar dapur',
+    // Inside the sales app (?embed=1)
+    'See it in their room': 'Lihat di ruang mereka', 'Back': 'Kembali', 'Back to the client': 'Kembali ke pelanggan',
+    'The look from the design': 'Rupa daripada reka bentuk',
+    'Try another look for this picture': 'Cuba rupa lain untuk gambar ini',
+    'Back takes you to the client, where you send it with the design and the quote.':
+      'Kembali ke pelanggan, untuk hantar bersama reka bentuk dan sebut harga.',
+    'The picture is still being made. It is saved with the client when it is ready. Go back?':
+      'Gambar masih dibuat. Ia disimpan bersama pelanggan apabila siap. Kembali?',
+    'Open the AI picture from a client in the sales app.': 'Buka gambar AI daripada pelanggan dalam aplikasi jualan.',
     // ─── Front page (/) ───
     'Welcome back': 'Selamat kembali', 'Good morning': 'Selamat pagi', 'Good afternoon': 'Selamat petang',
     'Good evening': 'Selamat malam', 'Good morning, {0}': 'Selamat pagi, {0}', 'Good afternoon, {0}': 'Selamat petang, {0}',
