@@ -98,6 +98,20 @@ class ProposalDelivery {
         : '${name.isEmpty ? 'Hi!' : 'Hi $name!'} Here is how your kitchen could look with the new cabinets: $url';
   }
 
+  /// The number as WhatsApp wants it: digits only, with the country code.
+  /// A Malaysian number typed the local way (012-345 6789) gets 60 in place
+  /// of its leading 0, as the visualizer does (`waNumber`); WhatsApp can't
+  /// open a chat without the country code. Too short to be a number: empty.
+  static String whatsAppNumber(String phone) {
+    var digits = phone.replaceAll(RegExp(r'[^\d]'), '');
+    if (digits.startsWith('00')) {
+      digits = digits.substring(2); // 0060…: the international prefix
+    } else if (digits.startsWith('0')) {
+      digits = '60${digits.substring(1)}';
+    }
+    return digits.length >= 8 ? digits : '';
+  }
+
   /// Opens WhatsApp with the message ready to send.
   ///
   /// The `whatsapp://` scheme is tried first so the installed app is used
@@ -107,7 +121,7 @@ class ProposalDelivery {
     required String phone,
     required String message,
   }) async {
-    final digits = phone.replaceAll(RegExp(r'[^\d]'), '');
+    final digits = whatsAppNumber(phone);
     final encoded = Uri.encodeComponent(message);
     final phoneParam = digits.isEmpty ? '' : 'phone=$digits&';
 

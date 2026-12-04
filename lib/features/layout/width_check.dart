@@ -96,6 +96,7 @@ KitchenRoom _scaled(KitchenRoom room, double s) => KitchenRoom(
         for (final o in room.openings)
           WallOpening(
             type: o.type,
+            onReturn: o.onReturn,
             leftMm: o.leftMm * s,
             floorMm: o.floorMm * s,
             widthMm: o.widthMm * s,

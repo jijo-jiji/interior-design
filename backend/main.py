@@ -189,6 +189,10 @@ class ObstacleSpec(BaseModel):
     # catalogue's wall_work.openings key ("hidden_door", "door", "window").
     # Priced on the quote. None for a door or window that is already there.
     work: str | None = None
+    # Which wall it is on: 0 the main wall, 1 an L-shape's return wall. On
+    # the return wall distance_from_left_mm is from that wall's own left end,
+    # as you face it (its right end is the corner), as it was measured.
+    wall: int = 0
 
 class PlacedCabinet(BaseModel):
     # Keep anything else the apps send: dropping fields here used to lose the
@@ -1272,7 +1276,27 @@ _SCENE_OPTIONS = {
     "doors": {"slab", "shaker", "raised"},
     "backsplash": {"none", "subway", "hex"},
     "mood": {"day", "evening"},
+    # The cabinets' colour and handles, in the AI picture page's words (the
+    # same choices there and on the design's Look sheet). Missing: the style's.
+    "colour": {"white_matte", "sage_green", "navy", "light_oak", "walnut", "charcoal"},
+    "handles": {"brushed_brass", "matte_black", "stainless", "none"},
 }
+_COLOUR_NAMES = {"white_matte": "Pure white", "sage_green": "Sage green", "navy": "Navy blue",
+                 "light_oak": "Light oak", "walnut": "Walnut", "charcoal": "Charcoal"}
+_HANDLE_NAMES = {"brushed_brass": "Brushed brass handles", "matte_black": "Matte black handles",
+                 "stainless": "Stainless handles", "none": "Handleless"}
+
+
+def walls_text(wall: Any) -> str:
+    """The walls in a line, both of an L: '2400 mm + 3600 mm (L-shape)'. A
+    client who measures the room should find every wall we measured."""
+    if not isinstance(wall, dict):
+        wall = wall.dict()  # a WallSpec
+    width, back = float(wall.get("width_mm") or 0), float(wall.get("return_mm") or 0)
+    shape = wall.get("shape") or "singleWall"
+    if shape == "lShape" and back > 0:
+        return f"{width:,.0f} mm + {back:,.0f} mm (L-shape)"
+    return f"{width:,.0f} mm"
 
 
 _COLOUR = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -1460,6 +1484,9 @@ def _generate_pdf(
     client_contact = f"{request.client_phone or ''} {request.client_email or ''}".strip() or "On-site Consultation"
     style_option = catalog.style_options.get(request.style_archetype)
     style_label = style_option.name if style_option else "Japandi Natural"
+    look = _clean_scene(request.scene)
+    style_label = ", ".join(x for x in (style_label, _COLOUR_NAMES.get(look.get("colour")),
+                                        _HANDLE_NAMES.get(look.get("handles"))) if x)
     deposit_str = f"Deposit received: RM{request.deposit_paid:,.2f}" if request.deposit_paid > 0 else "No deposit yet"
 
     w = request.wall
@@ -1469,7 +1496,8 @@ def _generate_pdf(
             Paragraph(f"<b>Style:</b> {esc(style_label)}", styles["Normal"])
         ],
         [
-            Paragraph(f"<b>Wall:</b> {w.width_mm:.0f}mm W × {w.height_mm:.0f}mm H × {w.depth_mm:.0f}mm D", styles["Normal"]),
+            Paragraph(f"<b>{'Walls' if w.shape == 'lShape' and w.return_mm > 0 else 'Wall'}:</b> "
+                      f"{walls_text(w)}, {w.height_mm:,.0f} mm high", styles["Normal"]),
             Paragraph(f"<b>Deposit:</b> {deposit_str}", styles["Normal"])
         ]
     ]

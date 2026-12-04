@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 /// How the design is dressed in the 3D view and in its pictures: the style of
 /// the doors, the backsplash, the decor, the room around the kitchen and the
 /// light. Presentation only: none of it changes the price.
@@ -8,6 +10,8 @@ class SceneLook {
     this.decor = true,
     this.room = true,
     this.mood = 'day',
+    this.colour,
+    this.handles,
   });
 
   /// `slab` (flat), `shaker` (framed, recessed panel) or `raised`.
@@ -26,6 +30,15 @@ class SceneLook {
   /// `day` or `evening` (warm, with the under-cabinet lights on).
   final String mood;
 
+  /// The cabinets' colour, in the AI picture page's words (`white_matte`,
+  /// `navy`…); null: the style's own. Picked for a picture first, it carries
+  /// into the design, so the 3D and the picture show the same kitchen.
+  final String? colour;
+
+  /// The handles, in the picture page's words (`brushed_brass`, `none`…);
+  /// null: the style's own.
+  final String? handles;
+
   static const doorOptions = {
     'slab': 'Flat',
     'shaker': 'Shaker',
@@ -37,6 +50,23 @@ class SceneLook {
     'hex': 'Hexagon tile',
   };
   static const moodOptions = {'day': 'Day', 'evening': 'Evening'};
+
+  /// The same choices as the AI picture page, so a look picked there shows
+  /// in 3D as it is.
+  static const colourOptions = {
+    'white_matte': 'Pure white',
+    'sage_green': 'Sage green',
+    'navy': 'Navy blue',
+    'light_oak': 'Light oak',
+    'walnut': 'Walnut',
+    'charcoal': 'Charcoal',
+  };
+  static const handleOptions = {
+    'brushed_brass': 'Brushed brass',
+    'matte_black': 'Matte black',
+    'stainless': 'Stainless',
+    'none': 'Handleless',
+  };
 
   /// Reads a saved design's `scene`, using the defaults for anything missing
   /// or not recognised (an older design, or a newer app's value).
@@ -53,6 +83,12 @@ class SceneLook {
       decor: json['decor'] is bool ? json['decor'] as bool : true,
       room: json['room'] is bool ? json['room'] as bool : true,
       mood: pick('mood', moodOptions, 'day'),
+      colour: colourOptions.containsKey(json['colour'])
+          ? json['colour'] as String
+          : null,
+      handles: handleOptions.containsKey(json['handles'])
+          ? json['handles'] as String
+          : null,
     );
   }
 
@@ -62,6 +98,8 @@ class SceneLook {
         'decor': decor,
         'room': room,
         'mood': mood,
+        if (colour != null) 'colour': colour,
+        if (handles != null) 'handles': handles,
       };
 
   SceneLook copyWith({
@@ -70,6 +108,8 @@ class SceneLook {
     bool? decor,
     bool? room,
     String? mood,
+    String? Function()? colour,
+    String? Function()? handles,
   }) =>
       SceneLook(
         doors: doors ?? this.doors,
@@ -77,6 +117,8 @@ class SceneLook {
         decor: decor ?? this.decor,
         room: room ?? this.room,
         mood: mood ?? this.mood,
+        colour: colour == null ? this.colour : colour(),
+        handles: handles == null ? this.handles : handles(),
       );
 
   /// The calls that put this look on the 3D page, in the order it needs
@@ -87,6 +129,7 @@ class SceneLook {
         'setDecor($decor)',
         'setRoom($room)',
         "setMood('$mood')",
+        'setCabinetLook(${jsonEncode(colour)}, ${jsonEncode(handles)})',
       ];
 
   @override
@@ -96,8 +139,11 @@ class SceneLook {
       other.backsplash == backsplash &&
       other.decor == decor &&
       other.room == room &&
-      other.mood == mood;
+      other.mood == mood &&
+      other.colour == colour &&
+      other.handles == handles;
 
   @override
-  int get hashCode => Object.hash(doors, backsplash, decor, room, mood);
+  int get hashCode =>
+      Object.hash(doors, backsplash, decor, room, mood, colour, handles);
 }

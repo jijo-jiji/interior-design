@@ -31,6 +31,14 @@ void main() {
       expect(parts[ClientPart.send], isNull);
     });
 
+    test('an L-shape says both walls', () {
+      final parts = clientParts({
+        'quote_id': 'QT-2', 'client_name': 'Puan Aminah', 'status': 'quote',
+        'wall': {'width_mm': 2400, 'shape': 'lShape', 'return_mm': 3600},
+      });
+      expect(parts[ClientPart.measure], 'Walls measured · 2400 + 3600 mm, L-shape');
+    });
+
     test('a sent quote: the design, the quote and its link', () {
       final parts = clientParts({
         'quote_id': 'QT-1', 'client_name': 'Puan Aminah', 'status': 'quote', 'total_price': 18400,
@@ -39,7 +47,7 @@ void main() {
         'placed_cabinets': [{'kind': 'base'}, {'kind': 'filler'}],
       });
       expect(parts[ClientPart.picture], '1 picture · the look changed since');
-      expect(parts[ClientPart.measure], 'Walls measured · main wall 3000 mm');
+      expect(parts[ClientPart.measure], 'Walls measured · 3000 mm');
       expect(parts[ClientPart.design], contains('1 cabinet'));
       expect(parts[ClientPart.quote], allOf(startsWith('Quote QT-1'), contains('18,400')));
       expect(parts[ClientPart.send], 'The design, price and pictures, in one link');

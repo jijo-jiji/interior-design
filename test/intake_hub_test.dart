@@ -170,6 +170,42 @@ void main() {
     expect(find.byKey(const Key('ai-picture-QT-WITHOUT')), findsNothing);
   });
 
+  testWidgets('a design opened again keeps its look, points and wall finish',
+      (tester) async {
+    final office = MockClient((request) async {
+      if (request.url.path == '/api/projects') {
+        return http.Response(
+            jsonEncode([
+              {'quote_id': 'QT-LOOK', 'client_name': 'Puan Siti', 'status': 'draft',
+               'saved_at': '2026-12-05T09:00:00Z',
+               'scene': {'doors': 'shaker', 'colour': 'navy', 'handles': 'matte_black'},
+               'site_points': [{'kind': 'gas', 'wall': 1, 'from_left_mm': 3000, 'from_floor_mm': 600}],
+               'wall_finish': {'kind': 'paint', 'area_m2': 4.2}},
+            ]),
+            200);
+      }
+      return http.Response('{}', 404);
+    });
+    await http.runWithClient(() async {
+      await pumpHome(tester);
+      for (var i = 0; i < 5; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pump(const Duration(seconds: 1));
+      }
+      await tester.tap(find.text("Continue Puan Siti's design"));
+      await tester.pumpAndSettle();
+    }, () => office);
+
+    final shown = tester.widget<Text>(find.textContaining('3D view: ')).data!;
+    final payload =
+        jsonDecode(shown.substring('3D view: '.length)) as Map<String, dynamic>;
+    expect(payload['scene'],
+        {'doors': 'shaker', 'colour': 'navy', 'handles': 'matte_black'});
+    expect((payload['site_points'] as List).single['wall'], 1);
+    expect(payload['wall_finish'], {'kind': 'paint', 'area_m2': 4.2});
+  });
+
   testWidgets("a client who'd like to go ahead is marked in the list",
       (tester) async {
     final office = MockClient((request) async {
