@@ -258,6 +258,12 @@ class _VariantBuilder {
   /// Main-wall spans the hob and tall units must stay clear of.
   final List<_Span> _windowZones = [];
 
+  /// The same on the return wall, from the main wall's face.
+  final List<_Span> _returnWindowZones = [];
+
+  List<_Span> _zonesOn(RunWall wall) =>
+      wall == RunWall.main ? _windowZones : _returnWindowZones;
+
   /// Windows above the worktop that a sink can sit under, widest first.
   final List<WallOpening> _sinkWindows = [];
 
@@ -318,18 +324,21 @@ class _VariantBuilder {
   void _buildRuns() {
     final w = room.mainWallMm;
     final baseBlocked = <_Span>[];
+    final returnBlocked = <_Span>[];
     for (final o in room.openings) {
+      final blocked = o.onReturn ? returnBlocked : baseBlocked;
       if (o.type == OpeningType.door) {
-        baseBlocked.add(_Span(o.leftMm - rules.doorClearanceMm,
+        blocked.add(_Span(o.leftMm - rules.doorClearanceMm,
             o.rightMm + rules.doorClearanceMm));
       } else {
         if (o.floorMm < catalog.counterHeightMm - _eps) {
           // Sill below the worktop: no base cabinets in front of it.
-          baseBlocked.add(_Span(o.leftMm, o.rightMm));
-        } else {
+          blocked.add(_Span(o.leftMm, o.rightMm));
+        } else if (!o.onReturn) {
           _sinkWindows.add(o);
         }
-        _windowZones.add(_Span(o.leftMm - rules.windowClearanceMm,
+        (o.onReturn ? _returnWindowZones : _windowZones).add(_Span(
+            o.leftMm - rules.windowClearanceMm,
             o.rightMm + rules.windowClearanceMm));
       }
     }
@@ -340,7 +349,8 @@ class _VariantBuilder {
       final corner = catalog.cornerSizeMm;
       _hasCorner = w >= corner &&
           room.returnWallMm >= corner &&
-          !baseBlocked.any((s) => s.overlaps(0, corner));
+          !baseBlocked.any((s) => s.overlaps(0, corner)) &&
+          !returnBlocked.any((s) => s.overlaps(0, corner));
       if (_hasCorner) {
         mainStart = corner;
       } else {
@@ -355,8 +365,10 @@ class _VariantBuilder {
     }
     if (room.shape == KitchenShape.lShape) {
       final start = _hasCorner ? catalog.cornerSizeMm : catalog.baseDepthMm;
-      if (room.returnWallMm - start >= rules.scribeToleranceMm) {
-        _runs.add(_Run(RunWall.returnWall, start, room.returnWallMm));
+      for (final seg
+          in _subtract(_Span(start, room.returnWallMm), returnBlocked)) {
+        if (seg.length >= rules.scribeToleranceMm)
+          _runs.add(_Run(RunWall.returnWall, seg.start, seg.end));
       }
     }
   }
@@ -444,9 +456,9 @@ class _VariantBuilder {
     final valid = candidates.where((c) {
       final r = _runs[c.runIndex];
       if (r.length < catalog.tallWidthMm - _eps) return false;
-      if (r.wall != RunWall.main) return true;
       final s = c.atEnd ? r.end - catalog.tallWidthMm : r.start;
-      return !_windowZones.any((z) => z.overlaps(s, s + catalog.tallWidthMm));
+      return !_zonesOn(r.wall)
+          .any((z) => z.overlaps(s, s + catalog.tallWidthMm));
     }).toList();
 
     final target = _sinkTargetUnfolded();
@@ -616,8 +628,8 @@ class _VariantBuilder {
   }();
 
   bool _clearOfWindows(int runIndex, double start, double width) =>
-      _runs[runIndex].wall != RunWall.main ||
-      !_windowZones.any((z) => z.overlaps(start, start + width));
+      !_zonesOn(_runs[runIndex].wall)
+          .any((z) => z.overlaps(start, start + width));
 
   Iterable<_HobOption> _hobOptions(
       _SinkCandidate sink, Map<int, _Span> usable) sync* {
@@ -881,8 +893,8 @@ class _VariantBuilder {
           'Ceiling is too low for wall cabinets at the standard mounting height.');
       return const [];
     }
-    final mainBlocked = <_Span>[
-      for (final o in room.openings)
+    List<_Span> openingsOn(bool onReturn) => [
+      for (final o in room.openings.where((o) => o.onReturn == onReturn))
         if (o.type == OpeningType.door)
           _Span(o.leftMm - rules.doorClearanceMm,
               o.rightMm + rules.doorClearanceMm)
@@ -891,6 +903,8 @@ class _VariantBuilder {
           _Span(o.leftMm - rules.windowClearanceMm,
               o.rightMm + rules.windowClearanceMm),
     ];
+    final mainBlocked = openingsOn(false);
+    final returnBlocked = openingsOn(true);
 
     const counterKinds = {
       ModuleKind.base,
@@ -935,7 +949,7 @@ class _VariantBuilder {
         }
       }
       final blocked = [
-        if (wall == RunWall.main) ...mainBlocked,
+        ...(wall == RunWall.main ? mainBlocked : returnBlocked),
         for (final h in onWall.where((m) => m.kind == ModuleKind.hob))
           _Span(h.startMm, h.endMm),
       ];

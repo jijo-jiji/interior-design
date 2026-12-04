@@ -68,7 +68,8 @@ void _expectValid(KitchenRoom room, LayoutVariant v) {
     final lowWindow = !isDoor && o.floorMm < _catalog.counterHeightMm;
     if (!isDoor && !lowWindow) continue;
     final clr = isDoor ? _rules.doorClearanceMm : 0.0;
-    for (final m in floor.where((m) => m.wall == RunWall.main)) {
+    final wall = o.onReturn ? RunWall.returnWall : RunWall.main;
+    for (final m in floor.where((m) => m.wall == wall)) {
       expect(_overlaps(m.startMm, m.endMm, o.leftMm - clr, o.rightMm + clr),
           isFalse,
           reason: '$reason ${m.label} blocks a ${o.type.name}');
@@ -76,7 +77,8 @@ void _expectValid(KitchenRoom room, LayoutVariant v) {
   }
 
   final windowZones = [
-    for (final o in room.openings.where((o) => o.type == OpeningType.window))
+    for (final o in room.openings
+        .where((o) => o.type == OpeningType.window && !o.onReturn))
       (
         o.leftMm - _rules.windowClearanceMm,
         o.rightMm + _rules.windowClearanceMm
@@ -145,8 +147,8 @@ void _expectValid(KitchenRoom room, LayoutVariant v) {
       expect(_overlaps(w.startMm, w.endMm, m.startMm, m.endMm), isFalse,
           reason: '$reason ${w.label} over ${m.label}');
     }
-    if (w.wall != RunWall.main) continue;
     for (final o in room.openings) {
+      if (o.onReturn != (w.wall == RunWall.returnWall)) continue;
       final inBand = o.type == OpeningType.door ||
           (o.floorMm < _catalog.wallBandTopMm &&
               o.topMm > _catalog.wallMountMm);
@@ -257,6 +259,60 @@ void main() {
           reason: v.key);
       _expectCovered(v, 0, room.mainWallMm);
     }
+  });
+
+  group('a window on the return wall', () {
+    // Wall A of a step-by-step measure: 3600 long, a window 1200 from its
+    // left end (the corner is its right end), 1000 wide.
+    final payload = {
+      'wall': {
+        'width_mm': 2400,
+        'height_mm': 2700,
+        'shape': 'lShape',
+        'return_mm': 3600,
+      },
+      'obstacles': [
+        {
+          'type': 'window',
+          'wall': 1,
+          'distance_from_left_mm': 1200,
+          'distance_from_floor_mm': 1050,
+          'width_mm': 1000,
+          'height_mm': 1000,
+        },
+      ],
+    };
+
+    test('is read from the corner, on the return wall', () {
+      final room = KitchenRoom.fromPayload(payload);
+      final o = room.openings.single;
+      expect(o.onReturn, isTrue);
+      expect(o.leftMm, 1400); // 3600 - 1200 - 1000
+    });
+
+    test('has no wall cabinets in front of it', () {
+      final room = KitchenRoom.fromPayload(payload);
+      for (final v in _generator.generateAll(room)) {
+        _expectValid(room, v);
+        final o = room.openings.single;
+        for (final m in v.modules.where(
+            (m) => m.wall == RunWall.returnWall && m.isWallMounted)) {
+          expect(
+              _overlaps(m.startMm, m.endMm, o.leftMm - _rules.windowClearanceMm,
+                  o.rightMm + _rules.windowClearanceMm),
+              isFalse,
+              reason: '${v.key} ${m.label} covers the window');
+        }
+      }
+    });
+
+    test('is ignored without a return wall', () {
+      final room = KitchenRoom.fromPayload({
+        ...payload,
+        'wall': {'width_mm': 2400, 'height_mm': 2700},
+      });
+      expect(room.openings, isEmpty);
+    });
   });
 
   test('keeps cabinets clear of a door and splits the run around it', () {

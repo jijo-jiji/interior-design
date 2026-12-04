@@ -27,6 +27,9 @@ Map<ClientPart, String?> clientParts(Map<String, dynamic> client) {
   final total = (client['total_price'] as num? ?? 0).toDouble();
   final wall = client['wall'] is Map ? client['wall'] as Map : const {};
   final width = wall['width_mm'] is num ? (wall['width_mm'] as num).round() : null;
+  final back = wall['shape'] == 'lShape' && wall['return_mm'] is num
+      ? (wall['return_mm'] as num).round()
+      : 0;
   final quoted = !fileOnly && status != ProjectStatus.draft;
   return {
     ClientPart.picture: pictures == 0
@@ -42,7 +45,7 @@ Map<ClientPart, String?> clientParts(Map<String, dynamic> client) {
           ].join(' · '),
     ClientPart.measure: fileOnly
         ? (client['measured'] == true ? 'Walls measured' : null)
-        : 'Walls measured${width == null ? '' : ' · main wall $width mm'}',
+        : 'Walls measured${width == null ? '' : back > 0 ? ' · $width + $back mm, L-shape' : ' · $width mm'}',
     ClientPart.design: fileOnly
         ? null
         : '${CPQEngine.styleNames[style] ?? style} · ${cabinetCountLabel(cabinets)}',
@@ -272,8 +275,10 @@ class _ClientScreenState extends State<ClientScreen> {
             title: 'Measure',
             done: parts[ClientPart.measure],
             hint: measure == null
-                ? 'The quote is sent: its sizes stay as they are.'
-                : 'Each wall step by step: windows, pipes, sockets and doors.',
+                ? 'The deposit is paid: the sizes stay as they are.'
+                : status == ProjectStatus.quote
+                    ? 'The quote is sent. Found a wrong size? Measure again to revise it.'
+                    : 'Each wall step by step: windows, pipes, sockets and doors.',
             action: measure == null
                 ? null
                 : parts[ClientPart.measure] == null

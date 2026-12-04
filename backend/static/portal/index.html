@@ -216,6 +216,10 @@
     let scene, camera, renderer, controls;
     let project = null;
     let currentStyle = 'japandi';
+    // The same colours as the app's 3D (assets/3d/index.html CABINET_COLOURS).
+    const CABINET_COLOURS = { white_matte: 0xf4f4f1, sage_green: 0xa7b5a0, navy: 0x2b3a55,
+                              light_oak: 0xe2c49c, walnut: 0x7a5a44, charcoal: 0x40454e };
+    const HANDLE_COLOURS = { brushed_brass: 0xc9a24f, matte_black: 0x1b1b1d, stainless: 0xb7bcc2, none: 0x999999 };
     const urlParams = new URLSearchParams(window.location.search);
     const quoteId = urlParams.get('quote_id') || urlParams.get('id') || 'QT-992AC14B';
     // The client's own link (/c/<token>) opens without a login; ?id= is the office's.
@@ -391,7 +395,14 @@
       const H = (wall.height_mm || 2700) * 0.001;
       const D = (wall.depth_mm || 150) * 0.001;
 
-      const colors = STYLE_PRESETS[currentStyle] || STYLE_PRESETS.japandi;
+      const colors = Object.assign({}, STYLE_PRESETS[currentStyle] || STYLE_PRESETS.japandi);
+      // The cabinets' colour and handles the salesperson chose (as in the AI
+      // picture), on the design as quoted; other finishes tried here show their own.
+      const look = project.scene || {};
+      if (currentStyle === (project.style_archetype || 'japandi')) {
+        if (CABINET_COLOURS[look.colour]) colors.base = colors.wallCab = CABINET_COLOURS[look.colour];
+        if (HANDLE_COLOURS[look.handles] !== undefined) colors.handle = HANDLE_COLOURS[look.handles];
+      }
 
       // Main Wall Mesh
       const wallGeo = new THREE.BoxGeometry(W, H, D);
@@ -494,7 +505,10 @@
 
         // Update Wall Info
         const wall = project.wall || {};
-        document.getElementById('wall-dim-label').textContent = `${(wall.width_mm || 4000).toLocaleString()}mm`;
+        // Both walls of an L: a client who measures the room finds each one.
+        const back = wall.shape === 'lShape' && wall.return_mm > 0 ? wall.return_mm : 0;
+        const dims = [wall.width_mm || 4000].concat(back ? [back] : []);
+        document.getElementById('wall-dim-label').textContent = dims.map(n => n.toLocaleString()).join(' + ') + 'mm';
         document.getElementById('wall-shape-label').textContent = wall.shape === 'lShape' ? 'L-Shape Corner' : (wall.shape === 'galley' ? 'Galley Double' : 'Single Straight');
         document.getElementById('cab-count-label').textContent = `${(project.placed_cabinets || []).length} Custom Units`;
 
