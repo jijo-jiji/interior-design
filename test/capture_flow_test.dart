@@ -361,10 +361,13 @@ void main() {
           () => Future<void>.delayed(const Duration(milliseconds: 100)));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
-      expect(find.textContaining("The camera didn't start"), findsOneWidget);
+      // In the bar, and on the screen where the preview would be.
+      expect(find.textContaining("The camera didn't start"), findsNWidgets(2));
       expect(find.textContaining('Exception'), findsNothing);
       expect(find.widgetWithText(SnackBarAction, 'Gallery'), findsOneWidget);
       expect(find.byTooltip('Back'), findsOneWidget);
+      // No spinner left turning: the message is there instead.
+      expect(find.byType(CircularProgressIndicator), findsNothing);
       await tester.pump(const Duration(seconds: 10));
     });
   });

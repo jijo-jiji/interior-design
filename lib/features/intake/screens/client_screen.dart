@@ -275,8 +275,10 @@ class _ClientScreenState extends State<ClientScreen> {
             title: 'Measure',
             done: parts[ClientPart.measure],
             hint: measure == null
-                ? 'The quote is sent: its sizes stay as they are.'
-                : 'Each wall step by step: windows, pipes, sockets and doors.',
+                ? 'The deposit is paid: the sizes stay as they are.'
+                : status == ProjectStatus.quote
+                    ? 'The quote is sent. Found a wrong size? Measure again to revise it.'
+                    : 'Each wall step by step: windows, pipes, sockets and doors.',
             action: measure == null
                 ? null
                 : parts[ClientPart.measure] == null

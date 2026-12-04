@@ -70,6 +70,34 @@ How:
 
 ## Smoother on site (what slows the salesperson down)
 
+**Done (5 December 2026), checked in the app at tablet size**, except the
+"left or right corner?" choice in 8: the 3D design only builds an L with
+its return on the left, so offering the choice would draw the wrong
+kitchen. That needs the 3D first.
+
+- 5: "Making the picture, about 3 min… 0:12" with a bar in the button,
+  from the chosen quality's time; "Taking longer than usual" past 1.5×
+  (the first picture after a pause loads the AI and took over 5 minutes).
+  The scroll to the picture was already there.
+- 6: one-line paint help, the prompt hidden in the app, "Make 3 versions
+  to choose from (about 9 min)". Bahasa Melayu updated.
+- 7: "Full screen" on the before/after; inside the app's frame it fills
+  the frame.
+- 8: a new wall starts with the last wall's height and says so; pipes,
+  gas, sockets and switches have a ring in the 3D.
+- 9: the 3D shrinks to a strip while a size is typed. It grows back after
+  a short wait: at once, the page jumped and the tap on "+ Next wall"
+  missed.
+- 10: zooming out stops at about three kitchen-lengths (a floor plan view
+  allows more); a **Fit** button beside the styles.
+- 11: a sent quote can be measured again, after "Revise the sent quote?".
+  Saving keeps the number and the client's link. Deposit paid: locked.
+- 12: "Save quote"; in "Quote saved", **Send to WhatsApp** is the main
+  button, then Done.
+- 13: a name or phone already in the list offers "Open their page".
+- 14: the camera message floats above the buttons, and stays on the
+  screen in place of the spinner.
+
 5. **"Rendering on your GPU… 1:12".** The salesperson has no GPU, and it
    doesn't say how long. Say "Making the picture, usually about 3 minutes"
    with a progress bar. When the picture is ready, scroll to it. It appears

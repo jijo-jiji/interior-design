@@ -63,7 +63,7 @@ void main() {
 
   testWidgets('a quote can be saved without a signature', (tester) async {
     await pumpSheet(tester, clientName: 'Puan Aminah');
-    await tapButton(tester, 'Save & send quote');
+    await tapButton(tester, 'Save quote');
 
     expect(calls, hasLength(1));
     expect(calls.single.name, 'Puan Aminah');
@@ -73,7 +73,7 @@ void main() {
 
   testWidgets('the client name is required', (tester) async {
     await pumpSheet(tester);
-    await tapButton(tester, 'Save & send quote');
+    await tapButton(tester, 'Save quote');
 
     expect(calls, isEmpty);
     expect(find.text("Enter the client's name."), findsOneWidget);
@@ -106,7 +106,7 @@ void main() {
         (tester) async {
       await pumpSheet(tester, clientName: 'Puan Aminah');
       expect(find.text('Keep the wall photo'), findsNothing);
-      await tapButton(tester, 'Save & send quote');
+      await tapButton(tester, 'Save quote');
       expect(calls.single.keepWallPhoto, isFalse);
     });
 
@@ -115,14 +115,14 @@ void main() {
       expect(find.text('Keep the wall photo'), findsOneWidget);
       expect(find.textContaining('Never shared; deleted on request.'),
           findsOneWidget);
-      await tapButton(tester, 'Save & send quote');
+      await tapButton(tester, 'Save quote');
       expect(calls.single.keepWallPhoto, isTrue);
     });
 
     testWidgets('the client can say no', (tester) async {
       await pumpSheet(tester, clientName: 'Puan Aminah', fromWallPhoto: true);
       await tapButton(tester, 'Keep the wall photo');
-      await tapButton(tester, 'Save & send quote');
+      await tapButton(tester, 'Save quote');
       expect(calls.single.keepWallPhoto, isFalse);
     });
   });

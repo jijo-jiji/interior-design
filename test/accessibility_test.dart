@@ -198,7 +198,7 @@ void main() {
       });
 
       // A label colour inside a button overrides the button's own text
-      // colour (this hid "Save & send quote" as dark-on-dark). Checks every
+      // colour (this hid "Save quote" as dark-on-dark). Checks every
       // button, including ones scrolled off-screen.
       testWidgets("button labels keep the button's text colour",
           (tester) async {

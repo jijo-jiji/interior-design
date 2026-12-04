@@ -333,7 +333,7 @@ function initScene() {
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
   controls.minDistance = 0.2;
-  controls.maxDistance = 50;
+  controls.maxDistance = kitchenMaxDistance || 12; // set again for each kitchen
   controls.maxPolarAngle = Math.PI / 2;
 
   // ── Daylight: soft sky fill + one warm key light (window side) with shadows.
@@ -634,6 +634,10 @@ function buildWallShell(wallData, allObstacles) {
   scene.add(wallGroup);
   currentWallW = W;
   currentWallH = H;
+  // Zooming out stops a few kitchen-lengths away: further, the kitchen is a
+  // stamp in the middle of the screen and hard to find again.
+  kitchenMaxDistance = Math.max(8, 3 * Math.max(W, H, currentWallDepth));
+  if (controls) controls.maxDistance = kitchenMaxDistance; // a plan view sets its own after this
 
   // Doors and windows (a hidden door is a leaf flush with the wall). The index
   // is the one in the app's list (main wall first, then the return wall).
@@ -784,6 +788,7 @@ window.setWallWork = function(json) {
 };
 
 let currentWallW = 4, currentWallH = 2.7;
+var kitchenMaxDistance; // var, no value here: the walls may be built before this line runs
 
 window.resetFrontView = function() {
   if (!controls || !camera) return;
@@ -3352,6 +3357,7 @@ window.setRoomView = function(view) {
   }
   const plan = scenePayload.floor_plan;
   if (view === 'kitchen' || !plan) {
+    controls.maxDistance = kitchenMaxDistance || 12;
     window.resetFrontView();
     return;
   }
@@ -3381,10 +3387,12 @@ window.setRoomView = function(view) {
   const shownHalf = Math.atan(Math.tan(vHalf) * 0.5);
   const across = w * MM;
   const deep = d * MM * Math.sin(elevation) + currentWallH * Math.cos(elevation);
-  const dist = Math.min(controls.maxDistance * 0.95, 1.1 * Math.max(
+  const dist = Math.min(50 * 0.95, 1.1 * Math.max(
     across / 2 / Math.tan(hHalf),
     deep / 2 / Math.tan(shownHalf),
   ));
+  // The plan can be bigger than the kitchen: room to zoom out a little past it.
+  controls.maxDistance = Math.max(kitchenMaxDistance || 12, dist * 1.6);
   controls.target.set(sx, 0, sz);
   camera.position.set(sx, dist * Math.sin(elevation), sz + dist * Math.cos(elevation));
   controls.update();

@@ -16,6 +16,7 @@ import '../../../shared/theme.dart';
 import '../../catalog/catalog_repository.dart';
 import '../../viewer/models/cpq_engine.dart';
 import '../../viewer/utils/offline_store.dart';
+import '../../viewer/utils/proposal_delivery.dart';
 import '../../visualize/ai_picture_screen.dart';
 import '../../visualize/measure_flow.dart';
 import '../providers/consultation_provider.dart';
@@ -84,12 +85,15 @@ class _IntakeHubScreenState extends ConsumerState<IntakeHubScreen> {
         client: client,
         reload: _reloadClient,
         onPicture: _pictureFor,
-        // A sent quote keeps its sizes: only drafts are measured again.
+        // A sent quote can be measured again (it asks first); once the
+        // deposit is paid the sizes stay as they are.
         onMeasure: (c) => c['file_only'] == true
             ? _designForFile
-            : ProjectStatus.of(c) == ProjectStatus.draft
-                ? _measureClient
-                : null,
+            : switch (ProjectStatus.of(c)) {
+                ProjectStatus.draft => _measureClient,
+                ProjectStatus.quote => _remeasureSentQuote,
+                ProjectStatus.deposit => null,
+              },
         onDesign: _openProject,
       ),
     );
@@ -128,15 +132,49 @@ class _IntakeHubScreenState extends ConsumerState<IntakeHubScreen> {
     await AiPictureScreen.open(context, id);
   }
 
-  /// "Quick picture": the client's name, then their room photo, a look and
-  /// the picture, then their page, where measuring carries on.
-  Future<void> _quickPicture() async {
+  /// Who the new client is. When the name or phone is already in the list
+  /// (the client called back), offers their page instead of a second file;
+  /// null when that page was opened or the sheet was closed.
+  Future<Consultation?> _askNewClient() async {
     final c = await showModalBottomSheet<Consultation>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => const _NewClientSheet(),
     );
+    if (c == null || !mounted) return null;
+    final found = sameClient(_projects, c.clientName, c.clientPhone);
+    if (found == null) return c;
+    final name = (found['client_name'] as String? ?? '').trim();
+    final phone = (found['client_phone'] as String? ?? '').trim();
+    final open = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Already a client'),
+        content: Text('${[name, phone].where((s) => s.isNotEmpty).join(', ')}\n\n'
+            'Open their page, or start a new client anyway?'),
+        actions: [
+          TextButton(
+              key: const Key('new-client-anyway'),
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('New client anyway')),
+          FilledButton(
+              key: const Key('open-existing-client'),
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Open their page')),
+        ],
+      ),
+    );
+    if (!mounted || open == null) return null;
+    if (!open) return c;
+    await _openClient(found);
+    return null;
+  }
+
+  /// "Quick picture": the client's name, then their room photo, a look and
+  /// the picture, then their page, where measuring carries on.
+  Future<void> _quickPicture() async {
+    final c = await _askNewClient();
     if (c == null || !mounted) return;
     final clientId = await MeasureFlow.clientFile(c.quoteId, {
       'client_name': c.clientName,
@@ -260,12 +298,7 @@ class _IntakeHubScreenState extends ConsumerState<IntakeHubScreen> {
 
   /// Asks who the design is for, then starts the chosen way of measuring.
   Future<void> _startNewClient(Future<void> Function() measure) async {
-    final consultation = await showModalBottomSheet<Consultation>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => const _NewClientSheet(),
-    );
+    final consultation = await _askNewClient();
     if (consultation == null || !mounted) return;
     ref.read(consultationProvider.notifier).state = consultation;
     await measure();
@@ -324,6 +357,31 @@ class _IntakeHubScreenState extends ConsumerState<IntakeHubScreen> {
     if (clientId == null) return _offline();
     await MeasureFlow.measureThenDesign(context, clientId, quoteId: quoteId, project: project);
     if (mounted) _fetchProjects();
+  }
+
+  /// A wrong size found after the quote went out. Measuring again changes
+  /// nothing until the design is saved: then the quote, its PDF and the
+  /// client's link show the new sizes and price.
+  Future<void> _remeasureSentQuote(Map<String, dynamic> project) async {
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Revise the sent quote?'),
+        content: const Text('Measure again, then save the design: the quote '
+            "keeps its number, and its price, PDF and the client's link "
+            'change to the new sizes. Send it to the client again after.\n\n'
+            'Until you save, the sent quote stays as it is.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Measure again')),
+        ],
+      ),
+    );
+    if (go == true && mounted) await _measureClient(project);
   }
 
   void _offline() => MeasureFlow.say(context,
@@ -1430,3 +1488,25 @@ Map<String, dynamic> fileOnlyClient(Map<String, dynamic> file) => {
       'status': ProjectStatus.draft.name,
       'updated_at': file['updated'],
     };
+
+/// The client in [clients] with this phone number (however it was typed) or,
+/// failing that, this name (case and spaces aside); null when none.
+@visibleForTesting
+Map<String, dynamic>? sameClient(
+    List<Map<String, dynamic>> clients, String name, String phone) {
+  final number = ProposalDelivery.whatsAppNumber(phone);
+  if (number.isNotEmpty) {
+    final byPhone = clients
+        .where((p) =>
+            ProposalDelivery.whatsAppNumber(p['client_phone'] as String? ?? '') ==
+            number)
+        .firstOrNull;
+    if (byPhone != null) return byPhone;
+  }
+  String key(String s) => s.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+  final wanted = key(name);
+  if (wanted.isEmpty) return null;
+  return clients
+      .where((p) => key(p['client_name'] as String? ?? '') == wanted)
+      .firstOrNull;
+}

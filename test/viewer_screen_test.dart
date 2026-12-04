@@ -1332,7 +1332,7 @@ void main() {
 
       await tester.tap(find.text('Quote'));
       await tester.pumpAndSettle();
-      final send = find.text('Save & send quote');
+      final send = find.text('Save quote');
       await tester.ensureVisible(send);
       await tester.tap(send);
       await tester.pump();
@@ -1584,7 +1584,7 @@ void main() {
 
       await tester.tap(find.text('Quote'));
       await tester.pumpAndSettle();
-      final send = find.text('Save & send quote');
+      final send = find.text('Save quote');
       await tester.ensureVisible(send);
       await tester.tap(send);
       await tester.pump();

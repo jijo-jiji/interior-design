@@ -202,6 +202,15 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
   /// 'kitchen', 'room' or 'house': how much of the plan the 3D shows.
   String _roomView = 'kitchen';
 
+  /// The whole kitchen (or the plan around it) back on screen.
+  void _fitView() {
+    if (_roomView != 'kitchen') {
+      _scene.runJavaScript("setRoomView('$_roomView')");
+    } else {
+      _framePanel(reframe: true);
+    }
+  }
+
   void _setRoomView(String view) {
     setState(() => _roomView = view);
     _scene.runJavaScript("setRoomView('$view')");
@@ -2081,7 +2090,7 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
           children: [
             Text(
               sent
-                  ? 'Saved and sent to the office.'
+                  ? 'Saved at the office. Now send it to the client.'
                   : "Saved on this phone. It will be sent to the office when "
                       "you're back online.",
               style: context.textTheme.bodyMedium
@@ -2119,11 +2128,6 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
           ],
         ),
         actions: [
-          TextButton.icon(
-            onPressed: () => _sendToWhatsApp(total: total, sent: sent),
-            icon: const Icon(Icons.chat_outlined, size: 18),
-            label: const Text('Send to WhatsApp'),
-          ),
           // Only once the office has made the signed PDF.
           if (sent && pdfUrl.isNotEmpty)
             TextButton.icon(
@@ -2135,7 +2139,7 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
             onPressed: () => Navigator.pop(dialogContext),
             child: const Text('Back to design'),
           ),
-          ElevatedButton(
+          TextButton(
             onPressed: () {
               Navigator.pop(dialogContext);
               ref.read(consultationProvider.notifier).state = null;
@@ -2147,7 +2151,13 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
                 router.pop();
               }
             },
-            child: const Text('New client'),
+            child: const Text('Done'),
+          ),
+          // The main step now: nothing has reached the client yet.
+          ElevatedButton.icon(
+            onPressed: () => _sendToWhatsApp(total: total, sent: sent),
+            icon: const Icon(Icons.chat_outlined, size: 18),
+            label: const Text('Send to WhatsApp'),
           ),
         ],
       ),
@@ -2538,10 +2548,11 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // ── Style ──────────────────────────────────────────────
+                  // ── Style, and Fit ─────────────────────────────────────
                   // Only as wide as the pills, so the 3D view beside them
                   // stays draggable in the browser.
-                  Align(
+                  Row(children: [
+                  Expanded(child: Align(
                     alignment: AlignmentDirectional.centerStart,
                     child: SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
@@ -2584,7 +2595,21 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
                         ),
                       ),
                     ),
+                  )),
+                  const SizedBox(width: 8),
+                  // Back to the whole kitchen after zooming or turning it.
+                  PointerShield(
+                    child: Tooltip(
+                      message: 'Fit the kitchen to the screen',
+                      child: ActionChip(
+                        avatar: const Icon(Icons.fit_screen_rounded, size: 18),
+                        label: const Text('Fit'),
+                        backgroundColor: AppTheme.surface,
+                        onPressed: _fitView,
+                      ),
+                    ),
                   ),
+                  ]),
 
                   // ── Kitchen / Room / House (rooms read off a floor plan)
                   if (_floorPlan != null) ...[

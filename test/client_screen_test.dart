@@ -127,8 +127,9 @@ void main() {
 
       expect(find.byKey(const Key('part-picture')), findsOneWidget);
       expect(find.text('2 pictures'), findsOneWidget);
-      // A sent quote keeps its sizes.
-      expect(find.text('The quote is sent: its sizes stay as they are.'), findsOneWidget);
+      // A sent quote can still be measured again, to revise it.
+      expect(find.text('The quote is sent. Found a wrong size? Measure again to revise it.'),
+          findsOneWidget);
       expect(find.byKey(const Key('client-lang-en')), findsOneWidget);
 
       await tester.tap(find.text('Open the 3D design'));
