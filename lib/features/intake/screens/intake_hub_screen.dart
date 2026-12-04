@@ -373,6 +373,12 @@ class _IntakeHubScreenState extends ConsumerState<IntakeHubScreen> {
       'placed_cabinets': project['placed_cabinets'] ?? [],
       'style_archetype': project['style_archetype'] ?? 'japandi',
       'benchtop_material': project['benchtop_material'],
+      // Its look (doors, colour, handles…), pipes and points, and wall finish:
+      // left out, a reopened design lost them, and saving it again lost them
+      // for good.
+      if (project['scene'] case final Map scene) 'scene': scene,
+      if (project['site_points'] case final List points) 'site_points': points,
+      if (project['wall_finish'] case final Map finish) 'wall_finish': finish,
       'client_name': project['client_name'] ?? '',
       'client_phone': project['client_phone'] ?? '',
       'client_email': project['client_email'] ?? '',

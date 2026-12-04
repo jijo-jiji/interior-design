@@ -169,6 +169,15 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
   /// carry a `work` key and are priced.
   late List<Map<String, dynamic>> _obstacles;
 
+  /// The windows and doors on an L-shape's return wall (`wall: 1`, measured
+  /// step by step). The wall card edits the main wall only, so these are
+  /// kept apart from [_obstacles] and go with it to the layout, the 3D and
+  /// the quote.
+  List<Map<String, dynamic>> _sideOpenings = [];
+
+  /// Both walls' windows and doors, as saved and drawn.
+  List<Map<String, dynamic>> get _allOpenings => [..._obstacles, ..._sideOpenings];
+
   /// The wall's finish from the wall card ({kind, area_m2, colour}), or null.
   Map<String, dynamic>? _wallFinish;
 
@@ -237,10 +246,12 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
     try {
       parsed = jsonDecode(widget.jsonPayload) as Map<String, dynamic>;
       _wallData = parsed['wall'] as Map<String, dynamic>? ?? {};
-      _obstacles = [
+      final openings = [
         for (final o in parsed['obstacles'] as List<dynamic>? ?? const [])
           Map<String, dynamic>.from(o as Map),
       ];
+      _obstacles = [for (final o in openings) if (o['wall'] != 1) o];
+      _sideOpenings = [for (final o in openings) if (o['wall'] == 1) o];
       final finish = parsed['wall_finish'];
       _wallFinish = finish is Map ? Map<String, dynamic>.from(finish) : null;
       _sitePoints = SitePoints.read(parsed['site_points']);
@@ -287,7 +298,7 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
     // Balanced variant; a restored draft keeps its own cabinets.
     if (parsed != null) {
       try {
-        _layOut(KitchenRoom.fromPayload({...parsed, 'obstacles': _obstacles}));
+        _layOut(KitchenRoom.fromPayload({...parsed, 'obstacles': _allOpenings}));
         final initial = _variants.where(
             (v) => v.tier == LayoutTier.balanced && v.modules.isNotEmpty);
         if (_placedCabinets.isEmpty && initial.isNotEmpty) {
@@ -427,14 +438,27 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
                       style: context.textTheme.titleMedium),
                   const SizedBox(height: 4),
                   Text(
-                    'How it is shown in 3D and in the pictures. None of this '
-                    'changes the price.',
+                    'How it is shown in 3D and in the AI pictures. None of '
+                    'this changes the price.',
                     style: context.textTheme.bodySmall
                         ?.copyWith(color: context.colors.onSurfaceVariant),
                   ),
                   const SizedBox(height: 14),
                   choices('Doors', SceneLook.doorOptions, _look.doors,
                       (v) => change(_look.copyWith(doors: v))),
+                  // "As the style" first: the style chips' own colours.
+                  choices(
+                      'Cabinet colour',
+                      {'': 'As the style', ...SceneLook.colourOptions},
+                      _look.colour ?? '',
+                      (v) => change(
+                          _look.copyWith(colour: () => v.isEmpty ? null : v))),
+                  choices(
+                      'Handles',
+                      {'': 'As the style', ...SceneLook.handleOptions},
+                      _look.handles ?? '',
+                      (v) => change(
+                          _look.copyWith(handles: () => v.isEmpty ? null : v))),
                   choices(
                       'Backsplash',
                       SceneLook.backsplashOptions,
@@ -603,7 +627,7 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
       'quote_id': _quoteId,
       'status': _status.name,
       'wall': _wallData,
-      'obstacles': _obstacles,
+      'obstacles': _allOpenings,
       if (_sitePoints.isNotEmpty) 'site_points': _sitePoints,
       if (_wallFinish != null) 'wall_finish': _wallFinish,
       if (_floorPlan != null) 'floor_plan': _floorPlan,
@@ -706,7 +730,7 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
 
   /// The wall as the app has it, to the 3D page.
   Future<void> _pushWallWork() => _scene.runJavaScript('setWallWork(${jsonEncode(
-      jsonEncode({'obstacles': _obstacles, 'wall_finish': _wallFinish}))})');
+      jsonEncode({'obstacles': _allOpenings, 'wall_finish': _wallFinish}))})');
 
   /// The wall's pipes and points, to the 3D page.
   Future<void> _pushSitePoints() => _scene.runJavaScript(
@@ -729,7 +753,7 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
     final payload = _payload;
     if (payload == null) return;
     try {
-      _layOut(KitchenRoom.fromPayload({...payload, 'obstacles': _obstacles}));
+      _layOut(KitchenRoom.fromPayload({...payload, 'obstacles': _allOpenings}));
     } catch (_) {
       _variants = const [];
       _widthChecks = const {};
@@ -884,7 +908,9 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
       points: [
         for (final p in _sitePoints)
           WallPointItem(
-            name: SitePoints.nameOf(p),
+            name: p['wall'] == 1
+                ? '${SitePoints.nameOf(p)} (side wall)'
+                : SitePoints.nameOf(p),
             fromLeftMm: (p['from_left_mm'] as num).toDouble(),
             fromFloorMm: (p['from_floor_mm'] as num).toDouble(),
           ),
@@ -1229,7 +1255,8 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
     if (!_priceVisible || next == null) return null;
     final then = CPQEngine.calculate(
       placedCabinets: next,
-      obstacles: obstacles ?? _obstacles,
+      // Both walls' windows: each one is priced (the server does the same).
+      obstacles: [...obstacles ?? _obstacles, ..._sideOpenings],
       styleArchetype: _currentStyle,
       benchtopMaterial: _benchtopMaterial,
       catalog: _catalog,
@@ -1495,8 +1522,14 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
 
   void _switchStyle(String styleKey) {
     if (_currentStyle == styleKey) return;
-    setState(() => _currentStyle = styleKey);
+    // A style tapped shows its own colours and handles.
+    final look = _look.copyWith(colour: () => null, handles: () => null);
+    setState(() {
+      _currentStyle = styleKey;
+      _look = look;
+    });
     _scene.runJavaScript("applyStyleArchetype('$styleKey')");
+    _applyLook();
     HapticFeedback.lightImpact();
     _scheduleSave();
   }
@@ -1504,7 +1537,7 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
   CPQSummary get _cpqSummary {
     return CPQEngine.calculate(
       placedCabinets: _placedCabinets,
-      obstacles: _obstacles,
+      obstacles: _allOpenings,
       styleArchetype: _currentStyle,
       benchtopMaterial: _benchtopMaterial,
       catalog: _catalog,

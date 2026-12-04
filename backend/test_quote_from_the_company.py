@@ -157,6 +157,16 @@ def test_the_pdf_says_who_it_is_from_and_who_made_it():
     assert "demo_agent_01" not in text
 
 
+def test_the_pdf_says_both_walls_of_an_l_and_the_cabinets_colour():
+    ali = client("ali@mine.test")
+    send(ali, "QT-PDF-L", style_archetype="minimalist",
+         wall={"width_mm": 2400, "height_mm": 2700, "depth_mm": 150, "shape": "lShape", "return_mm": 3600},
+         scene={"doors": "shaker", "colour": "white_matte", "handles": "brushed_brass"})
+    text = pdf_text(ali, "QT-PDF-L")
+    assert "2,400 mm + 3,600 mm (L-shape), 2,700 mm high" in text
+    assert "Modern Minimalist, Pure white, Brushed brass handles" in " ".join(text.split())
+
+
 def test_the_clients_page_says_who_it_is_from():
     client("me@mine.test").put("/api/visualize/auth/company", json=DETAILS)
     sent = send(client("ali@mine.test"), "QT-PAGE-1")

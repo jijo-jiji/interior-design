@@ -598,8 +598,10 @@ def test_one_measured_wall_is_the_main_wall_with_its_windows_doors_and_points():
                {"type": "water_heater", "from_left": 100, "from_floor": 1800, "width": 400, "height": 600}])]})
     assert d["wall"] == {"width_mm": 3600.0, "height_mm": 2650.0, "depth_mm": 150.0, "shape": "singleWall", "return_mm": 0.0}
     assert d["obstacles"] == [
-        {"type": "window", "distance_from_left_mm": 1200, "distance_from_floor_mm": 1050, "width_mm": 1000, "height_mm": 1100},
-        {"type": "door", "distance_from_left_mm": 2700, "distance_from_floor_mm": 0.0, "width_mm": 800, "height_mm": 2100.0}]
+        {"type": "window", "wall": 0, "distance_from_left_mm": 1200, "distance_from_floor_mm": 1050,
+         "width_mm": 1000, "height_mm": 1100},
+        {"type": "door", "wall": 0, "distance_from_left_mm": 2700, "distance_from_floor_mm": 0.0,
+         "width_mm": 800, "height_mm": 2100.0}]
     assert d["site_points"] == [{"kind": "gas", "wall": 0, "from_left_mm": 2000, "from_floor_mm": 600},
                                 {"kind": "water_heater", "wall": 0, "from_left_mm": 300, "from_floor_mm": 2100}]
     assert d["notes"] == []
@@ -614,8 +616,20 @@ def test_two_walls_make_an_l_with_wall_b_as_the_main_wall():
         wall("Wall C", 1800)]})
     assert d["wall"]["shape"] == "lShape" and d["wall"]["width_mm"] == 3600 and d["wall"]["return_mm"] == 2000
     assert {(p["kind"], p["wall"]) for p in d["site_points"]} == {("socket", 1), ("drain", 0)}
-    assert d["obstacles"] == []
-    assert any("Wall C" in n for n in d["notes"]) and any("door on Wall A" in n for n in d["notes"])
+    # Wall A's door is on the return wall, from Wall A's own left end, as measured
+    assert d["obstacles"] == [{"type": "door", "wall": 1, "distance_from_left_mm": 100, "distance_from_floor_mm": 0.0,
+                               "width_mm": 800, "height_mm": 2100.0}]
+    assert any("Wall C" in n for n in d["notes"]) and not any("door" in n for n in d["notes"])
+
+
+def test_a_window_on_wall_a_stays_in_the_design_of_an_l():
+    # It used to be dropped without a word: only the main wall's windows were read.
+    d = P.design_from_measure({"walls": [
+        wall("Wall A", 3600, windows=[{"from_left": 1200, "width": 1000, "sill": 1050, "height": 1000}]),
+        wall("Wall B", 2400, windows=[{"from_left": 3000, "width": 1000, "sill": 1050, "height": 1000}])]})
+    assert d["obstacles"] == [{"type": "window", "wall": 1, "distance_from_left_mm": 1200,
+                               "distance_from_floor_mm": 1050, "width_mm": 1000, "height_mm": 1000}]
+    assert d["notes"] == ["A window on Wall B runs past the wall's end, so it isn't in the 3D design."]
 
 
 def test_a_design_needs_the_walls_lengths():
@@ -711,12 +725,22 @@ def test_the_look_picked_for_a_picture_starts_the_design():
     a_made_picture(pid, style="shaker", finish="white_matte", countertop="white_quartz", hardware="none")
     ali.put(f"/api/visualize/projects/{pid}/measure", json={"walls": [{"name": "Wall A", "length": 3000}]})
     look = ali.get(f"/api/visualize/projects/{pid}/design").json()["look"]
+    # The colour and handles as picked: "minimalist" alone has charcoal base cabinets
     assert look == {"style_archetype": "minimalist", "benchtop_material": "quartz_calacatta",
-                    "scene": {"doors": "shaker"}}
+                    "scene": {"doors": "shaker", "colour": "white_matte", "handles": "none"}}
 
 
-def test_a_look_with_no_match_in_the_sales_app_starts_nothing():
-    assert P.sales_look_of({"finish": "navy", "countertop": "oak_butcher", "style": "fluted"}) == {}
+def test_the_designs_colour_and_handles_go_back_to_the_picture():
+    quote = {"style_archetype": "minimalist", "benchtop_material": "quartz_calacatta",
+             "scene": {"doors": "shaker", "colour": "white_matte", "handles": "brushed_brass"}}
+    assert P.look_of(quote) == {"finish": "white_matte", "hardware": "brushed_brass",
+                                "countertop": "white_quartz", "style": "shaker"}
+    # Without them, the style's own, as before
+    assert P.look_of({"style_archetype": "minimalist"})["hardware"] == "none"
+
+
+def test_a_look_with_no_style_match_still_keeps_its_colour():
+    assert P.sales_look_of({"finish": "navy", "countertop": "oak_butcher", "style": "fluted"}) ==         {"scene": {"colour": "navy"}}
     assert P.sales_look_of(None) == {}
     assert P.sales_look_of({"finish": "light_oak", "hardware": "stainless"})["style_archetype"] == "nordic"
 

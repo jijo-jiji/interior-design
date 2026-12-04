@@ -4,7 +4,11 @@ enum KitchenShape { singleWall, lShape }
 
 enum OpeningType { window, door }
 
-/// A window or door on the main wall, in the same units as the scene payload.
+/// A window or door, in the same units as the scene payload.
+///
+/// On the main wall [leftMm] is from the main wall's left end (x = 0). On an
+/// L-shape's return wall ([onReturn]) it is along the return wall from the
+/// main wall's face, the way the generator places return-wall modules.
 class WallOpening {
   const WallOpening({
     required this.type,
@@ -12,9 +16,11 @@ class WallOpening {
     required this.floorMm,
     required this.widthMm,
     required this.heightMm,
+    this.onReturn = false,
   });
 
   final OpeningType type;
+  final bool onReturn;
   final double leftMm;
   final double floorMm;
   final double widthMm;
@@ -68,11 +74,19 @@ class KitchenRoom {
     final openings = <WallOpening>[];
     for (final raw in (payload['obstacles'] as List?) ?? const []) {
       final o = (raw as Map).cast<String, dynamic>();
+      final onReturn = o['wall'] == 1;
+      // Without a return wall there is nowhere to put it.
+      if (onReturn && shape != KitchenShape.lShape) continue;
+      final left = num0(o['distance_from_left_mm']);
+      final width = num0(o['width_mm']);
       openings.add(WallOpening(
         type: o['type'] == 'door' ? OpeningType.door : OpeningType.window,
-        leftMm: num0(o['distance_from_left_mm']),
+        onReturn: onReturn,
+        // Measured from the return wall's own left end, as you face it; its
+        // right end is the corner. The generator counts from the corner.
+        leftMm: onReturn ? returnMm - left - width : left,
         floorMm: num0(o['distance_from_floor_mm']),
-        widthMm: num0(o['width_mm']),
+        widthMm: width,
         heightMm: num0(o['height_mm']),
       ));
     }

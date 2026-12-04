@@ -484,7 +484,20 @@ function buildWall(wallData, obstacles) {
 // The wall itself, its doors and windows: built again when the app's wall
 // card adds, moves or resizes an opening, without touching the cabinets or
 // the camera.
-function buildWallShell(wallData, obstacles) {
+// An L-shape's return wall (`wall: 1`) has its own windows, doors and points,
+// each measured from that wall's left end as you face it; its right end is the
+// corner. Along the return wall (z) that is from the main wall's inner face.
+const onSideWall = o => o && o.wall === 1;
+function sideZ(wallData, fromLeftMm, widthMm) {
+  const D = wallData.depth_mm * MM;
+  return D + ((wallData.return_mm || 0) - fromLeftMm - (widthMm || 0)) * MM;
+}
+
+function buildWallShell(wallData, allObstacles) {
+  const shapeName = wallData.shape || 'singleWall';
+  const hasReturn = shapeName === 'lShape' && wallData.return_mm > 0;
+  const obstacles = allObstacles.filter(o => !onSideWall(o));
+  const sideObstacles = hasReturn ? allObstacles.filter(onSideWall) : [];
   // Remove any existing wall meshes
   scene.children
     .filter(o => o.userData.isWall || o.userData.isObstacleMarker)
@@ -574,13 +587,35 @@ function buildWallShell(wallData, obstacles) {
     // Sits just outside the measured main-wall width (its inner face is at
     // x = -W/2) and runs from the back of the main wall, so both measured
     // lengths are clear interior space for cabinets.
-    const returnGeo = new THREE.BoxGeometry(D, H, D + returnMm);
-    const returnMesh = new THREE.Mesh(returnGeo, sideMat);
-    returnMesh.userData.ownMaterial = true;
-    returnMesh.castShadow = true;
-    returnMesh.receiveShadow = true;
-    returnMesh.position.set(-W / 2 - D / 2, H / 2, (D + returnMm) / 2);
-    wallGroup.add(returnMesh);
+    // A grid of blocks around its windows and doors, like the main wall.
+    const zs = new Set([0, D + returnMm]);
+    const rys = new Set([0, H]);
+    const holes = sideObstacles.map(o => {
+      const z0 = sideZ(wallData, o.distance_from_left_mm, o.width_mm);
+      const y0 = o.distance_from_floor_mm * MM;
+      return [z0, z0 + o.width_mm * MM, y0, y0 + o.height_mm * MM];
+    });
+    holes.forEach(([z0, z1, y0, y1]) => {
+      zs.add(Math.max(0, Math.min(D + returnMm, z0))); zs.add(Math.max(0, Math.min(D + returnMm, z1)));
+      rys.add(Math.max(0, Math.min(H, y0))); rys.add(Math.max(0, Math.min(H, y1)));
+    });
+    const zList = Array.from(zs).sort((a, b) => a - b);
+    const ryList = Array.from(rys).sort((a, b) => a - b);
+    for (let i = 0; i < zList.length - 1; i++) {
+      const cz = (zList[i] + zList[i + 1]) / 2, cellZ = zList[i + 1] - zList[i];
+      if (cellZ <= 0.0001) continue;
+      for (let j = 0; j < ryList.length - 1; j++) {
+        const cy = (ryList[j] + ryList[j + 1]) / 2, cellH = ryList[j + 1] - ryList[j];
+        if (cellH <= 0.0001) continue;
+        if (holes.some(([z0, z1, y0, y1]) => cz >= z0 - 0.0001 && cz <= z1 + 0.0001 && cy >= y0 - 0.0001 && cy <= y1 + 0.0001)) continue;
+        const returnMesh = new THREE.Mesh(new THREE.BoxGeometry(D, cellH, cellZ), sideMat);
+        returnMesh.userData.ownMaterial = true;  // shared: disposing twice is harmless
+        returnMesh.castShadow = true;
+        returnMesh.receiveShadow = true;
+        returnMesh.position.set(-W / 2 - D / 2, cy, cz);
+        wallGroup.add(returnMesh);
+      }
+    }
   } else if (shape === 'galley') {
     const aisleMm = wallData.aisle_mm ? (wallData.aisle_mm * MM) : 1.2;
     const galleyGeo = new THREE.BoxGeometry(W, H, D);
@@ -600,8 +635,12 @@ function buildWallShell(wallData, obstacles) {
   currentWallW = W;
   currentWallH = H;
 
-  // Doors and windows (a hidden door is a leaf flush with the wall)
-  obstacles.forEach((obs, index) => addObstacleMarker(obs, W, index));
+  // Doors and windows (a hidden door is a leaf flush with the wall). The index
+  // is the one in the app's list (main wall first, then the return wall).
+  allObstacles.forEach((obs, index) => {
+    if (!onSideWall(obs)) addObstacleMarker(obs, W, index);
+    else if (hasReturn) addSideObstacleMarker(obs, wallData, W, index);
+  });
   applyWallFinish();
   buildSitePoints();
 }
@@ -630,13 +669,22 @@ function buildSitePoints() {
   sitePointGroup.userData.sitePoints = true;
   (scenePayload.site_points || []).forEach(p => {
     const look = SITE_POINT_LOOK[p.kind];
-    if (!look || (p.wall || 0) !== 0) return;
+    if (!look) return;
+    const wallData = scenePayload.wall || {};
+    const side = p.wall === 1;
+    if (side && !(wallData.shape === 'lShape' && wallData.return_mm > 0)) return;
     const w = look.w * MM, h = look.h * MM, out = look.out * MM;
     const geo = look.round ? new THREE.CylinderGeometry(w / 2, w / 2, out, 24) : new THREE.BoxGeometry(w, h, out);
     if (look.round) geo.rotateX(Math.PI / 2);
     const mat = new THREE.MeshStandardMaterial({ color: look.colour, roughness: 0.5, metalness: p.kind === 'pipe' || p.kind === 'gas' ? 0.4 : 0 });
     const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(Number(p.from_left_mm) * MM - currentWallW / 2, Number(p.from_floor_mm) * MM, currentWallDepth + out / 2);
+    if (side) {
+      // On the return wall: turned to stand out into the room (+x).
+      mesh.rotation.y = Math.PI / 2;
+      mesh.position.set(-currentWallW / 2 + out / 2, Number(p.from_floor_mm) * MM, sideZ(wallData, Number(p.from_left_mm), 0));
+    } else {
+      mesh.position.set(Number(p.from_left_mm) * MM - currentWallW / 2, Number(p.from_floor_mm) * MM, currentWallDepth + out / 2);
+    }
     mesh.castShadow = true;
     mesh.userData.ownMaterial = true;
     sitePointGroup.add(mesh);
@@ -938,6 +986,19 @@ function addObstacleMarker(obs, wallWidth, index) {
   model.userData.isObstacleMarker = true;
   model.userData.obstacleIndex = index;
   model.userData.work = obs.work || null;
+  scene.add(model);
+}
+
+// A window or door on the return wall, turned to face into the room.
+function addSideObstacleMarker(obs, wallData, wallWidth, index) {
+  const hw = obs.width_mm * MM, hh = obs.height_mm * MM;
+  const z0 = sideZ(wallData, obs.distance_from_left_mm, obs.width_mm);
+  const model = obs.type === 'door' ? create3DDoor(hw, hh, currentWallDepth) : create3DWindow(hw, hh, currentWallDepth);
+  model.rotation.y = Math.PI / 2;
+  model.position.set(-wallWidth / 2 - currentWallDepth / 2, obs.distance_from_floor_mm * MM + hh / 2, z0 + hw / 2);
+  model.userData.isObstacleMarker = true;
+  model.userData.obstacleIndex = index;
+  model.userData.work = null;
   scene.add(model);
 }
 
@@ -1379,9 +1440,48 @@ window.setBenchtop = function(key) {
   invalidate();
 };
 
+// The cabinets' colour and handles as picked on the Look sheet or for the AI
+// picture (the picture page's words), over the style's own; null: the style's.
+var CABINET_COLOURS = {
+  white_matte: { color: 0xf4f4f1, wood: false, roughness: 0.6 },
+  sage_green:  { color: 0xa7b5a0, wood: false, roughness: 0.66 },
+  navy:        { color: 0x2b3a55, wood: false, roughness: 0.6 },
+  light_oak:   { color: 0xe2c49c, wood: true, tex: 'oak_light', roughness: 0.62 },
+  walnut:      { color: 0x7a5a44, wood: true, tex: 'walnut', roughness: 0.55 },
+  charcoal:    { color: 0x40454e, wood: false, roughness: 0.78 },
+};
+var HANDLE_LOOKS = {
+  brushed_brass: { kind: 'bar', color: 0xc9a24f, metalness: 0.9, roughness: 0.32 },
+  matte_black:   { kind: 'bar', color: 0x1b1b1d, metalness: 0.6, roughness: 0.45 },
+  stainless:     { kind: 'bar', color: 0xb7bcc2, metalness: 0.85, roughness: 0.35 },
+  none:          { kind: 'groove', color: 0x121316, metalness: 0.2, roughness: 0.7 },
+};
+var cabinetColour = null, cabinetHandles = null;  // var: read before this line runs
+
 function currentFinish() {
-  return STYLE_FINISHES[currentArchetypeId] || STYLE_FINISHES.japandi;
+  const style = STYLE_FINISHES[currentArchetypeId] || STYLE_FINISHES.japandi;
+  // Nothing picked (always so before the tables below are read): the style's.
+  const colour = cabinetColour ? CABINET_COLOURS[cabinetColour] : null;
+  const handle = cabinetHandles ? HANDLE_LOOKS[cabinetHandles] : null;
+  if (!colour && !handle) return style;
+  return {
+    ...style,
+    ...(colour ? { base: colour, wall: colour, tall: colour } : {}),
+    ...(handle ? { handle } : {}),
+  };
 }
+
+window.setCabinetLook = function(colour, handles) {
+  const nextColour = CABINET_COLOURS[colour] ? colour : null;
+  const nextHandles = HANDLE_LOOKS[handles] ? handles : null;
+  if (nextColour === cabinetColour && nextHandles === cabinetHandles) return;
+  cabinetColour = nextColour;
+  cabinetHandles = nextHandles;
+  applyFinishMaterials(currentFinish());
+  placedCabinets.forEach(rebuildCabinet);
+  if (selectedCabinet && selectionBox) selectionBox.setFromObject(selectedCabinet);
+  invalidate();
+};
 
 // Box whose UVs are in metres / tile, so grain and veins keep the same scale
 // on every panel size. Each box gets a different offset so neighbouring doors
@@ -1685,7 +1785,10 @@ function updateBacksplash(force) {
   const y0 = 0.89, y1 = (CABINET_SPECS.wall_600 && CABINET_SPECS.wall_600.mountH) || 1.4;
   const { main, side } = backsplashRuns();
   // Windows that reach into the tiled band break the run.
-  const cuts = ((scenePayload.obstacles || []).filter(o => o.type === 'window' &&
+  const sideCuts = (scenePayload.obstacles || []).filter(o => onSideWall(o) && o.type === 'window' &&
+    o.distance_from_floor_mm * MM < y1 && (o.distance_from_floor_mm + o.height_mm) * MM > y0)
+    .map(o => { const z0 = sideZ(scenePayload.wall || {}, o.distance_from_left_mm, o.width_mm); return [z0, z0 + o.width_mm * MM]; });
+  const cuts = ((scenePayload.obstacles || []).filter(o => !onSideWall(o) && o.type === 'window' &&
     o.distance_from_floor_mm * MM < y1 && (o.distance_from_floor_mm + o.height_mm) * MM > y0)
     .map(o => [o.distance_from_left_mm * MM - currentWallW / 2, (o.distance_from_left_mm + o.width_mm) * MM - currentWallW / 2]));
   const group = new THREE.Group();
@@ -1703,7 +1806,7 @@ function updateBacksplash(force) {
     strip(b - a, m => m.position.set((a + b) / 2, (y0 + y1) / 2, currentWallDepth + 0.0015));
   }
   if (side.length) {
-    for (const [a, b] of side) {
+    for (const [a, b] of cutSpans(side, sideCuts)) {
       strip(b - a, m => { m.rotation.y = Math.PI / 2; m.position.set(-currentWallW / 2 + 0.0015, (y0 + y1) / 2, (a + b) / 2); });
     }
   }
