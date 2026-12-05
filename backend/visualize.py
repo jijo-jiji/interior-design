@@ -852,6 +852,96 @@ def auto_cabinet_mask(data: bytes) -> bytes | None:
     return out.getvalue()
 
 
+def _pale_cabinets(img: Image.Image, cab) -> bool:
+    """True when most of the cabinets found are white or grey (little colour). There
+    the model mixes them up with the white wall around them and misses pieces, as
+    _cut_appliances notes too."""
+    import numpy as np
+    w, h = img.size
+    k = 8
+    sw, sh = max(1, w // k), max(1, h // k)
+    sat = np.asarray(img.resize((sw, sh), Image.BOX).convert("HSV"))[..., 1].astype(int)
+    small = np.asarray(Image.fromarray(cab.astype(np.uint8) * 255).resize((sw, sh), Image.NEAREST)) > 127
+    return bool(small.any()) and (small & (sat < 100)).sum() > 0.5 * small.sum()
+
+
+def cabinets_to_change(data: bytes) -> bytes | None:
+    """For a photo with nothing painted: the cabinets the model finds, as a mask PNG,
+    so only they change and not the whole room. None (the whole photo, as before)
+    when the model isn't installed, finds nothing, or the cabinets are white or grey:
+    on the bench (2026-12-05) it cut real white cabinets short there."""
+    import numpy as np
+    if _segmenter() is None:
+        return None
+    img = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
+    cab = _find_cabinets(img)
+    if not cab.any() or _pale_cabinets(img, cab):
+        return None
+    mask = _cut_appliances(img, Image.fromarray(cab.astype(np.uint8) * 255))
+    if not mask.getbbox():
+        return None
+    out = io.BytesIO()
+    mask.save(out, format="PNG")
+    return out.getvalue()
+
+
+def snap_mask(mask: Image.Image, found: Image.Image) -> Image.Image:
+    """A painted mask, tidied against the cabinets the model found (both the same size,
+    white = painted / cabinet).
+
+    A finger on a phone spills over the edges, leaves gaps and slips onto the wall or
+    floor, and the AI draws cabinets wherever there is paint. So:
+    - paint on a found cabinet stays, and a cabinet piece that is mostly painted is
+      filled in whole (no gaps);
+    - paint off the cabinets goes, when it is thin: a spill along an edge or a slipped
+      stroke;
+    - a broad painted area off the cabinets stays: a new cabinet painted on purpose
+      on an empty wall.
+    """
+    import numpy as np
+    from scipy import ndimage
+    w, h = mask.size
+    k = max(1, w // 800)  # work at about 800 px wide: the shapes matter, not single pixels
+    sw, sh = max(1, w // k), max(1, h // k)
+    u = np.asarray(mask.convert("L").resize((sw, sh), Image.BILINEAR)) > 127
+    cab = np.asarray(found.convert("L").resize((sw, sh), Image.BILINEAR)) > 127
+    if not u.any() or not cab.any():
+        return mask
+    out = u & cab
+    labels, n = ndimage.label(cab)
+    if n:
+        idx = np.arange(1, n + 1)
+        size = ndimage.sum(np.ones_like(cab), labels, idx)
+        painted = ndimage.sum(u, labels, idx)
+        whole = idx[painted >= 0.5 * size]
+        out |= np.isin(labels, whole)
+    # Off the cabinets: keep only what is broader than a brush stroke (the page's
+    # brush is 5% of the photo's width; a spill along an edge is thinner still).
+    r = max(1, round(0.035 * sw))
+    yy, xx = np.ogrid[-r:r + 1, -r:r + 1]
+    disk = xx * xx + yy * yy <= r * r
+    out |= ndimage.binary_opening(u & ~cab, structure=disk)
+    if not out.any():  # all of it looked like slips: better the painting as it was than nothing
+        return mask
+    return Image.fromarray(out.astype(np.uint8) * 255).resize((w, h), Image.BILINEAR).point(lambda v: 255 if v > 127 else 0)
+
+
+def snap_to_cabinets(data: bytes, mask_bytes: bytes) -> bytes:
+    """The painted mask tidied to the cabinets in the photo (see snap_mask), as a PNG.
+    Unchanged when the cabinet model isn't installed or finds no cabinets."""
+    found = auto_cabinet_mask(data)
+    if found is None:
+        return mask_bytes
+    found_img = Image.open(io.BytesIO(found)).convert("L")
+    user = Image.open(io.BytesIO(mask_bytes))
+    if user.mode in ("RGBA", "LA"):  # the page sends paint on a see-through canvas
+        user = user.getchannel("A")
+    user = user.convert("L").resize(found_img.size, Image.BILINEAR)
+    out = io.BytesIO()
+    snap_mask(user, found_img).save(out, format="PNG")
+    return out.getvalue()
+
+
 # ─── Routes ──────────────────────────────────────────────────────────────────
 
 # The gate asks for a login before any route. These two need nothing from the
@@ -914,6 +1004,11 @@ async def visualize(
     consent_cloud: bool = Form(False),
     consent_training: bool = Form(False),
     follow_plan: bool = Form(True),
+    snap: bool = Form(False),  # tidy the painting to the cabinets found in the photo (snap_mask)
+    # Nothing painted in an old kitchen: change only the cabinets the model finds
+    # (cabinets_to_change). Off: on real condo photos (2026-12-05) the model also marked
+    # ceilings, floors and hobs as cabinets, which is worse than editing the whole photo.
+    find_cabinets: bool = Form(False),
 ):
     if local_model not in COMFYUI_WORKFLOWS:
         raise HTTPException(status_code=400, detail="local_model must be flux_kontext or qwen_edit.")
@@ -932,6 +1027,23 @@ async def visualize(
     mask_bytes = await mask.read() if mask is not None else b""
     if len(mask_bytes) > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=400, detail="Mask is larger than 20 MB.")
+    painted_mask = mask_bytes  # what the salesperson painted: kept with the client, shown again on the page
+    snapped = False
+    if snap and mask_bytes and mode == "renovate":  # an empty room has no cabinets to snap to
+        try:
+            tidied = await asyncio.to_thread(snap_to_cabinets, data, mask_bytes)
+        except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
+            raise HTTPException(status_code=400, detail="Could not read the photo or the painting.") from exc
+        snapped, mask_bytes = tidied is not mask_bytes, tidied
+    found_itself = False
+    if find_cabinets and not mask_bytes and mode == "renovate":
+        # A salesperson who just takes the photo and presses Generate: change the cabinets
+        # the model finds, not the whole room. None found: the whole photo, as before.
+        try:
+            mask_bytes = await asyncio.to_thread(cabinets_to_change, data) or b""
+        except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
+            raise HTTPException(status_code=400, detail="Could not read the photo.") from exc
+        found_itself = bool(mask_bytes)
 
     plan, sig = "", ""
     if project_id:
@@ -983,13 +1095,14 @@ async def visualize(
             else:
                 result = await _openai_edit(data, content_type, prompt, quality, mask_bytes or None, charged)
             made = result.get("mode") != "demo"
-            out = {"prompt": prompt, "provider": provider, "recipe": recipe, "seed": seed, **result}
+            out = {"prompt": prompt, "provider": provider, "recipe": recipe, "seed": seed, "snapped": snapped,
+                   "found_cabinets": found_itself, **result}
             if project_id and made:
                 meta = {"style": style, "finish": finish, "countertop": countertop, "hardware": hardware, "notes": notes,
                         "mode": mode, "quality": quality, "provider": provider, "local_model": local_model,
                         "recipe": recipe, "seed": seed, "prompt": prompt, "followed_plan": bool(plan), "design_sig": sig,
-                        "drawn": drawing is not None}
-                out["version"] = save_version(project_id, result, meta, mask_bytes or None)
+                        "drawn": drawing is not None, "snapped": snapped, "found_cabinets": found_itself}
+                out["version"] = save_version(project_id, result, meta, painted_mask or None)
             return out
         except NoCredit:
             out_of_credit(provider)
