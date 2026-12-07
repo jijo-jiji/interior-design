@@ -11,7 +11,8 @@ $tar = Join-Path $env:SystemRoot 'System32\tar.exe'  # Windows' own tar, not Git
 $stage = Join-Path $env:TEMP "viz-bundle-$PID"
 New-Item -ItemType Directory -Force $stage | Out-Null
 try {
-  git archive --format=tar -o "$stage\code.tar" HEAD backend deploy
+  # assets/catalog: the starting price list (backend/catalog.py reads it; without it quotes have no prices)
+  git archive --format=tar -o "$stage\code.tar" HEAD backend deploy assets/catalog
   & $tar -xf "$stage\code.tar" -C $stage
   Remove-Item "$stage\code.tar"
   $models = Join-Path $root 'backend\models'
@@ -24,7 +25,7 @@ try {
   else { Write-Warning 'No sales app build (backend\static\sales): run tool\build_web.ps1 first, or /sales/ is empty on the server.' }
   # No client data, and none of the office's quotes: online, each company starts with its own.
   Remove-Item -Recurse -Force "$stage\backend\data", "$stage\backend\projects_db.json" -ErrorAction SilentlyContinue
-  & $tar -czf static-trace-bundle.tgz -C $stage backend deploy
+  & $tar -czf static-trace-bundle.tgz -C $stage backend deploy assets
   $mb = [math]::Round((Get-Item static-trace-bundle.tgz).Length / 1MB)
   Write-Host "Made static-trace-bundle.tgz ($mb MB)"
 } finally {

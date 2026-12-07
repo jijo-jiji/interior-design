@@ -51,6 +51,13 @@ echo "==> Copying the app"
 trap 'echo "Setup stopped early; starting the app again."; systemctl start visualizer 2>/dev/null || true' ERR
 systemctl stop visualizer 2>/dev/null || true
 bash "$SRC/deploy/update_app.sh" "$SRC/backend" "$APP"
+# The starting price list (assets/catalog), read by backend/catalog.py: without it
+# the price list and every quote fail. Each company's own prices are in the data folder.
+if [ -d "$SRC/assets" ]; then
+  rm -rf "$APP/assets" && cp -r "$SRC/assets" "$APP/assets" && chmod -R a+rX "$APP/assets"
+else
+  echo "Warning: no assets folder in the bundle, so quotes will have no prices. Make the bundle again." >&2
+fi
 
 if [ ! -f "$ENV_FILE" ]; then
   cat > "$ENV_FILE" <<EOF

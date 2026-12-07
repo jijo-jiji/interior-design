@@ -1095,6 +1095,7 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
         variant: _activeVariantKey,
         obstacles: [for (final o in _obstacles) Map<String, dynamic>.of(o)],
         wallFinish: _wallFinish == null ? null : Map.of(_wallFinish!),
+        returnSide: _returnSide,
       );
 
   /// Called before the cabinets change, so the change can be undone.
@@ -1109,14 +1110,17 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
     if (from.isEmpty) return;
     (undo ? _redo : _undo).add(_snapshot());
     final back = from.removeLast();
+    final sideChanged = back.returnSide != _returnSide;
     final wallChanged = jsonEncode(back.obstacles) != jsonEncode(_obstacles) ||
-        jsonEncode(back.wallFinish) != jsonEncode(_wallFinish);
+        jsonEncode(back.wallFinish) != jsonEncode(_wallFinish) ||
+        sideChanged;
     setState(() {
       _placedCabinets
         ..clear()
         ..addAll(back.cabinets);
       _obstacles = back.obstacles;
       _wallFinish = back.wallFinish;
+      _wallData['return_side'] = back.returnSide;
       if (wallChanged) _regenerateVariants();
       _activeVariantKey = back.variant;
       if (_wallSelected != null && _wallSelected! >= _obstacles.length) {
@@ -1126,7 +1130,11 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
       _selectedId = _openId;
       _selectedLabel = _openId == null ? null : _choices.nameOf(_cabinet(_openId!)!);
     });
+    if (sideChanged) {
+      _scene.runJavaScript("setReturnSide('${back.returnSide}')");
+    }
     if (wallChanged) _pushWallWork();
+    if (sideChanged) _pushMoveRanges();
     _pushCabinetsToScene().then((_) {
       if (_openId != null) {
         _focusOpen();
@@ -1274,6 +1282,52 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
       },
       onClose: _closeCard,
     );
+  }
+
+  // ── An L's side wall: on the main wall's left or right ─────────────────────
+
+  /// Seen from the room, facing the main wall.
+  String get _returnSide =>
+      _wallData['return_side'] == 'right' ? 'right' : 'left';
+
+  /// An L-shape measured on site (or typed in): its side wall can be put on
+  /// either side. A floor plan's L already knows which side it is on.
+  bool get _canTurnL =>
+      _wallData['shape'] == 'lShape' &&
+      ((_wallData['return_mm'] as num?) ?? 0) > 0 &&
+      _floorPlan == null;
+
+  /// Puts the side wall on the main wall's [side], with the chosen layout
+  /// laid out for it again, or the salesperson's own cabinets turned round.
+  /// Undoable.
+  Future<void> _setReturnSide(String side) async {
+    if (side == _returnSide) return;
+    _remember();
+    final key = _activeVariantKey;
+    setState(() {
+      _wallData['return_side'] = side;
+      _regenerateVariants();
+      final same = _variants.where((v) => v.key == key);
+      if (key != null && same.isNotEmpty) {
+        _activeVariantKey = key;
+        _placedCabinets
+          ..clear()
+          ..addAll(same.first.toPlacedCabinets());
+      } else {
+        _activeVariantKey = null;
+        for (final c in _placedCabinets) {
+          if (c['run'] != 'return' && c['x_mm'] is num) {
+            c['x_mm'] = -(c['x_mm'] as num);
+          }
+        }
+      }
+    });
+    await _scene.runJavaScript("setReturnSide('$side')");
+    await _pushCabinetsToScene();
+    await _pushMoveRanges();
+    HapticFeedback.lightImpact();
+    _scheduleSave();
+    _framePanel(reframe: true);
   }
 
   void _selectVariant(LayoutVariant variant) {
@@ -2403,6 +2457,8 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
         onSelect: _selectVariant,
         onEdit: () => _setEditing(true),
         widthNote: _widthChecks[_activeVariantKey]?.message,
+        returnSide: _canTurnL && _sceneLoaded ? _returnSide : null,
+        onReturnSide: _setReturnSide,
       );
     }
     return SingleChildScrollView(key: ValueKey(slot.runtimeType), child: slot);
@@ -2735,12 +2791,19 @@ class _LayoutVariantBar extends StatelessWidget {
   /// or wider than the photo measured (width_check.dart).
   final String? widthNote;
 
+  /// An L-shape's side wall, 'left' or 'right' of the main wall; null when
+  /// there is no side wall to move.
+  final String? returnSide;
+  final ValueChanged<String>? onReturnSide;
+
   const _LayoutVariantBar({
     required this.variants,
     required this.activeKey,
     required this.onSelect,
     required this.onEdit,
     this.widthNote,
+    this.returnSide,
+    this.onReturnSide,
   });
 
   @override
@@ -2795,6 +2858,32 @@ class _LayoutVariantBar extends StatelessWidget {
                   ?.copyWith(color: context.colors.onSurfaceVariant),
             ),
           ),
+          if (returnSide case final side?)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Side wall of the L',
+                      style: context.textTheme.bodySmall
+                          ?.copyWith(color: context.colors.onSurfaceVariant),
+                    ),
+                  ),
+                  for (final (value, name) in const [
+                    ('left', 'On the left'),
+                    ('right', 'On the right'),
+                  ]) ...[
+                    const SizedBox(width: 6),
+                    ChoiceChip(
+                      label: Text(name),
+                      selected: side == value,
+                      onSelected: (_) => onReturnSide?.call(value),
+                    ),
+                  ],
+                ],
+              ),
+            ),
           if (variants.isNotEmpty)
             Row(
               children: [
@@ -3285,6 +3374,7 @@ typedef _Cabinets = ({
   String? variant,
   List<Map<String, dynamic>> obstacles,
   Map<String, dynamic>? wallFinish,
+  String returnSide,
 });
 
 /// A unit being added: the tray item it came from, the size chosen and the

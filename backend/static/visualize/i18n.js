@@ -117,8 +117,12 @@
     'Drag the slider to compare the room before and after.': 'Seret garisan untuk banding sebelum dan selepas.',
     'Each version is a different try. They appear one by one; tap one to show it.': 'Setiap versi ialah cubaan berbeza. Ia muncul satu demi satu; ketik untuk tunjuk.',
     'Empty room': 'Bilik kosong',
+    'Room with furniture': 'Bilik ada perabot',
+    'Clear it, add a kitchen': 'Kosongkan, pasang dapur',
     'Engine settings': 'Tetapan enjin',
-    'Erase': 'Padam',
+    'Erase': 'Padam', 'Undo': 'Buat asal',
+    'One finger paints. Use two fingers to scroll, or to zoom in on small parts. A slip? Undo takes back the last stroke.':
+      'Satu jari untuk mewarna. Guna dua jari untuk skrol, atau zum untuk bahagian kecil. Tersilap? "Buat asal" padam lorekan terakhir.',
     'Every picture is saved under this client. Open old clients from': 'Setiap gambar disimpan di bawah pelanggan ini. Buka pelanggan lama dari',
     'Every picture is saved under this client. Find them in the sales app, under Clients.': 'Setiap gambar disimpan di bawah pelanggan ini. Cari mereka dalam aplikasi jualan, di bawah Pelanggan.',
     'Send it from the sales app: open this client under': 'Hantar dari aplikasi jualan: buka pelanggan ini di bawah',

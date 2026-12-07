@@ -151,11 +151,14 @@ def generate_dxf(project: dict[str, Any]) -> str:
     draw_rect(0, plan_y, wall_w, wall_d, layer="WALL_MAIN")
     draw_text(0, plan_y - 200, 65, "TOP-DOWN PLAN VIEW (FLOORPLAN CNC LAYOUT)", layer="DIMENSIONS")
 
-    # Return Wall in Plan (Corner at left edge)
+    # Return Wall in Plan (corner at the left edge, or the right with return_side "right")
     if shape == "lShape" and return_mm > 0:
-        # Return wall extends forward/south from left edge of main wall
-        draw_rect(-wall_d, plan_y - return_mm + wall_d, wall_d, return_mm, layer="WALL_RETURN")
-        draw_dim_v(-wall_d - 80, plan_y - return_mm + wall_d, plan_y + wall_d, f"RETURN {return_mm:.0f} mm")
+        # Return wall extends forward/south from that edge of the main wall
+        on_right = wall.get("return_side") == "right"
+        rx = wall_w if on_right else -wall_d
+        draw_rect(rx, plan_y - return_mm + wall_d, wall_d, return_mm, layer="WALL_RETURN")
+        draw_dim_v(rx + wall_d + 80 if on_right else rx - 80, plan_y - return_mm + wall_d, plan_y + wall_d,
+                   f"RETURN {return_mm:.0f} mm")
 
     # ── 3. CABINETS & CNC PART LABELS ─────────────────────────────────────────
     for idx, cab in enumerate(cabinets, start=1):

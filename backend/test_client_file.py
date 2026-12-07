@@ -359,7 +359,22 @@ def test_the_plan_from_a_quote_reads_left_to_right():
         {"cabinet_type": "corner_900", "width_mm": 900, "x_mm": 0, "run": "return"}]})
     assert P.plan_text({"design": design}) == (
         "Main wall, 4200 mm wide, left to right, lower: hob cabinet with the cooktop on it 600 mm, tall cabinet 600 mm; "
-        "upper: cooker hood 900 mm. Return wall, 2400 mm wide, left to right, lower: corner cabinet 900 mm")
+        "upper: cooker hood 900 mm. Return wall, 2400 mm wide, on the left of the main wall, left to right, "
+        "lower: corner cabinet 900 mm")
+
+
+def test_a_side_wall_on_the_right_reads_from_the_corner_out():
+    cabinets = [{"cabinet_type": "base_sink_900", "width_mm": 900, "run": "return", "offset_mm": 1050},
+                {"cabinet_type": "base_450", "width_mm": 450, "run": "return", "offset_mm": 1725}]
+    right = P.design_of({"wall": {"width_mm": 1040, "return_mm": 2276, "shape": "lShape", "return_side": "right"},
+                         "placed_cabinets": cabinets})
+    assert right["wall"]["return_side"] == "right"
+    assert P.plan_text({"design": right}) == (
+        "Return wall, 2276 mm wide, on the right of the main wall, left to right, "
+        "lower: sink cabinet 900 mm, base cabinet 450 mm")
+    left = P.design_of({"wall": {"width_mm": 1040, "return_mm": 2276, "shape": "lShape"}, "placed_cabinets": cabinets})
+    assert "return_side" not in left["wall"]  # the left is the default
+    assert P.plan_text({"design": left}).endswith("lower: base cabinet 450 mm, sink cabinet 900 mm")  # far end first
 
 
 def test_the_plan_from_the_measure_page_when_there_is_no_quote():
@@ -804,3 +819,9 @@ def test_a_phone_can_fetch_the_sales_apps_name_and_icons_without_logging_in():
         assert A._OPEN_EVERYWHERE.fullmatch(path), path
     for path in ("/sales/", "/sales/main.dart.js", "/sales/icons/../main.dart.js", "/sales/manifest.json.bak"):
         assert not A._OPEN_EVERYWHERE.fullmatch(path), path
+
+
+def test_a_blind_corner_is_named_as_one():
+    design = P.design_of({"wall": {"width_mm": 2276, "return_mm": 1040, "shape": "lShape", "return_side": "right"},
+                          "placed_cabinets": [{"cabinet_type": "corner_blind_1000", "width_mm": 1000, "x_mm": 638}]})
+    assert "blind corner cabinet (its end hidden in the corner) 1000 mm" in P.plan_text({"design": design})

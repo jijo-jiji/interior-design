@@ -255,6 +255,25 @@ class _VariantBuilder {
   final Map<double, _Fill?> _wallFillCache = {};
   bool _hasCorner = false;
 
+  /// The corner unit is a blind corner (see [_blindCornerMm]), not the L.
+  bool _blindCorner = false;
+
+  /// How much of the main wall the corner unit takes.
+  double get _cornerAlongMain =>
+      _blindCorner ? _blindCornerMm : catalog.cornerSizeMm;
+
+  /// Where the side wall's own units start: past the L corner's arm, or
+  /// against the front of a blind corner (one cabinet deep).
+  double get _returnStart => _hasCorner && !_blindCorner
+      ? catalog.cornerSizeMm
+      : catalog.baseDepthMm;
+
+  /// A blind corner: a straight base unit on the main wall whose far end runs
+  /// into the corner, hidden behind the side wall's first unit; a 400 mm door
+  /// on the open part. Used when the side wall is too short for the L corner
+  /// and a cabinet after it, but long enough for one after a blind corner.
+  late final double _blindCornerMm = catalog.baseDepthMm + 400;
+
   /// Main-wall spans the hob and tall units must stay clear of.
   final List<_Span> _windowZones = [];
 
@@ -341,8 +360,20 @@ class _VariantBuilder {
       _hasCorner = w >= corner &&
           room.returnWallMm >= corner &&
           !baseBlocked.any((s) => s.overlaps(0, corner));
+      // A side wall too short for a unit after the L corner, but long enough
+      // for one after a blind corner (1040 mm: 140 mm past the L, 440 past a
+      // blind corner).
+      final blind = _blindCornerMm;
+      final tol = rules.scribeToleranceMm;
+      if (room.returnWallMm - corner + tol < _smallestBaseMm &&
+          room.returnWallMm - catalog.baseDepthMm + tol >= _smallestBaseMm &&
+          w >= blind &&
+          !baseBlocked.any((s) => s.overlaps(0, blind))) {
+        _hasCorner = true;
+        _blindCorner = true;
+      }
       if (_hasCorner) {
-        mainStart = corner;
+        mainStart = _cornerAlongMain;
       } else {
         _warnings.add(
             'A door or low window is in the corner, so no corner unit was added.');
@@ -354,7 +385,7 @@ class _VariantBuilder {
         _runs.add(_Run(RunWall.main, seg.start, seg.end));
     }
     if (room.shape == KitchenShape.lShape) {
-      final start = _hasCorner ? catalog.cornerSizeMm : catalog.baseDepthMm;
+      final start = _returnStart;
       if (room.returnWallMm - start >= rules.scribeToleranceMm) {
         _runs.add(_Run(RunWall.returnWall, start, room.returnWallMm));
       }
@@ -833,7 +864,7 @@ class _VariantBuilder {
         startMm: start,
         widthMm: p.widthMm,
         heightMm: isTall ? catalog.tallHeightMm : catalog.baseHeightMm,
-        depthMm: isCorner
+        depthMm: isCorner && !_blindCorner
             ? catalog.cornerSizeMm
             : (isTall ? catalog.tallDepthMm : catalog.baseDepthMm),
         mountMm: 0,
@@ -843,7 +874,7 @@ class _VariantBuilder {
     final floor = <PlacedModule>[];
     if (_hasCorner)
       floor.add(floorModule(
-          _Piece(ModuleKind.corner, catalog.cornerSizeMm), RunWall.main, 0));
+          _Piece(ModuleKind.corner, _cornerAlongMain), RunWall.main, 0));
     for (var i = 0; i < _runs.length; i++) {
       final pieces = plan.byRun[i] ?? const [];
       if (pieces.isEmpty && _runs[i].length >= _smallestBaseMm) {
@@ -867,6 +898,7 @@ class _VariantBuilder {
       warnings: List.unmodifiable(_warnings),
       mainWallMm: room.mainWallMm,
       usesPlaceholderCatalog: catalog.isPlaceholder,
+      mirrored: room.returnOnRight,
     );
   }
 

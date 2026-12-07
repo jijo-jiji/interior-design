@@ -30,12 +30,18 @@ class WallOpening {
 /// The main wall runs left to right from x = 0 to [mainWallMm]. For an
 /// L-shape the return wall meets it at x = 0 and runs towards the viewer for
 /// [returnWallMm], measured from the main wall's face.
+///
+/// A side wall on the right ([returnOnRight]) is laid out as its mirror
+/// image: x runs from the right-hand corner, so [openings] are measured from
+/// the right end here, and [LayoutVariant.toPlacedCabinets] turns the main
+/// wall's cabinets back round.
 class KitchenRoom {
   const KitchenRoom({
     required this.mainWallMm,
     required this.wallHeightMm,
     this.shape = KitchenShape.singleWall,
     this.returnWallMm = 0,
+    this.returnOnRight = false,
     this.openings = const [],
     this.notes = const [],
   });
@@ -44,6 +50,9 @@ class KitchenRoom {
   final double wallHeightMm;
   final KitchenShape shape;
   final double returnWallMm;
+
+  /// The L's side wall is on the main wall's right (wall `return_side`).
+  final bool returnOnRight;
   final List<WallOpening> openings;
 
   /// Anything about the input the generator could not use.
@@ -65,12 +74,16 @@ class KitchenRoom {
           '$shapeName layouts are not generated yet; laid out the main wall only.');
     }
 
+    final width = num0(wall['width_mm']);
+    final onRight =
+        shape == KitchenShape.lShape && wall['return_side'] == 'right';
     final openings = <WallOpening>[];
     for (final raw in (payload['obstacles'] as List?) ?? const []) {
       final o = (raw as Map).cast<String, dynamic>();
+      final left = num0(o['distance_from_left_mm']);
       openings.add(WallOpening(
         type: o['type'] == 'door' ? OpeningType.door : OpeningType.window,
-        leftMm: num0(o['distance_from_left_mm']),
+        leftMm: onRight ? width - left - num0(o['width_mm']) : left,
         floorMm: num0(o['distance_from_floor_mm']),
         widthMm: num0(o['width_mm']),
         heightMm: num0(o['height_mm']),
@@ -78,10 +91,11 @@ class KitchenRoom {
     }
 
     return KitchenRoom(
-      mainWallMm: num0(wall['width_mm']),
+      mainWallMm: width,
       wallHeightMm: wall['height_mm'] == null ? 2700 : num0(wall['height_mm']),
       shape: shape,
       returnWallMm: shape == KitchenShape.lShape ? returnMm : 0,
+      returnOnRight: onRight,
       openings: openings,
       notes: notes,
     );
@@ -123,6 +137,10 @@ class PlacedModule {
   bool get isWallMounted =>
       kind == ModuleKind.wall || (kind == ModuleKind.filler && mountMm > 0);
 
+  /// A blind corner: a corner unit one cabinet deep, its hidden end in the
+  /// corner (the L corner is as deep as it is wide).
+  bool get isBlindCorner => kind == ModuleKind.corner && depthMm < widthMm;
+
   String get cabinetType {
     final w = widthMm.round();
     switch (kind) {
@@ -137,7 +155,7 @@ class PlacedModule {
       case ModuleKind.tall:
         return 'tall_$w';
       case ModuleKind.corner:
-        return 'corner_$w';
+        return isBlindCorner ? 'corner_blind_$w' : 'corner_$w';
       case ModuleKind.wall:
         return 'wall_$w';
       case ModuleKind.filler:
@@ -159,7 +177,7 @@ class PlacedModule {
       case ModuleKind.tall:
         return 'Tall $w';
       case ModuleKind.corner:
-        return 'Corner $w';
+        return isBlindCorner ? 'Blind corner $w' : 'Corner $w';
       case ModuleKind.wall:
         return 'Wall $w';
       case ModuleKind.filler:
@@ -170,8 +188,11 @@ class PlacedModule {
   /// One entry of the `placed_cabinets` list the viewer, CPQ engine and
   /// quote payload already use. Main-wall modules keep the existing `x_mm`
   /// convention (centre, relative to the wall's centre); return-wall modules
-  /// use `offset_mm` (centre, from the main wall's face).
-  Map<String, dynamic> toPlacedCabinet({required double mainWallMm}) => {
+  /// use `offset_mm` (centre, from the main wall's face). [mirrored]: laid out
+  /// for a side wall on the right (see [KitchenRoom.returnOnRight]).
+  Map<String, dynamic> toPlacedCabinet(
+          {required double mainWallMm, bool mirrored = false}) =>
+      {
         'id': id,
         'cabinet_type': cabinetType,
         'label': label,
@@ -181,7 +202,8 @@ class PlacedModule {
         'height_mm': heightMm,
         'depth_mm': depthMm,
         'mount_mm': mountMm,
-        if (wall == RunWall.main) 'x_mm': (centerMm - mainWallMm / 2).round(),
+        if (wall == RunWall.main)
+          'x_mm': ((centerMm - mainWallMm / 2) * (mirrored ? -1 : 1)).round(),
         if (wall == RunWall.returnWall) 'offset_mm': centerMm.round(),
         'generated': true,
       };
@@ -198,6 +220,7 @@ class LayoutVariant {
     required this.warnings,
     required this.mainWallMm,
     required this.usesPlaceholderCatalog,
+    this.mirrored = false,
   });
 
   final LayoutTier tier;
@@ -209,6 +232,10 @@ class LayoutVariant {
   final List<String> warnings;
   final double mainWallMm;
   final bool usesPlaceholderCatalog;
+
+  /// Laid out for an L's side wall on the right: the main wall's cabinets
+  /// are turned back round when placed.
+  final bool mirrored;
 
   Iterable<PlacedModule> ofKind(ModuleKind kind) =>
       modules.where((m) => m.kind == kind);
@@ -234,5 +261,8 @@ class LayoutVariant {
   }
 
   List<Map<String, dynamic>> toPlacedCabinets() =>
-      [for (final m in modules) m.toPlacedCabinet(mainWallMm: mainWallMm)];
+      [
+        for (final m in modules)
+          m.toPlacedCabinet(mainWallMm: mainWallMm, mirrored: mirrored)
+      ];
 }

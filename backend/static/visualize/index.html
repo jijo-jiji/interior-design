@@ -20,7 +20,8 @@
     .compare .handle::after { content: '⇆'; position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); width: 36px; height: 36px; border-radius: 50%; background: #fff; color: #2C2724; display: grid; place-items: center; font-weight: 700; }
     .tag { position: absolute; top: 12px; padding: 2px 10px; border-radius: 999px; background: rgba(44,39,36,.75); color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
     @keyframes spin { to { transform: rotate(360deg); } }
-    .paint { position: relative; border-radius: .75rem; overflow: hidden; touch-action: none; cursor: crosshair; }
+    /* One finger paints; two fingers scroll and zoom the page as usual. */
+    .paint { position: relative; border-radius: .75rem; overflow: hidden; touch-action: pinch-zoom; cursor: crosshair; }
     .paint img { display: block; width: 100%; }
     .paint canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .5; }
     .paint.corners canvas { opacity: 1; }
@@ -185,20 +186,25 @@
             </div>
             <label class="flex items-center gap-1 text-[#7A6A5C]">Brush <input id="brush" type="range" min="1" max="12" value="5" class="w-20" /></label>
             <button type="button" id="autoMask" class="hidden ml-auto font-bold underline">Suggest cabinets</button>
+            <button type="button" id="undoMask" class="font-bold underline disabled:opacity-40 disabled:no-underline" disabled>Undo</button>
             <button type="button" id="clearMask" class="font-bold underline text-[#7A6A5C]">Clear</button>
           </div>
+          <p class="text-[11px] text-[#7A6A5C]">One finger paints. Use two fingers to scroll, or to zoom in on small parts. A slip? Undo takes back the last stroke.</p>
           <p id="maskState" class="text-[11px] text-[#7A6A5C]">Nothing painted: the AI will edit the whole photo.</p>
         </div>
       </div>
 
       <div>
         <h2 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C] mb-2">What's in the photo?</h2>
-        <div id="mode" class="grid grid-cols-2 gap-2">
+        <div id="mode" class="grid grid-cols-3 gap-2">
           <button type="button" data-m="renovate" class="opt text-left text-sm border border-[#DDD5CA] rounded-lg px-3 py-2 hover:border-[#2C2724]">
             <span class="font-bold block">Old kitchen</span><span class="text-[11px] text-[#7A6A5C]">Replace existing cabinets</span>
           </button>
           <button type="button" data-m="empty" class="opt text-left text-sm border border-[#DDD5CA] rounded-lg px-3 py-2 hover:border-[#2C2724]">
             <span class="font-bold block">Empty room</span><span class="text-[11px] text-[#7A6A5C]">Add a new kitchen</span>
+          </button>
+          <button type="button" data-m="furnished" class="opt text-left text-sm border border-[#DDD5CA] rounded-lg px-3 py-2 hover:border-[#2C2724]">
+            <span class="font-bold block">Room with furniture</span><span class="text-[11px] text-[#7A6A5C]">Clear it, add a kitchen</span>
           </button>
         </div>
         <p id="tallNote" class="hidden text-[11px] text-[#7A5A1C] mt-2">Tall photo: landscape photos give the most faithful result.</p>
@@ -861,7 +867,29 @@ $('consentTraining').onchange = async () => {
 // cabinet mask painting (opaque strokes on a transparent canvas; the server reads the alpha)
 const maskCanvas = $('maskCanvas'), mctx = maskCanvas.getContext('2d');
 let tool = 'paint', painted = false, last = null;
-function clearMask() { mctx.clearRect(0, 0, maskCanvas.width, maskCanvas.height); painted = false; updateMaskState(); }
+// Undo: the mask as it was before each stroke, Clear and Suggest cabinets.
+// A few only: each is the whole mask (about 7 MB for a 1600 px photo), which matters on a phone.
+const undoStack = [], UNDO_MAX = 8;
+function showUndo() { $('undoMask').disabled = !undoStack.length; }
+function saveUndo() {
+  undoStack.push({ img: mctx.getImageData(0, 0, maskCanvas.width, maskCanvas.height), painted });
+  if (undoStack.length > UNDO_MAX) undoStack.shift();
+  showUndo();
+}
+function undoMask() {
+  const s = undoStack.pop();
+  if (!s) return;
+  mctx.globalCompositeOperation = 'source-over';
+  mctx.putImageData(s.img, 0, 0);
+  painted = s.painted;
+  updateMaskState(); showUndo();
+}
+// keepUndo: the Clear button, which can be undone. A new photo starts with nothing to undo.
+function clearMask(keepUndo) {
+  mctx.clearRect(0, 0, maskCanvas.width, maskCanvas.height); painted = false;
+  if (!keepUndo) undoStack.length = 0;
+  updateMaskState(); showUndo();
+}
 function updateMaskState() {
   $('maskState').textContent = painted
     ? 'Mask ready: only the painted parts will change.'
@@ -879,14 +907,31 @@ function stroke(e) {
   if (tool === 'paint') painted = true;
   updateMaskState();
 }
-maskCanvas.addEventListener('pointerdown', e => { maskCanvas.setPointerCapture(e.pointerId); last = null; stroke(e); });
-maskCanvas.addEventListener('pointermove', e => { if (e.buttons) stroke(e); });
-maskCanvas.addEventListener('pointerup', () => { last = null; });
+// Only one finger paints. A second finger means the person is scrolling or zooming,
+// so the stroke the first finger started is taken back (the browser also cancels it).
+let painting = null;  // the pointer that is painting
+function cancelStroke() {
+  if (painting === null) return;
+  try { maskCanvas.releasePointerCapture(painting); } catch {}
+  painting = null; last = null;
+  undoMask();
+}
+maskCanvas.addEventListener('pointerdown', e => {
+  if (painting !== null) { cancelStroke(); return; }
+  if (!e.isPrimary) return;
+  painting = e.pointerId;
+  maskCanvas.setPointerCapture(e.pointerId);
+  saveUndo(); last = null; stroke(e);
+});
+maskCanvas.addEventListener('pointermove', e => { if (e.pointerId === painting && e.buttons) stroke(e); });
+maskCanvas.addEventListener('pointerup', e => { if (e.pointerId === painting) { painting = null; last = null; } });
+maskCanvas.addEventListener('pointercancel', e => { if (e.pointerId === painting) cancelStroke(); });
+$('undoMask').onclick = undoMask;
 document.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => {
   tool = b.dataset.tool;
   document.querySelectorAll('[data-tool]').forEach(x => x.classList.toggle('active', x === b));
 });
-$('clearMask').onclick = clearMask;
+$('clearMask').onclick = () => { if (painted) saveUndo(); clearMask(true); };
 let autoMaskReady = false;
 async function findCabinets() {
   if (!file) return;
@@ -906,6 +951,7 @@ async function findCabinets() {
       const on = d.data[i] > 127; any ||= on;
       d.data[i] = 224; d.data[i + 1] = 48; d.data[i + 2] = 42; d.data[i + 3] = on ? 255 : 0;
     }
+    saveUndo();  // so a wrong suggestion can be taken back
     mctx.globalCompositeOperation = 'source-over';
     mctx.clearRect(0, 0, maskCanvas.width, maskCanvas.height);
     mctx.putImageData(d, 0, 0);
