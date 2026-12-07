@@ -913,7 +913,8 @@ def _points_text(title: str, points: list[tuple[str, float | None, float | None]
 
 # A cabinet type in words, by how its name starts. Fillers get no word.
 _WORDS = (("base_sink", "sink cabinet"), ("base_hob", "hob cabinet with the cooktop on it"),
-          ("base_drawer", "drawer unit"), ("rangehood", "cooker hood"), ("corner", "corner cabinet"),
+          ("base_drawer", "drawer unit"), ("rangehood", "cooker hood"),
+          ("corner_blind", "blind corner cabinet (its end hidden in the corner)"), ("corner", "corner cabinet"),
           ("tall", "tall cabinet"), ("fridge", "fridge space"), ("oven", "oven tower"),
           ("wall", "wall cabinet"), ("base", "base cabinet"), ("sink", "sink cabinet"),
           ("hob", "hob cabinet with the cooktop on it"), ("hood", "cooker hood"), ("cabinet", "cabinet"))

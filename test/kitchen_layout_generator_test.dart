@@ -455,6 +455,29 @@ void main() {
               reason: '${c['label']} blocks the door');
         }
       }
+      // A side wall too short for the L corner and a unit after it gets a
+      // blind corner, so a unit fits (1040 mm: 140 past the L, 440 past it).
+      final short = _generator
+          .generate(
+              KitchenRoom.fromPayload({
+                'wall': {
+                  'width_mm': 2276.0,
+                  'shape': 'lShape',
+                  'return_mm': 1040.0,
+                  'return_side': 'right'
+                }
+              }),
+              LayoutTier.balanced)
+          .toPlacedCabinets();
+      final blind = short.singleWhere((c) => c['kind'] == 'corner');
+      expect(blind['cabinet_type'], 'corner_blind_1000');
+      expect(blind['depth_mm'], 600);
+      expect(blind['x_mm'], 1138 - 500); // in the right-hand corner
+      final onSide = short.where((c) => c['run'] == 'return' && c['kind'] == 'base');
+      expect(onSide.single['width_mm'], 400);
+      expect(onSide.single['offset_mm'], 600 + 200); // against the blind corner's front
+      // A long side wall keeps the L corner.
+      expect(cabinets.where((c) => c['cabinet_type'] == 'corner_900'), hasLength(1));
       // A single wall can't be turned.
       final single = KitchenRoom.fromPayload({
         'wall': {'width_mm': 3000.0, 'return_side': 'right'},

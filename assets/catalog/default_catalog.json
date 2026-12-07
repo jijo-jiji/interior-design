@@ -342,6 +342,24 @@
       }
     },
     {
+      "id": "blind_corner",
+      "label": "Blind corner unit",
+      "prefixes": [
+        "corner_blind_"
+      ],
+      "group": "corner",
+      "kind": "corner",
+      "benchtop": "width",
+      "benchtop_m": 0,
+      "labour": true,
+      "appliance": false,
+      "price": {
+        "at_ref": 520,
+        "ref_width_mm": 1000,
+        "per_100mm": 40
+      }
+    },
+    {
       "id": "filler_base",
       "label": "Base filler strip",
       "prefixes": [

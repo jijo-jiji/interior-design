@@ -819,3 +819,9 @@ def test_a_phone_can_fetch_the_sales_apps_name_and_icons_without_logging_in():
         assert A._OPEN_EVERYWHERE.fullmatch(path), path
     for path in ("/sales/", "/sales/main.dart.js", "/sales/icons/../main.dart.js", "/sales/manifest.json.bak"):
         assert not A._OPEN_EVERYWHERE.fullmatch(path), path
+
+
+def test_a_blind_corner_is_named_as_one():
+    design = P.design_of({"wall": {"width_mm": 2276, "return_mm": 1040, "shape": "lShape", "return_side": "right"},
+                          "placed_cabinets": [{"cabinet_type": "corner_blind_1000", "width_mm": 1000, "x_mm": 638}]})
+    assert "blind corner cabinet (its end hidden in the corner) 1000 mm" in P.plan_text({"design": design})

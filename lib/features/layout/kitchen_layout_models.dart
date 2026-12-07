@@ -137,6 +137,10 @@ class PlacedModule {
   bool get isWallMounted =>
       kind == ModuleKind.wall || (kind == ModuleKind.filler && mountMm > 0);
 
+  /// A blind corner: a corner unit one cabinet deep, its hidden end in the
+  /// corner (the L corner is as deep as it is wide).
+  bool get isBlindCorner => kind == ModuleKind.corner && depthMm < widthMm;
+
   String get cabinetType {
     final w = widthMm.round();
     switch (kind) {
@@ -151,7 +155,7 @@ class PlacedModule {
       case ModuleKind.tall:
         return 'tall_$w';
       case ModuleKind.corner:
-        return 'corner_$w';
+        return isBlindCorner ? 'corner_blind_$w' : 'corner_$w';
       case ModuleKind.wall:
         return 'wall_$w';
       case ModuleKind.filler:
@@ -173,7 +177,7 @@ class PlacedModule {
       case ModuleKind.tall:
         return 'Tall $w';
       case ModuleKind.corner:
-        return 'Corner $w';
+        return isBlindCorner ? 'Blind corner $w' : 'Corner $w';
       case ModuleKind.wall:
         return 'Wall $w';
       case ModuleKind.filler:

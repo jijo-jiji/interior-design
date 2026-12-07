@@ -486,9 +486,13 @@ class CabinetChoices {
 
   (double, double) _runBounds(String run) {
     if (run != 'return') return (-_wallMm / 2, _wallMm / 2);
-    final hasCorner = cabinets.any((o) => kindOf(o) == 'corner');
+    // Past the L corner's arm; against the front of a blind corner (one
+    // cabinet deep) or of the main wall's units when there is no corner.
+    final hasL = cabinets.any((o) =>
+        kindOf(o) == 'corner' &&
+        !'${o['cabinet_type']}'.startsWith('corner_blind_'));
     return (
-      hasCorner ? catalog.layout.cornerSizeMm : catalog.layout.baseDepthMm,
+      hasL ? catalog.layout.cornerSizeMm : catalog.layout.baseDepthMm,
       _returnMm
     );
   }

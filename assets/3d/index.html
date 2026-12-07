@@ -1533,6 +1533,7 @@ function buildCabinetParts(group, spec) {
     return;
   }
 
+  if (kind === 'corner' && d < w - 0.001) return buildBlindCornerParts(group, spec, add);
   if (kind === 'corner') return buildCornerParts(group, spec, add);
   if (kind === 'hood') return buildRangehood(spec, add);
 
@@ -2195,6 +2196,30 @@ function addHandle(add, x0, x1, y0, y1, z, h, isWall) {
   } else {
     add(knob(), MAT.handle, ex, h.at === 'top' ? y1 - 0.07 : y0 + 0.07, z + 0.012);
   }
+}
+
+// Blind corner: a straight base unit one cabinet deep whose far end (local −x
+// side, mirrored with the corner for a side wall on the right) runs into the
+// corner, hidden behind the side wall's first unit. The hidden part gets a
+// plain panel; the open part a door (the width beyond one cabinet depth).
+function buildBlindCornerParts(group, spec, add) {
+  const { w, h, d } = spec;
+  const bottom = -h / 2;
+  const y0 = bottom + PLINTH_H;
+  const bodyH = h / 2 - y0;
+  const midY = y0 + bodyH / 2;
+  const fm = MAT.base;
+  const hidden = Math.min(d, w - 0.1);   // the part behind the side wall's unit
+  const doorW = w - hidden;
+  const faceZ = d / 2;
+  add(boxGeo(w, PLINTH_H, d - PLINTH_SET), MAT.plinth, 0, bottom + PLINTH_H / 2, -PLINTH_SET / 2);
+  add(boxGeo(w, bodyH, d - FRONT_T, WOOD_TILE), fm, 0, midY, -FRONT_T / 2);
+  add(boxGeo(hidden - GAP, bodyH - GAP, FRONT_T, WOOD_TILE), fm, -w / 2 + hidden / 2, midY, faceZ - FRONT_T / 2);
+  const doorX0 = -w / 2 + hidden;
+  add(boxGeo(doorW - GAP, bodyH - GAP, FRONT_T, WOOD_TILE), fm, doorX0 + doorW / 2, midY, faceZ - FRONT_T / 2);
+  addHandle(add, doorX0, doorX0 + doorW, y0, h / 2, faceZ, { side: 'left', at: 'top' }, false);
+  const topY = h / 2 + TOP_T / 2;
+  add(boxGeo(w, TOP_T, d + TOP_OVER, STONE_TILE), MAT.top, 0, topY, TOP_OVER / 2);
 }
 
 // L-shaped corner unit: one arm along the main wall, one along the return
