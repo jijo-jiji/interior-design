@@ -9,6 +9,7 @@ Run from the repo root:  python -m pytest backend/test_one_login.py
 import base64
 import io
 import os
+import re
 import sys
 from urllib.parse import quote
 
@@ -86,7 +87,7 @@ def base_800_price(quote_json) -> float:
 
 # ─── Logged out ──────────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("path", ["/", "/studio/", "/studio/index.html", "/sales/", "/view/QT-MINE-1", "/pictures/QT-MINE-1",
+@pytest.mark.parametrize("path", ["/studio/", "/studio/index.html", "/sales/", "/view/QT-MINE-1", "/pictures/QT-MINE-1",
                                   "/pdf/QT-MINE-1", "/visualize/", "/setupx", "/download/apk/x", "/healthy"])
 def test_every_page_asks_for_a_login_and_comes_back(path):
     r = client().get(path)
@@ -113,6 +114,67 @@ def test_every_api_asks_for_a_login(method, path):
 def test_what_stays_open(path):
     """A client's own link (unknown here: 404), the pages to log in, a tablet's set-up."""
     assert client().get(path).status_code not in (401, 307), path
+
+
+# ─── The main address: the landing page for a visitor, the front page once logged in ───
+
+built = pytest.mark.skipif(not os.path.isfile(main.LANDING_PAGE), reason="landing page not built (npm run build:landing)")
+
+
+@built
+def test_a_visitor_gets_the_landing_page_at_the_main_address():
+    r = client().get("/", headers={"host": "statictrace.example"})
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
+    assert r.headers["cache-control"] == "no-cache"
+    assert 'id="root"' in r.text and "__ORIGIN__" not in r.text
+    assert 'content="http://statictrace.example/landing/og.jpg"' in r.text  # full address for link previews
+    assert "/landing/assets/" in r.text
+
+
+def test_logged_in_the_main_address_is_the_front_page():
+    r = client("ali@mine.test").get("/")
+    assert r.status_code == 200
+    with open(main.HOME_PAGE, "rb") as f:
+        assert r.content == f.read()
+
+
+def test_a_switched_off_company_gets_the_landing_page_not_the_front_page():
+    c = client("boss@kayu.test")
+    data = A.load()
+    data["companies"]["kayu"]["disabled"] = True
+    A.save(data)
+    r = c.get("/")
+    assert r.status_code in (200, 307)
+    with open(main.HOME_PAGE, "rb") as f:
+        assert r.content != f.read()
+
+
+def test_without_the_landing_page_built_a_visitor_goes_to_the_login(monkeypatch, tmp_path):
+    monkeypatch.setattr(main, "LANDING_PAGE", str(tmp_path / "not-built.html"))
+    r = client().get("/")
+    assert r.status_code == 307 and r.headers["location"] == login_page("/")
+
+
+@built
+def test_the_landing_pages_files_open_without_a_login():
+    page = client().get("/").text
+    files = re.findall(r'(?:src|href)="(/landing/[^"]+)"', page)
+    assert files
+    for path in files + ["/landing/og.jpg"]:
+        assert client().get(path).status_code == 200, path
+
+
+@pytest.mark.parametrize("path", ["/landing/", "/landing", "/landing/index.html", "/landingx",
+                                  "/landing/assets/more/x.js", "/landing/x.js"])
+def test_nothing_else_opens_next_to_the_landing_page(path):
+    r = client().get(path)
+    assert r.status_code == 307 and r.headers["location"] == login_page(path), (path, r.status_code)
+
+
+def test_in_the_office_mode_the_main_address_is_still_the_studio(monkeypatch):
+    monkeypatch.delenv("STATIC_TRACE_LOGIN")
+    r = client().get("/")
+    assert r.status_code == 307 and r.headers["location"] == "/studio"
 
 
 # ─── Each company its own ────────────────────────────────────────────────────

@@ -47,8 +47,8 @@ try:
     from backend import catalog as catalog_lib
     from backend.visualize import owner_pages, router as visualize_router
     from backend.visualize_auth import (LOCAL_COMPANY, auth_on, company_details, current_user, gate as login_gate,
-                                        home_company, load as load_accounts, login_everywhere, read_json, user_name,
-                                        write_json)
+                                        home_company, load as load_accounts, login_everywhere, read_json,
+                                        read_session, session_of, user_name, write_json)
     from backend import visualize_projects as client_files
 except ImportError:
     from dxf_exporter import generate_dxf
@@ -56,8 +56,8 @@ except ImportError:
     import catalog as catalog_lib
     from visualize import owner_pages, router as visualize_router
     from visualize_auth import (LOCAL_COMPANY, auth_on, company_details, current_user, gate as login_gate,
-                                home_company, load as load_accounts, login_everywhere, read_json, user_name,
-                                write_json)
+                                home_company, load as load_accounts, login_everywhere, read_json,
+                                read_session, session_of, user_name, write_json)
     import visualize_projects as client_files
 
 # HTTPS for the browser sales app (needs the `cryptography` package; without
@@ -1777,12 +1777,31 @@ def download_mobile_apk():
     raise HTTPException(status_code=404, detail="APK build not found")
 
 HOME_PAGE = os.path.join(os.path.dirname(__file__), "static", "home", "index.html")
+# The landing page (frontend/landing, built with `npm run build:landing`): what a
+# visitor who isn't logged in sees at the main address, online. Its files are open
+# without a login (visualize_auth._OPEN_EVERYWHERE); its index.html is served at /.
+LANDING_DIR = os.path.join(os.path.dirname(__file__), "static", "landing")
+LANDING_PAGE = os.path.join(LANDING_DIR, "index.html")
+app.mount("/landing", StaticFiles(directory=LANDING_DIR, check_dir=False), name="landing")
+
+
+def _landing_page(request: Request) -> HTMLResponse:
+    """The landing page, with this server's address in its link preview tags
+    (WhatsApp and others need full addresses there)."""
+    with open(LANDING_PAGE, encoding="utf-8") as f:
+        page = f.read()
+    origin = html.escape(str(request.base_url).rstrip("/"), quote=True)
+    return HTMLResponse(page.replace("__ORIGIN__", origin), headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/")
-def root_redirect():
-    if login_everywhere():  # online: the front page, with the sales app, the AI pictures and the Studio
-        return FileResponse(HOME_PAGE, headers={"Cache-Control": "no-cache"})
+def root_redirect(request: Request):
+    if login_everywhere():  # online
+        if read_session(session_of(request)):  # logged in: the front page, with the sales app and the Studio
+            return FileResponse(HOME_PAGE, headers={"Cache-Control": "no-cache"})
+        if os.path.isfile(LANDING_PAGE):  # a visitor: what Static Trace is, and "Log in"
+            return _landing_page(request)
+        return RedirectResponse(url="/visualize/login.html?next=%2F")
     return RedirectResponse(url="/studio")  # the office's front page; the visualizer is at /visualize/
 
 

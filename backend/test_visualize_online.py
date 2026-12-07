@@ -180,7 +180,8 @@ def test_options_and_mask_ask_for_a_login_even_without_the_gate(monkeypatch):
 OPEN_ONLINE = {"/c/{token}", "/api/client/{token}", "/api/client/{token}/deposit", "/api/client/{token}/pdf",
                "/api/client/{token}/picture/{n}", "/api/client/{token}/pictures", "/api/client/{token}/ai/{n}",
                "/api/client/{token}/before", "/setup", "/setup/{filename}", "/download/apk", "/health",
-               "/portal"}  # the proposal page itself: it shows nothing without a client's link
+               "/portal",  # the proposal page itself: it shows nothing without a client's link
+               "/"}  # the landing page for a visitor; the front page only once logged in
 
 
 def test_online_every_office_route_asks_for_a_login(online):
@@ -208,8 +209,10 @@ def test_a_login_from_another_company_cannot_reach_quotes_or_prices_online(onlin
 
 
 def test_online_the_studio_and_the_sales_app_need_a_login(online):
-    for path in ("/", "/studio/", "/studio/three.min.js", "/sales/", "/visualize/measure.html"):
+    for path in ("/studio/", "/studio/three.min.js", "/sales/", "/visualize/measure.html"):
         assert online.get(path).status_code == 307, path
+    if os.path.isfile(main.LANDING_PAGE):  # the main address: what Static Trace is, and "Log in"
+        assert online.get("/").status_code == 200 and "/landing/assets/" in online.get("/").text
     login(online, "sales@bravo.test")
     for path in ("/studio/", "/studio/three.min.js", "/visualize/measure.html"):
         assert online.get(path).status_code == 200, path

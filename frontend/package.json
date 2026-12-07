@@ -8,7 +8,9 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "dev:landing": "vite --config vite.landing.config.ts",
+    "build:landing": "tsc -p tsconfig.landing.json && vite build --config vite.landing.config.ts"
   },
   "dependencies": {
     "@react-three/drei": "^10.7.8",
