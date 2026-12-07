@@ -132,6 +132,10 @@ def main() -> None:
     ap.add_argument("--no-mask", action="store_true", help="send no painting, as a salesperson who only takes the photo")
     ap.add_argument("--find", action="store_true",
                     help="with nothing painted, the server uses the cabinets it finds; saved as <photo>_found_mask.png")
+    ap.add_argument("--photo", help="one photo of your own (any path; kept out of the repo) instead of the cases")
+    ap.add_argument("--modes", nargs="+", choices=["renovate", "empty", "furnished"],
+                    help="run each photo in these modes, one row each (default: the case's own)")
+    ap.add_argument("--project", default="", help="a client's id on the test server: the picture follows their design")
     args = ap.parse_args()
 
     tag = args.recipe if args.provider == "comfyui" else f"{args.provider}_{args.recipe}"
@@ -139,13 +143,18 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     log = []
     rows = []
-    for photo, mask, mode, opts in CASES:
-        if args.only and photo not in args.only:
+    cases = CASES
+    if args.photo:  # the look of the client's design that went wrong on 2026-12-07
+        cases = [(str(Path(args.photo).resolve()), None, "empty",
+                  {"style": "flat_modern", "finish": "charcoal", "countertop": "white_quartz", "hardware": "matte_black"})]
+    cases = [(p, m, mode, o) for p, m, case_mode, o in cases for mode in (args.modes or [case_mode])]
+    for photo, mask, mode, opts in cases:
+        if args.only and Path(photo).name not in args.only:
             continue
-        stem = Path(photo).stem
+        stem = Path(photo).stem + (f"_{mode}" if args.modes else "")
         img = (PHOTOS / photo).read_bytes()
         ctype = "image/png" if photo.endswith(".png") else "image/jpeg"
-        files = [("photo", photo, ctype, img)]
+        files = [("photo", Path(photo).name, ctype, img)]
         cells = [("before", PHOTOS / photo)]
         if args.no_mask:
             mask = None
@@ -172,7 +181,8 @@ def main() -> None:
                       "local_model": "qwen_edit", "recipe": args.recipe, "seed": seed,
                       "consent_cloud": "true",  # our own test photos: no client's photo goes out
                       "snap": "true" if args.snap else "false",
-                      "find_cabinets": "true" if args.find else "false"}
+                      "find_cabinets": "true" if args.find else "false",
+                      **({"project_id": args.project} if args.project else {})}
             t = time.monotonic()
             try:
                 res = json.loads(post(args.url, fields, files))

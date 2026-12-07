@@ -125,7 +125,20 @@ HARDWARE: dict[str, str] = {
 }
 
 
-MODES = {"renovate", "empty"}
+# renovate: old cabinets to replace. empty: bare walls. furnished: a room with no
+# kitchen yet but furniture along its walls (a desk, shelves, a chair), cleared away
+# where the kitchen goes: kept, it pushed the kitchen into odd places (2026-12-07).
+MODES = {"renovate", "empty", "furnished"}
+
+CLEAR_FURNITURE = (
+    "First clear the walls where the kitchen goes: take away the loose furniture and clutter there "
+    "(desks, tables, shelves, chairs, fans, boxes, bags, cables and whatever stands on them or hangs "
+    "on those walls), showing the plain wall and floor behind them. "
+)
+KEEP_ROOM_SHELL = (
+    "Keep the room itself exactly the same: walls, windows, doors, ceiling, lights, floor, "
+    "camera angle and lighting. Photorealistic."
+)
 
 # How a cabinet mask is used. "v1" is the version the user liked (2026-11-26,
 # hand-painted mask on photo 1). "v1_every" won the fixed-seed bench against it
@@ -164,7 +177,7 @@ def build_prompt(style: str, finish: str, countertop: str, hardware: str, notes:
     except KeyError as exc:
         raise HTTPException(status_code=400, detail=f"Unknown option: {exc.args[0]}") from exc
     if mode not in MODES:
-        raise HTTPException(status_code=400, detail="Mode must be renovate or empty.")
+        raise HTTPException(status_code=400, detail="Mode must be renovate, empty or furnished.")
 
     if drawn:  # as on the fixed-seed test of 2026-12-03 (3 of 3 followed the design)
         prompt = (
@@ -173,7 +186,8 @@ def build_prompt(style: str, finish: str, countertop: str, hardware: str, notes:
             f"Finish: base and wall cabinets with {colour} {door}, a {top} and {handles}. "
             "No grey sketch lines may remain. "
             + ("Remove the old cabinets the sketch does not cover, showing the wall behind them. " if mode == "renovate" else "")
-            + KEEP_ROOM
+            + ("Take away the furniture and clutter in front of the sketch and the walls it is on, showing the "
+               "plain wall and floor. " + KEEP_ROOM_SHELL if mode == "furnished" else KEEP_ROOM)
         )
     elif mode == "renovate" and wording in ("v1", "v1_every"):
         every = ("Change every cabinet in the photo, upper and lower, on every wall: none may keep its old "
@@ -194,6 +208,13 @@ def build_prompt(style: str, finish: str, countertop: str, hardware: str, notes:
             "colour or doors. "
             + (f"Lay the new cabinets out as in this plan: {plan}. Do not add an island. " if plan
                else "Do not add an island or any new cabinets. ") + KEEP_ROOM
+        )
+    elif mode == "furnished":
+        prompt = (
+            "Turn this room into a kitchen. " + CLEAR_FURNITURE
+            + f"Then add a fitted kitchen along the back wall: base and wall cabinets with {colour} {door}, "
+            f"a {top} and {handles}. "
+            + (f"Lay it out as in this plan: {plan}. " if plan else "") + KEEP_ROOM_SHELL
         )
     else:
         prompt = (

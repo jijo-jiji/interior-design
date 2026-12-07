@@ -117,6 +117,8 @@
     'Drag the slider to compare the room before and after.': 'Seret garisan untuk banding sebelum dan selepas.',
     'Each version is a different try. They appear one by one; tap one to show it.': 'Setiap versi ialah cubaan berbeza. Ia muncul satu demi satu; ketik untuk tunjuk.',
     'Empty room': 'Bilik kosong',
+    'Room with furniture': 'Bilik ada perabot',
+    'Clear it, add a kitchen': 'Kosongkan, pasang dapur',
     'Engine settings': 'Tetapan enjin',
     'Erase': 'Padam', 'Undo': 'Buat asal',
     'One finger paints. Use two fingers to scroll, or to zoom in on small parts. A slip? Undo takes back the last stroke.':
