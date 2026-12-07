@@ -413,5 +413,53 @@ void main() {
       }
       expect(cabinets.first['cabinet_type'], 'corner_900');
     });
+
+    test('a side wall on the right: the same kitchen turned round', () {
+      Map<String, dynamic> payload(String side) => {
+            'wall': {
+              'width_mm': 3200.0,
+              'height_mm': 2700.0,
+              'shape': 'lShape',
+              'return_mm': 2400.0,
+              'return_side': side,
+            },
+            'obstacles': [
+              {
+                'type': 'door',
+                'distance_from_left_mm': 300.0,
+                'distance_from_floor_mm': 0.0,
+                'width_mm': 800.0,
+                'height_mm': 2100.0
+              },
+            ],
+          };
+      final left = KitchenRoom.fromPayload(payload('left'));
+      final right = KitchenRoom.fromPayload(payload('right'));
+      expect(left.returnOnRight, isFalse);
+      expect(right.returnOnRight, isTrue);
+      // Measured from the right-hand corner: the door is 300 mm from the
+      // left end, so 2100 mm from the right one.
+      expect(right.openings.single.leftMm, 2100);
+
+      final cabinets = _generator
+          .generate(right, LayoutTier.balanced)
+          .toPlacedCabinets();
+      final corner = cabinets.firstWhere((c) => c['kind'] == 'corner');
+      expect(corner['x_mm'], 1600 - 450); // in the right-hand corner
+      for (final c in cabinets.where((c) => c['run'] == 'main')) {
+        final mid = c['x_mm'] as int;
+        final half = (c['width_mm'] as num) / 2;
+        // Nothing in front of the door (with the floor units' clearance).
+        if ((c['mount_mm'] as num) == 0) {
+          expect(_overlaps(mid - half, mid + half, -1300, -500), isFalse,
+              reason: '${c['label']} blocks the door');
+        }
+      }
+      // A single wall can't be turned.
+      final single = KitchenRoom.fromPayload({
+        'wall': {'width_mm': 3000.0, 'return_side': 'right'},
+      });
+      expect(single.returnOnRight, isFalse);
+    });
   });
 }

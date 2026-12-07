@@ -303,6 +303,9 @@ let placedCabinets = [];
 let cabinetCount = 0;
 let currentWallDepth = 0.15; // default 150mm depth
 let scenePayload = {};       // last payload passed to loadScene()
+// Which side of the main wall an L's side wall is on, seen from the room:
+// -1 on the left (the default), 1 on the right (wall.return_side).
+function returnSign() { return (scenePayload.wall || {}).return_side === 'right' ? 1 : -1; }
 
 // ── Scene init ─────────────────────────────────────────────────────────────
 function initScene() {
@@ -572,14 +575,14 @@ function buildWallShell(wallData, obstacles) {
   const returnMm = wallData.return_mm ? (wallData.return_mm * MM) : 0;
   if (shape === 'lShape' && returnMm > 0) {
     // Sits just outside the measured main-wall width (its inner face is at
-    // x = -W/2) and runs from the back of the main wall, so both measured
-    // lengths are clear interior space for cabinets.
+    // x = -W/2 on the left, W/2 on the right) and runs from the back of the
+    // main wall, so both measured lengths are clear interior space for cabinets.
     const returnGeo = new THREE.BoxGeometry(D, H, D + returnMm);
     const returnMesh = new THREE.Mesh(returnGeo, sideMat);
     returnMesh.userData.ownMaterial = true;
     returnMesh.castShadow = true;
     returnMesh.receiveShadow = true;
-    returnMesh.position.set(-W / 2 - D / 2, H / 2, (D + returnMm) / 2);
+    returnMesh.position.set(returnSign() * (W / 2 + D / 2), H / 2, (D + returnMm) / 2);
     wallGroup.add(returnMesh);
   } else if (shape === 'galley') {
     const aisleMm = wallData.aisle_mm ? (wallData.aisle_mm * MM) : 1.2;
@@ -731,6 +734,18 @@ window.setWallWork = function(json) {
   buildWallShell(scenePayload.wall || {}, w.obstacles);
   if (openingOutline) window.highlightOpening(openingOutline.userData.index);
   updateBacksplash(true);   // a window can break the tiled run
+  invalidate();
+  return true;
+};
+
+/** The app moved an L's side wall to the 'left' or 'right' of the main wall.
+ *  The wall is built again; the app sends the cabinets laid out for it next. */
+window.setReturnSide = function(side) {
+  scenePayload.wall = { ...(scenePayload.wall || {}), return_side: side === 'right' ? 'right' : 'left' };
+  buildWallShell(scenePayload.wall, scenePayload.obstacles || []);
+  updateBacksplash(true);
+  updateDecor(true);
+  updateRoom(true);
   invalidate();
   return true;
 };
@@ -1704,7 +1719,7 @@ function updateBacksplash(force) {
   }
   if (side.length) {
     for (const [a, b] of side) {
-      strip(b - a, m => { m.rotation.y = Math.PI / 2; m.position.set(-currentWallW / 2 + 0.0015, (y0 + y1) / 2, (a + b) / 2); });
+      strip(b - a, m => { m.rotation.y = -returnSign() * Math.PI / 2; m.position.set(returnSign() * (currentWallW / 2 - 0.0015), (y0 + y1) / 2, (a + b) / 2); });
     }
   }
   backsplashGroup = group;
@@ -1858,8 +1873,8 @@ function updateDecor(force) {
   const place = (c, name, h, along, back) => {
     const prop = PROPS[name]();
     if (c.userData.run === 'return') {
-      prop.position.set(-currentWallW / 2 + back, top, c.position.z + along);
-      prop.rotation.y = Math.PI / 2 + 0.3 * (((h >>> 5) % 7) / 7 - 0.5);
+      prop.position.set(returnSign() * (currentWallW / 2 - back), top, c.position.z + along);
+      prop.rotation.y = -returnSign() * Math.PI / 2 + 0.3 * (((h >>> 5) % 7) / 7 - 0.5);
     } else {
       prop.position.set(c.position.x + along, top, currentWallDepth + back);
       prop.rotation.y = 0.5 * (((h >>> 5) % 7) / 7 - 0.5);
@@ -1934,7 +1949,7 @@ function updateMoodLights(force) {
     const spec = c.userData.spec;
     const light = new THREE.PointLight(m.led, m.ledPower * 1.6, 1.6, 2);
     const y = c.position.y - spec.h / 2 - 0.03;
-    if (c.userData.run === 'return') light.position.set(c.position.x + spec.d / 2 - 0.12, y, c.position.z);
+    if (c.userData.run === 'return') light.position.set(c.position.x - returnSign() * (spec.d / 2 - 0.12), y, c.position.z);
     else light.position.set(c.position.x, y, c.position.z + spec.d / 2 - 0.12);
     scene.add(light);
     moodLights.push(light);
@@ -1979,7 +1994,8 @@ function updateRoom(force) {
   const wall = scenePayload.wall || {};
   const returnLen = wall.shape === 'lShape' ? (wall.return_mm || 0) * MM : 0;
   const shown = roomShown();
-  const sig = [shown, currentWallW, currentWallH, currentWallDepth, returnLen, mood, currentArchetypeId].join('|');
+  const side = returnSign();
+  const sig = [shown, currentWallW, currentWallH, currentWallDepth, returnLen, side, mood, currentArchetypeId].join('|');
   if (!force && sig === roomSignature) return;
   roomSignature = sig;
   if (roomGroup) {
@@ -2007,7 +2023,7 @@ function updateRoom(force) {
 
   // The floor: wide enough to run under an L's side wall; the planks keep the
   // same scale as the 30 m floor they replace.
-  const x0 = -W / 2 - (returnLen > 0 ? D : 0), x1 = W / 2, fw = x1 - x0, fd = depth;
+  const x0 = -W / 2 - (returnLen > 0 && side < 0 ? D : 0), x1 = W / 2 + (returnLen > 0 && side > 0 ? D : 0), fw = x1 - x0, fd = depth;
   const floor = plane(fw, fd, floorMaterial, m => {
     m.rotation.x = -Math.PI / 2;
     m.position.set((x0 + x1) / 2, 0, fd / 2);
@@ -2018,7 +2034,7 @@ function updateRoom(force) {
 
   // Side walls, facing into the room. A side wall starts where the kitchen's
   // own wall (or an L's side wall) ends.
-  const zLeft = D + returnLen, zRight = D;
+  const zLeft = D + (side < 0 ? returnLen : 0), zRight = D + (side > 0 ? returnLen : 0);
   plane(depth - zLeft, H, wallMat, m => { m.rotation.y = Math.PI / 2; m.position.set(-W / 2, H / 2, (zLeft + depth) / 2); });
   plane(depth - zRight, H, wallMat, m => { m.rotation.y = -Math.PI / 2; m.position.set(W / 2, H / 2, (zRight + depth) / 2); });
 
@@ -2288,11 +2304,15 @@ function createCabinetGroup(type, spec, id) {
 
 // Main wall: x is the centre along the wall (metres from its centre).
 // Return wall (L-shape): offset is the centre's distance from the main wall.
+// With the side wall on the right, the corner unit is drawn mirrored, its
+// second arm along the right-hand wall.
 function placeCabinet(group, spec, { x = 0, run = 'main', offset_mm = 0 } = {}) {
   const y = spec.isWall ? spec.mountH + spec.h / 2 : spec.h / 2;
+  const side = returnSign();
+  group.scale.x = spec.kind === 'corner' && side > 0 ? -1 : 1;
   if (run === 'return') {
-    group.rotation.y = Math.PI / 2;
-    group.position.set(-currentWallW / 2 + spec.d / 2, y, currentWallDepth + offset_mm * MM);
+    group.rotation.y = -side * Math.PI / 2;
+    group.position.set(side * (currentWallW / 2 - spec.d / 2), y, currentWallDepth + offset_mm * MM);
   } else {
     group.position.set(x, y, currentWallDepth + spec.d / 2);
   }

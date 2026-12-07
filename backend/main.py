@@ -177,6 +177,7 @@ class WallSpec(BaseModel):
     depth_mm: float
     shape: str = "singleWall"
     return_mm: float = 0.0
+    return_side: str = "left"  # an L's side wall, seen from the room: "left" or "right"
     aisle_mm: float = 0.0
 
 class ObstacleSpec(BaseModel):

@@ -359,7 +359,22 @@ def test_the_plan_from_a_quote_reads_left_to_right():
         {"cabinet_type": "corner_900", "width_mm": 900, "x_mm": 0, "run": "return"}]})
     assert P.plan_text({"design": design}) == (
         "Main wall, 4200 mm wide, left to right, lower: hob cabinet with the cooktop on it 600 mm, tall cabinet 600 mm; "
-        "upper: cooker hood 900 mm. Return wall, 2400 mm wide, left to right, lower: corner cabinet 900 mm")
+        "upper: cooker hood 900 mm. Return wall, 2400 mm wide, on the left of the main wall, left to right, "
+        "lower: corner cabinet 900 mm")
+
+
+def test_a_side_wall_on_the_right_reads_from_the_corner_out():
+    cabinets = [{"cabinet_type": "base_sink_900", "width_mm": 900, "run": "return", "offset_mm": 1050},
+                {"cabinet_type": "base_450", "width_mm": 450, "run": "return", "offset_mm": 1725}]
+    right = P.design_of({"wall": {"width_mm": 1040, "return_mm": 2276, "shape": "lShape", "return_side": "right"},
+                         "placed_cabinets": cabinets})
+    assert right["wall"]["return_side"] == "right"
+    assert P.plan_text({"design": right}) == (
+        "Return wall, 2276 mm wide, on the right of the main wall, left to right, "
+        "lower: sink cabinet 900 mm, base cabinet 450 mm")
+    left = P.design_of({"wall": {"width_mm": 1040, "return_mm": 2276, "shape": "lShape"}, "placed_cabinets": cabinets})
+    assert "return_side" not in left["wall"]  # the left is the default
+    assert P.plan_text({"design": left}).endswith("lower: base cabinet 450 mm, sink cabinet 900 mm")  # far end first
 
 
 def test_the_plan_from_the_measure_page_when_there_is_no_quote():

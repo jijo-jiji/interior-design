@@ -876,6 +876,7 @@ def design_of(quote: dict[str, Any]) -> dict[str, Any]:
         on_return = c.get("run") == "return" or c.get("wall_index") == 1
         cabinets.append({"type": kind, "width_mm": _num(c.get("width_mm")), "x_mm": _num(c.get("x_mm")) or 0,
                          "row": "upper" if upper else "base", "wall": 1 if on_return else 0,
+                         **({"offset_mm": _num(c.get("offset_mm")) or 0} if on_return else {}),
                          # for drawing it into the photo (visualize_drawing)
                          "height_mm": _num(c.get("height_mm")), "depth_mm": _num(c.get("depth_mm")),
                          "mount_mm": _num(c.get("mount_mm"))})
@@ -891,7 +892,8 @@ def design_of(quote: dict[str, Any]) -> dict[str, Any]:
                              "width_mm": _num(o.get("width_mm")), "from_floor_mm": _num(o.get("distance_from_floor_mm")),
                              "height_mm": _num(o.get("height_mm"))})
     return {"wall": {"width_mm": _num(wall.get("width_mm")), "height_mm": _num(wall.get("height_mm")),
-                     "shape": str(wall.get("shape") or "singleWall")[:20], "return_mm": _num(wall.get("return_mm"))},
+                     "shape": str(wall.get("shape") or "singleWall")[:20], "return_mm": _num(wall.get("return_mm")),
+                     **({"return_side": "right"} if wall.get("return_side") == "right" else {})},
             "cabinets": cabinets, "site_points": points, "openings": openings}
 
 
@@ -997,16 +999,21 @@ def plan_text(project: dict[str, Any]) -> str:
     walls: list[tuple[str, list[tuple[str, str, float]]]] = []
     if design and design.get("cabinets"):
         w = design.get("wall") or {}
+        on_right = w.get("return_side") == "right"
         for index, title in ((0, "Main wall"), (1, "Return wall")):
             units = []
             for c in design["cabinets"]:
                 words = _what(c.get("type") or "")
                 if c.get("wall", 0) == index and words:
-                    units.append((c.get("row", "base"), f"{words} {_mm_words(c.get('width_mm'))}".strip(),
-                                  c.get("x_mm") or 0))
+                    # Seen from the room, left to right: along the main wall by x; along a
+                    # side wall on the left from its far end to the corner, on the right
+                    # from the corner out (offset_mm: from the main wall).
+                    along = (c.get("x_mm") or 0) if index == 0 else                         (c.get("offset_mm") or 0) * (1 if on_right else -1)
+                    units.append((c.get("row", "base"), f"{words} {_mm_words(c.get('width_mm'))}".strip(), along))
             if units:
                 size = w.get("width_mm") if index == 0 else w.get("return_mm")
-                walls.append((title + (f", {_mm_words(size)} wide" if size else ""), units))
+                where = f", on the {'right' if on_right else 'left'} of the main wall" if index == 1 else ""
+                walls.append((title + (f", {_mm_words(size)} wide" if size else "") + where, units))
     else:
         measure = project.get("measure") or {}
         result = (measure.get("layout") or {}).get("result") or {}

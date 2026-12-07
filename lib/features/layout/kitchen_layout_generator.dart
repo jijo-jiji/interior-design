@@ -867,6 +867,7 @@ class _VariantBuilder {
       warnings: List.unmodifiable(_warnings),
       mainWallMm: room.mainWallMm,
       usesPlaceholderCatalog: catalog.isPlaceholder,
+      mirrored: room.returnOnRight,
     );
   }
 
