@@ -42,7 +42,7 @@ export type Copy = {
     heater: string
   }
   design: { label: string; japandi: string; minimalist: string; switchLabel: string; altJapandi: string; altMinimalist: string }
-  picture: { look: string; lookBody: string; design: string; designBody: string }
+  picture: { look: string; lookBody: string; design: string; designBody: string; slider: string }
   send: {
     label: string
     greeting: string
@@ -164,6 +164,7 @@ const en: Copy = {
     lookBody: 'Before measuring: the new look on their kitchen.',
     design: 'Design picture',
     designBody: 'After designing: made from the measured walls and your cabinets.',
+    slider: 'Drag to compare their kitchen and the AI picture',
   },
   send: {
     label: 'What your client sees, then what you see',
@@ -357,6 +358,7 @@ const ms: Copy = {
     lookBody: 'Sebelum mengukur: rupa baharu pada dapur mereka.',
     design: 'Gambar reka bentuk',
     designBody: 'Selepas mereka: dibuat daripada dinding yang diukur dan kabinet anda.',
+    slider: 'Seret untuk membandingkan dapur mereka dengan gambar AI',
   },
   send: {
     label: 'Apa yang pelanggan anda lihat, kemudian apa yang anda lihat',

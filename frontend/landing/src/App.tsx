@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Briefcase, Check, Factory, MessageCircle, Monitor, Plus, Tablet } from 'lucide-react'
-import before from './assets/kitchen-before.jpg'
-import after from './assets/kitchen-after.jpg'
+// The photo and the AI picture made from it, lined up (tool/align_before_after.py).
+import before from './assets/kitchen-before-aligned.jpg'
+import after from './assets/kitchen-after-aligned.jpg'
 import { COPY, saveLang, startLang, type Copy, type Lang } from './copy.ts'
 import { CONTACT, LOGIN_URL, PHONE_URL, whatsappLink } from './contact.ts'
 import { LogoBuild, LogoTile } from './Logo.tsx'
 import { DesignScreens, SendStory } from './Screens.tsx'
-import { useInView } from './useInView.ts'
+import { BeforeAfter } from './BeforeAfter.tsx'
+import { reducedMotion, useInView } from './useInView.ts'
 
 type T = { t: Copy }
 
@@ -145,65 +147,111 @@ function Hero({ t }: T) {
   )
 }
 
-// The back wall's corners in the photo (1412 x 941), and where the width is drawn.
+// The back wall's corners in the photo (lined up with the AI picture, 1400 x 933),
+// and where its width is drawn.
+const PIC_W = 1400
+const PIC_H = 933
 const CORNERS: [number, number][] = [
-  [343, 268],
-  [898, 270],
-  [898, 688],
-  [343, 690],
+  [297, 218],
+  [939, 221],
+  [939, 704],
+  [297, 706],
 ]
-const DIM_Y = 732
+const DIM_Y = 752
+const WALL_MM = 3260
 const pct = (v: number, of: number) => `${(v / of) * 100}%`
 
+type Phase = 'trace' | 'measure' | 'measured'
+
 function TracedKitchen({ t }: T) {
+  const [phase, setPhase] = useState<Phase>(() => (reducedMotion() ? 'measured' : 'trace'))
+  const [mm, setMm] = useState(() => (reducedMotion() ? WALL_MM : 0))
   const [showAfter, setShowAfter] = useState(false)
+  const [wiping, setWiping] = useState(false)
   const touched = useRef(false)
-  const timer = useRef<number | undefined>(undefined)
-  useEffect(() => () => window.clearTimeout(timer.current), [])
 
-  // Once, on arrival: the wall is traced and measured, then the AI picture shows.
-  // It waits for the measure to have been seen (a page opened in the background
-  // draws nothing until it is shown), never runs with reduced motion (no
-  // animation, so no end), and stops once the visitor uses the switch.
-  const traced = () => {
-    timer.current = window.setTimeout(() => {
-      if (!touched.current) setShowAfter(true)
-    }, 2400)
+  // Once, on arrival, one sequence: the wall is traced; then measured, its width
+  // drawn while the number counts up; then the AI picture wipes in across it.
+  // Each part waits for the one before to have been drawn (a page opened in the
+  // background draws nothing until it is shown). With reduced motion it starts
+  // measured and stays on the photo; the visitor's own tap stops it any time.
+  useEffect(() => {
+    if (phase !== 'measure') return
+    let raf = 0
+    let start = 0
+    const dur = 1000
+    const step = (now: number) => {
+      start ||= now
+      const f = Math.min((now - start) / dur, 1)
+      setMm(Math.round((1 - (1 - f) ** 3) * WALL_MM))
+      if (f < 1) raf = requestAnimationFrame(step)
+      else setPhase('measured')
+    }
+    raf = requestAnimationFrame(step)
+    return () => cancelAnimationFrame(raf)
+  }, [phase])
+
+  useEffect(() => {
+    if (phase !== 'measured' || reducedMotion()) return
+    const id = window.setTimeout(() => {
+      if (!touched.current) show(true)
+    }, 2200)
+    return () => window.clearTimeout(id)
+  }, [phase])
+
+  const show = (v: boolean) => {
+    setWiping(!reducedMotion())
+    setShowAfter(v)
   }
-
   const pick = (v: boolean) => {
     touched.current = true
-    setShowAfter(v)
+    if (phase !== 'measured') {
+      setPhase('measured')
+      setMm(WALL_MM)
+    }
+    show(v)
   }
   const points = CORNERS.map((p) => p.join(',')).join(' ')
   const [left, right] = [CORNERS[0][0], CORNERS[1][0]]
+  const dim = `M${left},${DIM_Y} H${right}`
+  const ticks = `M${left},${DIM_Y - 16} V${DIM_Y + 16} M${right},${DIM_Y - 16} V${DIM_Y + 16}`
   const seg = (on: boolean) =>
     `rounded-lg px-3.5 py-1.5 text-sm font-bold transition-colors ${on ? 'bg-ink text-paper' : 'text-muted hover:text-ink'}`
 
   return (
     <figure>
       <div
-        className="relative overflow-hidden rounded-2xl border border-line bg-sand shadow-[0_30px_60px_-34px_rgba(44,39,36,.55)]"
-        style={{ aspectRatio: '1412 / 941' }}
+        className="hero-pic relative overflow-hidden rounded-2xl border border-line bg-sand shadow-[0_30px_60px_-34px_rgba(44,39,36,.55)]"
+        style={{ aspectRatio: `${PIC_W} / ${PIC_H}` }}
+        data-phase={phase}
       >
         <img
           src={before}
           alt={t.hero.altBefore}
-          width={1412}
-          height={941}
+          width={PIC_W}
+          height={PIC_H}
           fetchPriority="high"
           className="absolute inset-0 h-full w-full object-cover"
         />
+        {/* The AI picture, wiped in from the left (index.css, .hero-after) */}
         <img
           src={after}
           alt={showAfter ? t.hero.altAfter : ''}
           aria-hidden={!showAfter}
-          width={1412}
-          height={941}
-          className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-700 ${showAfter ? 'opacity-100' : 'opacity-0'}`}
+          width={PIC_W}
+          height={PIC_H}
+          className="hero-after absolute inset-0 h-full w-full object-cover"
+          data-on={showAfter || undefined}
+          onTransitionEnd={() => setWiping(false)}
+        />
+        <span
+          className="hero-wipe pointer-events-none absolute inset-y-0 w-[3px] -translate-x-1/2 bg-white shadow-[0_0_14px_rgba(255,255,255,.9)]"
+          data-on={showAfter || undefined}
+          style={{ opacity: wiping ? 1 : 0 }}
+          aria-hidden
         />
         <div className={`transition-opacity duration-500 ${showAfter ? 'opacity-0' : 'opacity-100'}`} aria-hidden>
-          <svg viewBox="0 0 1412 941" className="absolute inset-0 h-full w-full">
+          <svg viewBox={`0 0 ${PIC_W} ${PIC_H}`} className="absolute inset-0 h-full w-full">
             <polygon points={points} className="trace-fill" fill="rgba(61,107,105,.18)" />
             <polygon
               points={points}
@@ -213,19 +261,13 @@ function TracedKitchen({ t }: T) {
               stroke="#3D6B69"
               strokeWidth={5}
               strokeLinejoin="round"
+              onAnimationEnd={() => setPhase((p) => (p === 'trace' ? 'measure' : p))}
             />
-            <g className="trace-label" strokeLinecap="round">
-              <path
-                d={`M${left},${DIM_Y} H${right} M${left},${DIM_Y - 16} V${DIM_Y + 16} M${right},${DIM_Y - 16} V${DIM_Y + 16}`}
-                stroke="#fff"
-                strokeWidth={10}
-                opacity={0.8}
-              />
-              <path
-                d={`M${left},${DIM_Y} H${right} M${left},${DIM_Y - 16} V${DIM_Y + 16} M${right},${DIM_Y - 16} V${DIM_Y + 16}`}
-                stroke="#2E5250"
-                strokeWidth={4}
-              />
+            <g className="hero-measure" strokeLinecap="round">
+              <path d={ticks} stroke="#fff" strokeWidth={10} opacity={0.8} />
+              <path d={ticks} stroke="#2E5250" strokeWidth={4} />
+              <path className="hero-dim" pathLength={1} d={dim} stroke="#fff" strokeWidth={10} opacity={0.8} />
+              <path className="hero-dim" pathLength={1} d={dim} stroke="#2E5250" strokeWidth={4} />
             </g>
             {CORNERS.map(([x, y], i) => (
               <circle
@@ -242,15 +284,14 @@ function TracedKitchen({ t }: T) {
             ))}
           </svg>
           <span
-            className="trace-label num absolute -translate-x-1/2 -translate-y-1/2 rounded-full bg-teal-deep px-2.5 py-1 text-[11px] font-bold text-white shadow sm:text-[13px]"
-            style={{ left: pct((left + right) / 2, 1412), top: pct(DIM_Y, 941) }}
-            onAnimationEnd={traced}
+            className="hero-measure num absolute min-w-[5.5em] -translate-x-1/2 -translate-y-1/2 rounded-full bg-teal-deep px-2.5 py-1 text-center text-[11px] font-bold text-white shadow sm:text-[13px]"
+            style={{ left: pct((left + right) / 2, PIC_W), top: pct(DIM_Y, PIC_H) }}
           >
-            3,260 mm
+            {mm.toLocaleString('en-MY')} mm
           </span>
           <span
-            className="trace-label absolute -translate-y-[135%] rounded-md bg-white/90 px-2 py-0.5 text-[11px] font-bold text-ink shadow-sm sm:text-xs"
-            style={{ left: pct(left, 1412), top: pct(CORNERS[0][1], 941) }}
+            className="hero-measure absolute -translate-y-[135%] rounded-md bg-white/90 px-2 py-0.5 text-[11px] font-bold text-ink shadow-sm sm:text-xs"
+            style={{ left: pct(left, PIC_W), top: pct(CORNERS[0][1], PIC_H) }}
           >
             {t.hero.wall}
           </span>
@@ -275,18 +316,23 @@ function TracedKitchen({ t }: T) {
 
 /* ─── The usual way vs one visit, drawn as dimension lines ───────────────── */
 
+// Each line draws once the section is seen: the usual way slowly, segment by
+// segment, then one visit quickly (index.css, .drawline). --d delay, --t length.
+const draw = (delay: number, length: number) => ({ '--d': `${delay}s`, '--t': `${length}s` }) as CSSProperties
+
 function Problem({ t }: T) {
+  const [ref, on] = useInView<HTMLElement>(0.3)
   return (
-    <section className="border-y border-line bg-sand">
+    <section ref={ref} className="border-y border-line bg-sand" data-on={on || undefined}>
       <div className={`${wrap} py-16 lg:py-24`}>
         <h2 className={`${h2} max-w-[28ch]`}>{t.problem.title}</h2>
 
         <p className="mt-12 text-sm font-bold text-muted">{t.problem.usual}</p>
         <ol className="mt-4 grid gap-8 sm:grid-cols-3 sm:gap-0">
-          {t.problem.steps.map((s) => (
+          {t.problem.steps.map((s, i) => (
             <li key={s.when}>
               <p className="mb-4 font-bold">{s.when}</p>
-              <div className="dim text-muted/50" />
+              <div className="drawline dim text-muted/50" style={draw(0.2 + i * 0.75, 0.75)} />
               <p className="mt-4 pr-6 leading-relaxed text-muted">{s.body}</p>
             </li>
           ))}
@@ -296,7 +342,7 @@ function Problem({ t }: T) {
         <div className="mt-4 grid sm:grid-cols-3">
           <div>
             <p className="mb-4 font-bold">{t.problem.one}</p>
-            <div className="dim text-teal" />
+            <div className="drawline dim text-teal" style={draw(2.75, 0.3)} />
             <p className="mt-4 pr-6 leading-relaxed text-ink">{t.problem.oneBody}</p>
           </div>
         </div>
@@ -461,12 +507,16 @@ function Elevation({ t }: T) {
 function PicturePanel({ t }: T) {
   return (
     <figure className={panel}>
-      <div className="relative overflow-hidden rounded-xl" style={{ aspectRatio: '1412 / 941' }}>
-        <img src={after} alt={t.hero.altAfter} loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
-        <div className="absolute bottom-3 left-3 w-[30%] overflow-hidden rounded-lg border-2 border-white shadow-lg">
-          <img src={before} alt={t.hero.altBefore} loading="lazy" className="block w-full" />
-        </div>
-      </div>
+      <BeforeAfter
+        before={before}
+        after={after}
+        altBefore={t.hero.altBefore}
+        altAfter={t.hero.altAfter}
+        labelBefore={t.hero.before}
+        labelAfter={t.hero.after}
+        label={t.picture.slider}
+        ratio={`${PIC_W} / ${PIC_H}`}
+      />
       <figcaption className="mt-4 grid gap-4 sm:grid-cols-2">
         <div>
           <p className="font-bold">{t.picture.look}</p>

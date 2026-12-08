@@ -212,6 +212,16 @@ The Studio's Tailwind now skips `frontend/landing` (`@source not` in
 `frontend/src/index.css`): without it the Studio's styles grew by the landing
 page's.
 
-Not done yet: the before/after drag slider (needs a lined-up picture pair, a
-paid picture), the problem section's lines drawing, the hero's count-up and
-wipe, and a screen recording of measuring.
+Then, the same day:
+- **Before/after slider** in step 3: drag (or the arrow keys) to compare the
+  photo and the AI picture; it sweeps once when first seen. No new picture was
+  needed: `tool/align_before_after.py` lined the AI picture up with the photo
+  (it had come out enlarged 1.16 times), so the two match across the seam.
+- **Hero:** after the trace, the width line draws while "3,260 mm" counts up,
+  then the AI picture wipes in from the left with a line of light. The hero
+  uses the lined-up pair too.
+- **The usual way:** its three lines draw slowly one after another, then the
+  short teal "One visit" line snaps in.
+
+Not done: a screen recording of measuring (a video, not an animation; the raw
+recording in `plan/demo-video/` would need checking for client data first).
