@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../shared/config.dart';
 import '../../shared/platform/api_client.dart';
 import '../../shared/theme.dart';
+import '../../shared/widgets/static_trace_logo.dart';
 
 /// Logging in to the office server, when its login covers everything: the same
 /// email and password as the visualizer and the Studio. In a browser the login
@@ -104,18 +105,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Row(children: [
-                        Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            color: AppTheme.textPrimary,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          alignment: Alignment.center,
-                          child: Text('ST',
-                              style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                                  color: AppTheme.bg, fontWeight: FontWeight.w800)),
-                        ),
+                        const StaticTraceLogo(),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(

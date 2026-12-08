@@ -1,4 +1,6 @@
 @import "tailwindcss";
+/* The landing page (../landing) has its own styles: keep its classes out of the Studio. */
+@source not "../landing";
 
 /* ─────────────────────────────────────────────────────────────────────────────
    SS Love Studio — design tokens

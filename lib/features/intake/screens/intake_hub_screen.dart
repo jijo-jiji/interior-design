@@ -20,6 +20,7 @@ import '../../visualize/ai_picture_screen.dart';
 import '../../visualize/measure_flow.dart';
 import '../providers/consultation_provider.dart';
 import 'client_screen.dart';
+import '../../../shared/widgets/static_trace_logo.dart';
 
 /// Home screen.
 /// - New client: enter the client's name, then choose how to measure the
@@ -422,18 +423,7 @@ class _IntakeHubScreenState extends ConsumerState<IntakeHubScreen> {
       child: Row(
         children: [
           // The same name block as the other parts of Static Trace.
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: AppTheme.textPrimary,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            alignment: Alignment.center,
-            child: Text('ST',
-                style: context.textTheme.labelLarge?.copyWith(
-                    color: AppTheme.bg, fontWeight: FontWeight.w800)),
-          ),
+          const StaticTraceLogo(),
           const SizedBox(width: 12),
           Expanded(
             child: Column(

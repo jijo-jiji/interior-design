@@ -86,8 +86,25 @@ export const Header: React.FC<HeaderProps> = ({
             title="Static Trace front page"
             className="flex shrink-0 items-center gap-2.5 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-clay"
           >
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-espresso text-[13px] font-extrabold text-surface-muted">
-              ST
+            {/* The logo: a cabinet in 3D, its front traced (assets/brand/static-trace-icon.svg). */}
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl" style={{ background: '#3D6B69' }}>
+              <svg viewBox="0 0 64 64" width="24" height="24" aria-hidden="true">
+                <path d="M32 32 L54 20 V44 L32 56 Z" fill="#FAF7F2" fillOpacity={0.22} />
+                <path
+                  d="M32 8 L54 20 V44 L32 56 L10 44 V20 Z M10 20 L32 32 L54 20 M32 32 V56"
+                  fill="none"
+                  stroke="#FAF7F2"
+                  strokeWidth={4.2}
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                />
+                <g fill="#FAF7F2">
+                  <circle cx="32" cy="32" r="5" />
+                  <circle cx="54" cy="20" r="5" />
+                  <circle cx="54" cy="44" r="5" />
+                  <circle cx="32" cy="56" r="5" />
+                </g>
+              </svg>
             </span>
             <span className="leading-tight">
               <span className="block text-[14px] font-bold tracking-tight text-ink">Static Trace</span>
