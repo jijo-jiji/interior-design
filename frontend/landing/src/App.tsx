@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Briefcase, Check, CheckCheck, Factory, MessageCircle, Monitor, Plus, Tablet } from 'lucide-react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { Briefcase, Check, Factory, MessageCircle, Monitor, Plus, Tablet } from 'lucide-react'
 import before from './assets/kitchen-before.jpg'
 import after from './assets/kitchen-after.jpg'
 import { COPY, saveLang, startLang, type Copy, type Lang } from './copy.ts'
-import { CONTACT, LOGIN_URL, whatsappLink } from './contact.ts'
+import { CONTACT, LOGIN_URL, PHONE_URL, whatsappLink } from './contact.ts'
+import { LogoBuild, LogoTile } from './Logo.tsx'
+import { DesignScreens, SendStory } from './Screens.tsx'
+import { useInView } from './useInView.ts'
 
 type T = { t: Copy }
 
@@ -67,7 +70,7 @@ function Header({ t, lang, onLang }: T & { lang: Lang; onLang: (l: Lang) => void
     <header className="sticky top-0 z-30 border-b border-line/80 bg-paper/90 backdrop-blur-md">
       <div className={`${wrap} flex h-16 items-center gap-4`}>
         <a href="#top" className="flex items-center gap-2.5" aria-label="Static Trace">
-          <span className="grid h-8 w-8 place-items-center rounded-lg bg-ink text-[13px] font-extrabold text-paper">ST</span>
+          <LogoTile size={32} />
           <span className="hidden text-[17px] font-extrabold tracking-tight min-[400px]:inline">Static Trace</span>
         </a>
         <nav className="ml-6 hidden items-center gap-6 text-sm font-semibold text-muted lg:flex">
@@ -305,7 +308,7 @@ function Problem({ t }: T) {
 /* ─── How a visit goes ───────────────────────────────────────────────────── */
 
 function How({ t }: T) {
-  const visuals = [<Elevation t={t} />, <DesignPanel t={t} />, <PicturePanel t={t} />, <SendPanel t={t} />]
+  const visuals = [<Elevation t={t} />, <DesignScreens t={t} />, <PicturePanel t={t} />, <SendStory t={t} />]
   return (
     <section id="how" className={`${wrap} py-16 lg:py-24`}>
       <h2 className={h2}>{t.how.title}</h2>
@@ -348,7 +351,12 @@ const SITE_POINTS = [
   { key: 'heater', x: 3075, h: 2450, r: 88 },
 ] as const
 
+// The delay of one part of the drawing as it builds (index.css, .elev).
+const d = (s: number) => ({ '--d': `${s}s` }) as CSSProperties
+const pointDelay = (i: number) => 2 + i * 0.4
+
 function Elevation({ t }: T) {
+  const [ref, on] = useInView<HTMLElement>(0.35)
   const H = 2700
   const y = (h: number) => H - h
   const base = [0, 450, 1050, 1500, 2100, 2600, 3260]
@@ -361,49 +369,58 @@ function Elevation({ t }: T) {
   const label = (k: (typeof SITE_POINTS)[number]['key']) => t.elevation[k]
   const line = '#2C2724'
   return (
-    <figure className={panel}>
+    <figure ref={ref} className={`${panel} elev`} data-on={on || undefined}>
       <svg viewBox="-120 -80 3500 3260" className="w-full" role="img" aria-label={t.elevation.label}>
-        {/* wall, floor */}
-        <rect x={0} y={0} width={3260} height={H} fill="#FBF9F6" stroke={line} strokeWidth={10} />
+        {/* wall, drawn first */}
+        <rect x={0} y={0} width={3260} height={H} fill="#FBF9F6" />
+        <rect className="el-draw" pathLength={1} x={0} y={0} width={3260} height={H} fill="none" stroke={line} strokeWidth={10} />
+        {/* window */}
+        <g className="el-fade" style={d(0.5)}>
+          <rect x={1250} y={y(2150)} width={1100} height={1100} fill="#E4ECEA" stroke={line} strokeWidth={8} />
+          <line x1={1800} y1={y(2150)} x2={1800} y2={y(1050)} stroke={line} strokeWidth={5} />
+        </g>
         {/* wall cabinets and hood */}
-        {uppers.map(([a, b]) => (
-          <rect key={a} x={a + 8} y={y(2200)} width={b - a - 16} height={700} fill="#F2ECE3" stroke={line} strokeWidth={6} />
+        {uppers.map(([a, b], i) => (
+          <rect key={a} className="el-fade" style={d(0.8 + i * 0.08)} x={a + 8} y={y(2200)} width={b - a - 16} height={700} fill="#F2ECE3" stroke={line} strokeWidth={6} />
         ))}
         <polygon
+          className="el-fade"
+          style={d(1.1)}
           points={`300,${y(1500)} 900,${y(1500)} 760,${y(1720)} 720,${y(1720)} 720,${y(2200)} 480,${y(2200)} 480,${y(1720)} 440,${y(1720)}`}
           fill="#fff"
           stroke={line}
           strokeWidth={6}
         />
-        {/* window */}
-        <rect x={1250} y={y(2150)} width={1100} height={1100} fill="#E4ECEA" stroke={line} strokeWidth={8} />
-        <line x1={1800} y1={y(2150)} x2={1800} y2={y(1050)} stroke={line} strokeWidth={5} />
         {/* base cabinets, top, plinth */}
         {base.slice(0, -1).map((a, i) => (
-          <rect key={a} x={a + 8} y={y(870)} width={base[i + 1] - a - 16} height={770} fill="#F2ECE3" stroke={line} strokeWidth={6} />
+          <rect key={a} className="el-fade" style={d(1.1 + i * 0.07)} x={a + 8} y={y(870)} width={base[i + 1] - a - 16} height={770} fill="#F2ECE3" stroke={line} strokeWidth={6} />
         ))}
-        <rect x={0} y={y(100)} width={3260} height={100} fill="#DDD5CA" />
-        <rect x={-10} y={y(900)} width={3280} height={30} fill="#E9E4DD" stroke={line} strokeWidth={6} />
-        <rect x={330} y={y(918)} width={540} height={18} fill={line} />
-        <rect x={1560} y={y(905)} width={480} height={10} fill={line} />
-        {/* site points */}
+        <g className="el-fade" style={d(1.6)}>
+          <rect x={0} y={y(100)} width={3260} height={100} fill="#DDD5CA" />
+          <rect x={-10} y={y(900)} width={3280} height={30} fill="#E9E4DD" stroke={line} strokeWidth={6} />
+          <rect x={330} y={y(918)} width={540} height={18} fill={line} />
+          <rect x={1560} y={y(905)} width={480} height={10} fill={line} />
+        </g>
+        {/* site points, one by one */}
         {SITE_POINTS.map((p, i) =>
           p.key === 'socket' || p.key === 'heater' ? (
-            <g key={p.key}>
+            <g key={p.key} className="el-pop" style={d(pointDelay(i))}>
               <rect x={p.x - p.r} y={y(p.h) - p.r} width={p.r * 2} height={p.r * 2} rx={14} fill="#3D6B69" />
               <text x={p.x} y={y(p.h) + 38} textAnchor="middle" fontSize={108} fontWeight={800} fill="#fff">{i + 1}</text>
             </g>
           ) : (
-            <g key={p.key}>
+            <g key={p.key} className="el-pop" style={d(pointDelay(i))}>
               <circle cx={p.x} cy={y(p.h)} r={p.r} fill="#3D6B69" />
               <text x={p.x} y={y(p.h) + 38} textAnchor="middle" fontSize={108} fontWeight={800} fill="#fff">{i + 1}</text>
             </g>
           ),
         )}
-        {/* overall width */}
-        <path d={`M0,2930 H3260 M0,2880 V2980 M3260,2880 V2980`} stroke="#2E5250" strokeWidth={10} />
-        <rect x={1380} y={2870} width={500} height={120} rx={60} fill="#2E5250" />
-        <text x={1630} y={2958} textAnchor="middle" fontSize={84} fontWeight={800} fill="#fff">3,260</text>
+        {/* overall width, last */}
+        <g className="el-fade" style={d(pointDelay(SITE_POINTS.length) + 0.2)}>
+          <path d={`M0,2930 H3260 M0,2880 V2980 M3260,2880 V2980`} stroke="#2E5250" strokeWidth={10} />
+          <rect x={1380} y={2870} width={500} height={120} rx={60} fill="#2E5250" />
+          <text x={1630} y={2958} textAnchor="middle" fontSize={84} fontWeight={800} fill="#fff">3,260</text>
+        </g>
       </svg>
       <figcaption className="mt-4">
         <p className="text-sm font-bold">{t.elevation.label}</p>
@@ -416,7 +433,7 @@ function Elevation({ t }: T) {
             </tr>
           </thead>
           <tbody>
-            <tr className="border-b border-line/60">
+            <tr className="el-row border-b border-line/60" style={d(0.5)}>
               <td className="py-1">
                 <span className="mr-2 inline-block h-3 w-3 rounded-sm border border-ink/40 bg-teal-soft align-[-1px]" />
                 {t.elevation.window}
@@ -425,7 +442,7 @@ function Elevation({ t }: T) {
               <td className="py-1 text-right">1,050</td>
             </tr>
             {SITE_POINTS.map((p, i) => (
-              <tr key={p.key} className="border-b border-line/60 last:border-0">
+              <tr key={p.key} className="el-row border-b border-line/60 last:border-0" style={d(pointDelay(i))}>
                 <td className="py-1">
                   <span className="mr-2 inline-grid h-4 w-4 place-items-center rounded-full bg-teal text-[10px] font-extrabold text-white">{i + 1}</span>
                   {label(p.key)}
@@ -437,32 +454,6 @@ function Elevation({ t }: T) {
           </tbody>
         </table>
       </figcaption>
-    </figure>
-  )
-}
-
-function DesignPanel({ t }: T) {
-  const rows: [string, string, string][] = [
-    [t.design.doors, t.design.navy, 'linear-gradient(135deg,#22325F,#1A274B)'],
-    [t.design.top, t.design.marble, 'linear-gradient(135deg,#F7F6F3 30%,#D9D7D2 45%,#F4F2EE 60%,#E3E1DC)'],
-    [t.design.handles, t.design.brass, 'linear-gradient(135deg,#C9A56A,#9C7A44)'],
-  ]
-  return (
-    <figure className={panel}>
-      <ul className="divide-y divide-line">
-        {rows.map(([what, choice, swatch]) => (
-          <li key={what} className="flex items-center gap-4 py-3.5 first:pt-0">
-            <span className="h-11 w-11 shrink-0 rounded-lg border border-ink/10" style={{ background: swatch }} />
-            <span className="text-sm text-muted">{what}</span>
-            <span className="ml-auto text-right font-bold">{choice}</span>
-          </li>
-        ))}
-      </ul>
-      <div className="mt-2 flex items-baseline justify-between rounded-xl bg-ink px-4 py-3.5 text-paper">
-        <span className="text-sm text-paper/75">{t.design.price}</span>
-        <span className="num text-2xl font-extrabold tracking-tight">RM 18,400.00</span>
-      </div>
-      <figcaption className="mt-4 text-sm font-bold">{t.design.label}</figcaption>
     </figure>
   )
 }
@@ -486,26 +477,6 @@ function PicturePanel({ t }: T) {
           <p className="mt-1 text-sm leading-relaxed text-muted">{t.picture.designBody}</p>
         </div>
       </figcaption>
-    </figure>
-  )
-}
-
-function SendPanel({ t }: T) {
-  return (
-    <figure className={panel}>
-      <div className="rounded-xl bg-[#EFEAE2] p-4 sm:p-6">
-        <div className="ml-auto max-w-[36ch] rounded-xl rounded-tr-sm bg-[#D9FDD3] px-3.5 py-2.5 text-[14px] leading-snug text-[#111B21] shadow-sm">
-          <p>{t.send.greeting}</p>
-          <p className="mt-3 font-semibold">{t.send.line1}</p>
-          <p>{t.send.line2}</p>
-          <p className="mt-3">{t.send.line3}</p>
-          <p className="text-[#027EB5] underline underline-offset-2">{t.send.line4}</p>
-          <p className="mt-1 flex items-center justify-end gap-1 text-[11px] text-[#667781]">
-            10:42 <CheckCheck className="h-3.5 w-3.5 text-[#53BDEB]" aria-hidden />
-          </p>
-        </div>
-      </div>
-      <figcaption className="mt-4 text-sm font-bold">{t.send.label}</figcaption>
     </figure>
   )
 }
@@ -608,7 +579,8 @@ function Faq({ t }: T) {
 function Final({ t }: T) {
   return (
     <section className="bg-ink text-paper">
-      <div className={`${wrap} py-20 lg:py-28`}>
+      <div className={`${wrap} grid items-center gap-10 py-20 lg:grid-cols-[minmax(0,1fr)_auto] lg:py-28`}>
+        <div>
         <h2 className="max-w-[20ch] text-3xl font-extrabold leading-[1.1] tracking-[-0.02em] sm:text-5xl">{t.final.title}</h2>
         <div className="mt-10 flex flex-wrap gap-3">
           <WhatsApp
@@ -626,6 +598,8 @@ function Final({ t }: T) {
             {t.final.trial}
           </a>
         </div>
+        </div>
+        <LogoBuild className="order-first h-24 w-24 lg:order-none lg:h-56 lg:w-56" />
       </div>
     </section>
   )
@@ -637,12 +611,17 @@ function Footer({ t }: T) {
       <div className={`${wrap} flex flex-col gap-6 py-10 sm:flex-row sm:items-end sm:justify-between`}>
         <div className="space-y-2">
           <p className="flex items-center gap-2.5 text-paper">
-            <span className="grid h-7 w-7 place-items-center rounded-md bg-paper text-[11px] font-extrabold text-ink">ST</span>
+            <LogoTile size={28} />
             <span className="font-extrabold">Static Trace</span>
           </p>
           <p>{t.footer.madeBy(CONTACT.company, CONTACT.ssm)}</p>
-          <p>
-            {CONTACT.phone}, {CONTACT.email}
+          <p className="flex flex-wrap gap-x-4 gap-y-1">
+            <a href={PHONE_URL} className="underline-offset-4 hover:text-paper hover:underline">
+              {CONTACT.phone}
+            </a>
+            <a href={`mailto:${CONTACT.email}`} className="underline-offset-4 hover:text-paper hover:underline">
+              {CONTACT.email}
+            </a>
           </p>
         </div>
         <p>

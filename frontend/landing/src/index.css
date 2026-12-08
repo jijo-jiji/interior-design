@@ -88,3 +88,35 @@ body {
     stroke-dashoffset: 0;
   }
 }
+
+/* The logo building itself in the last section (Logo.tsx): edges, then the front, then the corners. */
+.logo-build .lb-edge { stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset .9s cubic-bezier(.65, 0, .35, 1); }
+.logo-build .lb-inner { transition-delay: .55s; }
+.logo-build .lb-front { opacity: 0; transition: opacity .5s ease-out 1s; }
+.logo-build .lb-dot { opacity: 0; transform: scale(.3); transform-box: fill-box; transform-origin: center; transition: opacity .3s ease-out, transform .35s cubic-bezier(.34, 1.56, .64, 1); }
+.logo-build[data-on] .lb-edge { stroke-dashoffset: 0; }
+.logo-build[data-on] .lb-front { opacity: 1; }
+.logo-build[data-on] .lb-dot { opacity: 1; transform: scale(1); }
+
+/* Step 4's story (Screens.tsx): WhatsApp's typing dots, and a finger's tap on a button. */
+.story-typing i { width: 6px; height: 6px; border-radius: 999px; background: #8696A0; animation: typing 1s infinite ease-in-out; }
+.story-typing i:nth-child(2) { animation-delay: .15s; }
+.story-typing i:nth-child(3) { animation-delay: .3s; }
+@keyframes typing { 0%, 60%, 100% { transform: translateY(0); opacity: .5; } 30% { transform: translateY(-3px); opacity: 1; } }
+.story-tap { position: absolute; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 999px; background: rgba(61, 107, 105, .35); border: 2px solid #3D6B69; animation: tap .7s ease-out forwards; }
+@keyframes tap { 0% { transform: scale(.4); opacity: 0; } 35% { transform: scale(1); opacity: 1; } 100% { transform: scale(1.5); opacity: 0; } }
+
+/* Step 1's drawing builds itself once it is seen (App.tsx, Elevation): the wall,
+   the cabinets, then each site point with its row in the table. --d is each part's delay. */
+.elev .el-draw { stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset 1s cubic-bezier(.65, 0, .35, 1); }
+.elev .el-fade { opacity: 0; transition: opacity .45s ease-out var(--d, 0s); }
+.elev .el-pop { opacity: 0; transform: scale(.3); transform-box: fill-box; transform-origin: center; transition: opacity .25s ease-out var(--d, 0s), transform .4s cubic-bezier(.34, 1.56, .64, 1) var(--d, 0s); }
+.elev[data-on] .el-draw { stroke-dashoffset: 0; }
+.elev[data-on] .el-fade, .elev[data-on] .el-pop { opacity: 1; transform: none; }
+.elev[data-on] .el-row { animation: row-flash 1.2s ease-out var(--d, 0s) both; }
+@keyframes row-flash { 0% { background: transparent; } 25% { background: #E4ECEA; } 100% { background: transparent; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .story-typing i, .story-tap { animation: none; }
+  .elev .el-draw, .elev .el-fade, .elev .el-pop { transition: none; }
+}

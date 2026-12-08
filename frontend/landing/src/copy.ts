@@ -41,7 +41,7 @@ export type Copy = {
     hood: string
     heater: string
   }
-  design: { label: string; price: string; doors: string; top: string; handles: string; navy: string; marble: string; brass: string }
+  design: { label: string; japandi: string; minimalist: string; switchLabel: string; altJapandi: string; altMinimalist: string }
   picture: { look: string; lookBody: string; design: string; designBody: string }
   send: {
     label: string
@@ -52,6 +52,12 @@ export type Copy = {
     line4: string
     client: string
     clientBody: string
+    chatName: string
+    typing: string
+    frontPage: string
+    frontPageBody: string
+    replay: string
+    altStory: string
   }
   team: { title: string; items: Step[] }
   local: { title: string; items: string[] }
@@ -146,14 +152,12 @@ const en: Copy = {
     heater: 'Water heater',
   },
   design: {
-    label: 'The design, priced as you go',
-    price: 'Quote total',
-    doors: 'Doors',
-    top: 'Top',
-    handles: 'Handles',
-    navy: 'Navy shaker',
-    marble: 'White marble-look',
-    brass: 'Brass bar',
+    label: 'A real screen from the sales app: the price follows the look.',
+    japandi: 'Japandi',
+    minimalist: 'Minimalist',
+    switchLabel: 'Show the look',
+    altJapandi: "The sales app's 3D design screen: an L-shaped kitchen in light oak, estimate RM 8,446",
+    altMinimalist: "The sales app's 3D design screen: the same kitchen in charcoal and white, estimate RM 8,955",
   },
   picture: {
     look: 'Look picture',
@@ -162,15 +166,22 @@ const en: Copy = {
     designBody: 'After designing: made from the measured walls and your cabinets.',
   },
   send: {
-    label: 'The message your client gets',
-    greeting: 'Hi Aminah! Here is your Navy Shaker kitchen design.',
-    line1: 'Quote Q-1042: RM18,400.00 incl. SST',
+    label: 'What your client sees, then what you see',
+    greeting: 'Hi Puan Aminah! Here is your Japandi Natural kitchen design.',
+    line1: 'Quote QT-1A2547CE30E — RM8,445.60 incl. SST',
     line2: 'This estimate holds for 30 days.',
     line3: 'View it in 3D, with the price and pictures:',
     line4: 'yourcompany.my/c/…',
     client: 'One link, not five attachments',
     clientBody:
       "The link opens a page with your company's name: the 3D design they can turn around, the price, the quote PDF and the AI pictures. When they're ready, they tap \"I'd like to go ahead\", and it shows on your front page.",
+    chatName: 'Your Company Sdn Bhd',
+    typing: 'typing…',
+    frontPage: 'Your front page',
+    frontPageBody: 'The go-ahead waits for you under "Needs you".',
+    replay: 'Play again',
+    altStory:
+      "On the client's phone: the WhatsApp message, then their page with the 3D design and RM8,445.60. They tap \"I'd like to go ahead\", and your front page shows Puan Aminah under \"Needs you\".",
   },
   team: {
     title: 'One system for the whole company',
@@ -243,7 +254,7 @@ const en: Copy = {
     trial: 'Ask for a free trial',
   },
   footer: {
-    madeBy: (company, ssm) => `Static Trace is made by ${company} (${ssm}).`,
+    madeBy: (company, ssm) => `Static Trace is made by ${company}, registration no. ${ssm}.`,
     customer: 'Already using Static Trace?',
     login: 'Log in',
   },
@@ -334,14 +345,12 @@ const ms: Copy = {
     heater: 'Pemanas air',
   },
   design: {
-    label: 'Reka bentuk, dengan harga semasa anda mereka',
-    price: 'Jumlah sebut harga',
-    doors: 'Pintu',
-    top: 'Kaunter',
-    handles: 'Pemegang',
-    navy: 'Shaker biru tua',
-    marble: 'Corak marmar putih',
-    brass: 'Bar loyang',
+    label: 'Skrin sebenar daripada aplikasi jualan: harga berubah mengikut gaya.',
+    japandi: 'Japandi',
+    minimalist: 'Minimalist',
+    switchLabel: 'Tunjukkan gaya',
+    altJapandi: 'Skrin reka bentuk 3D aplikasi jualan: dapur bentuk L kayu oak cerah, anggaran RM 8,446',
+    altMinimalist: 'Skrin reka bentuk 3D aplikasi jualan: dapur yang sama dalam warna arang dan putih, anggaran RM 8,955',
   },
   picture: {
     look: 'Gambar gaya',
@@ -350,15 +359,22 @@ const ms: Copy = {
     designBody: 'Selepas mereka: dibuat daripada dinding yang diukur dan kabinet anda.',
   },
   send: {
-    label: 'Mesej yang diterima pelanggan anda',
-    greeting: 'Hai Aminah! Ini reka bentuk dapur Navy Shaker anda.',
-    line1: 'Sebut harga Q-1042: RM18,400.00 termasuk SST',
+    label: 'Apa yang pelanggan anda lihat, kemudian apa yang anda lihat',
+    greeting: 'Hai Puan Aminah! Ini reka bentuk dapur Japandi Natural anda.',
+    line1: 'Sebut harga QT-1A2547CE30E — RM8,445.60 termasuk SST',
     line2: 'Sebut harga ini sah selama 30 hari.',
     line3: 'Lihat dalam 3D, dengan harga dan gambar:',
     line4: 'syarikatanda.my/c/…',
     client: 'Satu pautan, bukan lima lampiran',
     clientBody:
       'Pautan itu membuka halaman dengan nama syarikat anda: reka bentuk 3D yang boleh dipusing, harga, PDF sebut harga dan gambar AI. Apabila mereka bersedia, mereka tekan "I\'d like to go ahead", dan ia muncul di halaman utama anda.',
+    chatName: 'Your Company Sdn Bhd',
+    typing: 'sedang menaip…',
+    frontPage: 'Halaman utama anda',
+    frontPageBody: 'Persetujuan itu menunggu anda di bawah "Needs you".',
+    replay: 'Main semula',
+    altStory:
+      'Pada telefon pelanggan: mesej WhatsApp, kemudian halaman mereka dengan reka bentuk 3D dan RM8,445.60. Mereka tekan "I\'d like to go ahead", dan halaman utama anda menunjukkan Puan Aminah di bawah "Needs you".',
   },
   team: {
     title: 'Satu sistem untuk seluruh syarikat',
@@ -431,7 +447,7 @@ const ms: Copy = {
     trial: 'Minta percubaan percuma',
   },
   footer: {
-    madeBy: (company, ssm) => `Static Trace dibuat oleh ${company} (${ssm}).`,
+    madeBy: (company, ssm) => `Static Trace dibuat oleh ${company}, no. pendaftaran ${ssm}.`,
     customer: 'Sudah menggunakan Static Trace?',
     login: 'Log masuk',
   },

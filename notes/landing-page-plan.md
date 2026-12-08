@@ -131,7 +131,7 @@ a title, one line and a preview picture (the before/after works best).
    platform's front page as now ("Welcome back", recent clients). One address,
    one thing to put online. It goes online with the platform, so the platform
    needs to run somewhere that is always on (the rented server), not this PC.
-5. **Contact: a placeholder for now.** The WhatsApp number, company name, SSM
+5. **Contact: a placeholder for now** (filled in on 8 December, see Still to do 1). The WhatsApp number, company name, SSM
    number and email are clearly marked placeholders, filled in before the page
    goes online.
 6. **Trial companies: none named for now.** No names, logos or quotes; a spot is
@@ -167,14 +167,51 @@ Built the same day, not committed yet.
 
 ### Still to do
 
-1. Fill in `contact.ts` (WhatsApp number, company name, SSM number, phone,
-   email). Until then the WhatsApp buttons let the visitor pick who to send to.
-2. Real screenshots of the app (the 3D design, the client's link page on a
-   phone) in place of the step 2 and step 4 drawings, made with a demo company,
-   never a real client.
+1. ~~Fill in `contact.ts`.~~ Done 8 December: UniPact Digital Solutions, registration
+   no. 202603205508 (JR0194048-V) (its SSM certificate), +60 13-347 4009 (WhatsApp
+   too), azizi.sahari@unipact.com.my.
+2. ~~Real screenshots of the app in steps 2 and 4.~~ Done 8 December (below).
 3. A Bahasa Melayu speaker reads the Malay words.
 4. The demo video with a "Static Trace" title card, if it goes on the page.
 5. The privacy part (client photos), after the PDPA check of the consent wording.
 6. A visitor count that keeps no personal data, if wanted.
 7. Goes online with the platform (rented server, domain), then check the link
    preview in WhatsApp itself.
+
+## The logo, and more visuals (8 December 2026)
+
+**Logo: option E, "Traced cabinet"** (chosen by the owner from six on the canvas
+https://claude.ai/artifact/FVzYi5ktNogVWLtcnt9eWC): a cabinet in 3D with its
+front traced and its corners marked, on a teal tile. Masters in `assets/brand/`
+(for light, for dark, the app icon). It replaces the "ST" badge everywhere: the
+landing page, the front page, the AI picture, login and join pages, the Studio,
+the sales app (`lib/shared/widgets/static_trace_logo.dart`, its home and login
+screens and its loading screen in `web/index.html`). Icons drawn by
+`tool/make_brand_icons.py`: the browser tab, home screen and Android app icons.
+The link preview picture (`og.jpg`) is now 1200 x 630 with the logo, the
+headline and the AI picture.
+
+**Visuals on the landing page:**
+- Step 1: the wall drawing builds itself when it is seen: the wall, the
+  cabinets, then each site point with its row in the table.
+- Step 2: the sales app's real 3D design on a tablet, switching between the
+  Japandi and Minimalist looks; the price changes with it (RM 8,446 and RM 8,955,
+  the sample price list). The visitor's own tap stops the switching.
+- Step 4: a short story on the client's phone, all real screens: the WhatsApp
+  message, their page (company name, 3D, RM8,445.60 with SST), "I'd like to go
+  ahead" and its confirm step, then "Needs you" on your front page. Play again.
+- The last section: the logo builds itself.
+- Every animation plays once when seen (the look switching only while seen);
+  with reduced motion everything shows finished.
+
+The screens were taken with a demo company ("Your Company Sdn Bhd") and a
+made-up client ("Puan Aminah"), on this PC: `frontend/landing/src/assets/screens/SOURCES.md`
+says how to take them again. Each is a small WebP (13 to 40 KB).
+
+The Studio's Tailwind now skips `frontend/landing` (`@source not` in
+`frontend/src/index.css`): without it the Studio's styles grew by the landing
+page's.
+
+Not done yet: the before/after drag slider (needs a lined-up picture pair, a
+paid picture), the problem section's lines drawing, the hero's count-up and
+wipe, and a screen recording of measuring.
