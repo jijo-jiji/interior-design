@@ -19,7 +19,7 @@ typedef QuoteConfirmCallback = Future<void> Function({
 
 /// The quote sheet at the end of the meeting.
 ///
-/// - "Save & send quote" needs only the client's name; the signature is
+/// - "Save quote" needs only the client's name; the signature is
 ///   optional, so a client who wants to think it over still gets a quote.
 /// - "Confirm order" (the client paid a deposit) also needs the amount and
 ///   the client's signature.
@@ -190,7 +190,7 @@ class _ClosingModalState extends State<ClosingModal> {
                       ),
                       SizedBox(height: 2),
                       Text(
-                        'Send the quote, or confirm the order if the client '
+                        'Save the quote, or confirm the order if the client '
                         'paid a deposit.',
                         style: context.textTheme.bodySmall
                             ?.copyWith(color: context.colors.onSurfaceVariant),
@@ -424,9 +424,7 @@ class _ClosingModalState extends State<ClosingModal> {
                             ),
                       label: Text(_isSubmitting
                           ? 'Saving…'
-                          : (_depositPaid
-                              ? 'Confirm order'
-                              : 'Save & send quote')),
+                          : (_depositPaid ? 'Confirm order' : 'Save quote')),
                     ),
                   ),
                 ],

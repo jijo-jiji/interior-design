@@ -34,6 +34,9 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
   final _tilt = ValueNotifier<CaptureTilt?>(null);
   List<CameraDescription> _cameras = [];
   bool _isInitialised = false;
+
+  /// Why the camera didn't start, shown where the preview would be.
+  String? _problem;
   bool _isCapturing = false;
 
   @override
@@ -46,22 +49,24 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
     // Dispose any stale controller first (handles hot reload safely)
     await _controller?.dispose();
     _controller = null;
-    if (mounted) setState(() => _isInitialised = false);
+    if (mounted) {
+      setState(() {
+        _isInitialised = false;
+        _problem = null;
+      });
+    }
 
     try {
       _cameras = await availableCameras();
     } catch (e) {
-      if (mounted) _showError(_cameraProblem(e), offerGallery: true);
+      if (mounted) _cameraFailed(_cameraProblem(e));
       return;
     }
     if (!mounted) return; // widget disposed while awaiting
 
     if (_cameras.isEmpty) {
-      _showError(
-        "This phone has no camera we can use. Choose a photo from the "
-        'gallery instead.',
-        offerGallery: true,
-      );
+      _cameraFailed("This phone has no camera we can use. Choose a photo "
+          'from the gallery instead.');
       return;
     }
 
@@ -85,7 +90,7 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
       await controller.initialize();
     } catch (e) {
       await controller.dispose(); // clean up on failure
-      if (mounted) _showError(_cameraProblem(e), offerGallery: true);
+      if (mounted) _cameraFailed(_cameraProblem(e));
       return;
     }
 
@@ -206,6 +211,11 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
         'or pick a photo from the gallery.';
   }
 
+  void _cameraFailed(String msg) {
+    setState(() => _problem = msg);
+    _showError(msg, offerGallery: true);
+  }
+
   void _showError(String msg, {bool offerGallery = false}) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -214,6 +224,9 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
           content: Text(msg),
           backgroundColor: AppTheme.danger,
           duration: const Duration(seconds: 6),
+          // Above the shutter and gallery buttons, never over them.
+          behavior: SnackBarBehavior.floating,
+          margin: const EdgeInsets.fromLTRB(16, 0, 16, 140),
           action: offerGallery
               ? SnackBarAction(
                   label: 'Gallery',
@@ -244,6 +257,18 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
             // ── Live preview ───────────────────────────────────────────────
             if (_isInitialised && _controller != null)
               CameraPreview(_controller!)
+            else if (_problem != null)
+              Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(32),
+                  child: Text(
+                    _problem!,
+                    textAlign: TextAlign.center,
+                    style: context.textTheme.bodyLarge
+                        ?.copyWith(color: Colors.white),
+                  ),
+                ),
+              )
             else
               const Center(
                 child: CircularProgressIndicator(color: AppTheme.accent),

@@ -106,6 +106,7 @@ describe('adding a module', () => {
       'wall',
       'tall',
       'corner',
+      'blind_corner',
     ]);
   });
 

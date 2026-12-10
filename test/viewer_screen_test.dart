@@ -1122,12 +1122,23 @@ void main() {
       await tester.tap(find.text('Shaker'));
       await tester.pump();
       expect(latest('setDoorStyle'), "setDoorStyle('shaker')");
+      // The cabinets' colour and handles, the AI picture page's choices.
+      await tester.ensureVisible(find.text('Navy blue'));
+      await tester.tap(find.text('Navy blue'));
+      await tester.pump();
+      await tester.ensureVisible(find.text('Matte black'));
+      await tester.tap(find.text('Matte black'));
+      await tester.pump();
+      expect(latest('setCabinetLook'), 'setCabinetLook("navy", "matte_black")');
+      await tester.ensureVisible(find.text('Hexagon tile'));
       await tester.tap(find.text('Hexagon tile'));
       await tester.pump();
       expect(latest('setBacksplash'), "setBacksplash('hex')");
+      await tester.ensureVisible(find.text('Evening'));
       await tester.tap(find.text('Evening'));
       await tester.pump();
       expect(latest('setMood'), "setMood('evening')");
+      await tester.ensureVisible(find.text('Show decor'));
       await tester.tap(find.widgetWithText(SwitchListTile, 'Show decor'));
       await tester.pump();
       expect(latest('setDecor'), 'setDecor(false)');
@@ -1151,6 +1162,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Raised panel'));
       await tester.pump();
+      await tester.ensureVisible(find.text('Pure white'));
+      await tester.tap(find.text('Pure white'));
+      await tester.pump();
+      await tester.ensureVisible(find.text('Evening'));
       await tester.tap(find.text('Evening'));
       await tester.pump();
       await finish(tester);
@@ -1165,6 +1180,7 @@ void main() {
         'decor': true,
         'room': true,
         'mood': 'evening',
+        'colour': 'white_matte',
       });
       await tester.runAsync(() => OfflineStore.removeDraft('QT-TEST-VIEWER'));
 
@@ -1318,7 +1334,7 @@ void main() {
 
       await tester.tap(find.text('Quote'));
       await tester.pumpAndSettle();
-      final send = find.text('Save & send quote');
+      final send = find.text('Save quote');
       await tester.ensureVisible(send);
       await tester.tap(send);
       await tester.pump();
@@ -1570,7 +1586,7 @@ void main() {
 
       await tester.tap(find.text('Quote'));
       await tester.pumpAndSettle();
-      final send = find.text('Save & send quote');
+      final send = find.text('Save quote');
       await tester.ensureVisible(send);
       await tester.tap(send);
       await tester.pump();
@@ -1717,7 +1733,7 @@ void main() {
         await pumpViewer(tester);
         await tester.tap(find.text('Quote'));
         await tester.pumpAndSettle();
-        final send = find.text('Save & send quote');
+        final send = find.text('Save quote');
         await tester.ensureVisible(send);
         await tester.tap(send);
         await tester.pump();
@@ -1726,7 +1742,7 @@ void main() {
           await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
           await tester.pump(const Duration(milliseconds: 100));
         }
-        expect(find.text('Saved and sent to the office.'), findsOneWidget);
+        expect(find.text('Saved at the office. Now send it to the client.'), findsOneWidget);
 
         await tester.tap(find.byKey(const Key('message-lang-ms')));
         for (var i = 0; i < 5; i++) {

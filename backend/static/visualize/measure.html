@@ -24,6 +24,8 @@
     body.embed .no-embed { display: none !important; }
     body.embed #embedDone { display: flex !important; }
     body.embed main { padding-bottom: 5.5rem; }
+    /* On a phone or tablet the 3D shrinks to a strip while a size is being typed, so the boxes have room. */
+    @media (max-width: 1023px) { body.typing #view { height: 15vh; min-height: 100px; } }
   </style>
 </head>
 <body class="min-h-screen antialiased">
@@ -186,7 +188,12 @@ function renderTabs() {
   if (data.walls.length < 8) {
     const add = document.createElement('button');
     add.type = 'button'; add.className = 'chip'; add.textContent = '+ Next wall';
-    add.onclick = () => { data.walls.push(blankWall(data.walls.length)); cur = data.walls.length - 1; render(); changed(); };
+    add.onclick = () => {
+      // Nearly always the same ceiling: the new wall starts with the last wall's height.
+      const nw = blankWall(data.walls.length);
+      nw.height = data.walls[data.walls.length - 1]?.height ?? null;
+      data.walls.push(nw); cur = data.walls.length - 1; render(); changed();
+    };
     t.appendChild(add);
   }
 }
@@ -196,7 +203,9 @@ function render() {
   box.innerHTML = '';
   const s1 = step(1, 'Wall length', 'Corner to corner, along the floor.');
   s1.appendChild(numBox('Length', w.length, v => w.length = v, 'length'));
-  const s2 = step(2, 'Wall height', 'Floor to ceiling.');
+  const prev = data.walls[cur - 1];
+  const s2 = step(2, 'Wall height', cur > 0 && val(w.height) !== null && val(w.height) === val(prev?.height)
+    ? `Floor to ceiling. Same as ${prev.name}: change it if this wall is different.` : 'Floor to ceiling.');
   s2.appendChild(numBox('Height', w.height, v => w.height = v, 'height'));
   const s3 = step(3, 'Windows', 'Floor to the bottom of the window, then its size.');
   w.windows.forEach((win, i) => {
@@ -316,6 +325,7 @@ function windowGlass(win) {
   g.add(glass);
   return g;
 }
+const SMALL = new Set(['pipe', 'drain', 'gas', 'socket', 'switch']);
 function itemMesh(it, L, H) {
   const t = TYPES[it.type];
   const out = M(val(it.out) ?? t.out);
@@ -336,7 +346,15 @@ function itemMesh(it, L, H) {
   }
   const m = new THREE.Mesh(geo, mat(t.color));
   m.position.set(x + wd / 2, y + ht / 2, it.type === 'hood_vent' ? 0.002 : out / 2);
-  return m;
+  if (!SMALL.has(it.type)) return m;
+  // A pipe or gas point is only a few cm across: a ring around it so it can be seen from afar.
+  const g = new THREE.Group();
+  const r = Math.max(0.15, wd);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(r * 0.55, r, 32),
+    new THREE.MeshBasicMaterial({ color: t.color, transparent: true, opacity: 0.85, side: THREE.DoubleSide }));
+  ring.position.set(x + wd / 2, y + ht / 2, 0.004);
+  g.add(m, ring);
+  return g;
 }
 // ─── Cabinets ───
 const KIND = { cabinet: '', sink: 'sink', hob: 'hob', corner: 'corner', filler: 'filler', fridge: 'fridge', hood: 'hood' };
@@ -505,6 +523,14 @@ $('hide3d').onclick = () => {
   $('hide3d').textContent = hidden ? 'Show 3D' : 'Hide';
   $('front').classList.toggle('hidden', hidden); $('angle').classList.toggle('hidden', hidden);
 };
+// Shrink the 3D while a size is typed (see the style at the top); it grows back after.
+document.addEventListener('focusin', e => { if (e.target.matches?.('input.num')) document.body.classList.add('typing'); });
+// Grows back a moment later: at once, the page would jump under the finger and the tap
+// that left the box (on + Next wall, say) would land on something else.
+document.addEventListener('focusout', e => {
+  if (!e.target.matches?.('input.num')) return;
+  setTimeout(() => { if (!document.activeElement?.matches?.('input.num')) document.body.classList.remove('typing'); }, 400);
+});
 if (pid) $('back').href = `/visualize/?p=${encodeURIComponent(pid)}`;  // back to this client
 
 // ─── Inside the sales app (?embed=1) ───

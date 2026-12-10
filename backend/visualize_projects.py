@@ -491,28 +491,37 @@ def design_from_measure(measure: dict[str, Any] | None) -> dict[str, Any]:
         notes.append(f"The 3D design has {walls[0].get('name')} and {walls[1].get('name')} for now (an L-shape); "
                      f"{others} stay in the measurements.")
 
-    def on_wall(left: float, size: float) -> bool:
-        return left >= 0 and size > 0 and left + size <= width + 1
+    def on_wall(left: float, size: float, length: float) -> bool:
+        return left >= 0 and size > 0 and left + size <= length + 1
 
+    # Each wall's windows and doors, the return wall's too (wall 1), each from
+    # its own wall's left end, as measured.
     obstacles: list[dict[str, Any]] = []
-    for win in main.get("windows") or []:
-        left, w, h = win.get("from_left"), win.get("width"), win.get("height")
-        if left is None or not w or not h or not on_wall(left, w):
-            notes.append(f"A window on {main.get('name')} is missing a size, so it isn't in the 3D design.")
+    for wall_no, wall in ((0, main), (1, ret)):
+        if not wall:
             continue
-        obstacles.append({"type": "window", "distance_from_left_mm": left,
-                          "distance_from_floor_mm": win.get("sill") if win.get("sill") is not None else 900.0,
-                          "width_mm": w, "height_mm": h})
+        length = float(wall.get("length") or 0)
+        for win in wall.get("windows") or []:
+            left, w, h = win.get("from_left"), win.get("width"), win.get("height")
+            if left is None or not w or not h:
+                notes.append(f"A window on {wall.get('name')} is missing a size, so it isn't in the 3D design.")
+                continue
+            if not on_wall(left, w, length):
+                notes.append(f"A window on {wall.get('name')} runs past the wall's end, so it isn't in the 3D design.")
+                continue
+            obstacles.append({"type": "window", "wall": wall_no, "distance_from_left_mm": left,
+                              "distance_from_floor_mm": win.get("sill") if win.get("sill") is not None else 900.0,
+                              "width_mm": w, "height_mm": h})
 
     points: list[dict[str, Any]] = []
     for wall_no, wall in ((0, main), (1, ret)):
         for it in (wall or {}).get("items") or []:
             kind, left, up = it.get("type"), it.get("from_left"), it.get("from_floor")
-            if kind == "door" and wall_no == 0:
+            if kind == "door":
                 w, h = it.get("width") or 900.0, it.get("height") or 2100.0
-                if left is not None and on_wall(left, w):
-                    obstacles.append({"type": "door", "distance_from_left_mm": left, "distance_from_floor_mm": 0.0,
-                                      "width_mm": w, "height_mm": min(h, height)})
+                if left is not None and on_wall(left, w, float(wall.get("length") or 0)):
+                    obstacles.append({"type": "door", "wall": wall_no, "distance_from_left_mm": left,
+                                      "distance_from_floor_mm": 0.0, "width_mm": w, "height_mm": min(h, height)})
                     continue
             elif kind in DESIGN_POINT_KINDS and left is not None and up is not None:
                 left, up = _point_centre(it)  # a point is its centre (the plan in words says the same)
@@ -814,8 +823,15 @@ def look_of(quote: dict[str, Any]) -> dict[str, str]:
     top = _LOOK_FROM_BENCHTOP.get(quote.get("benchtop_material") or "")
     if top:
         look["countertop"] = top
+    scene = quote.get("scene") or {}
+    # A colour or handles picked on the design's Look sheet (or carried from
+    # the picture) win over the style's own.
+    if scene.get("colour") in _look_choices()[1]:
+        look["finish"] = scene["colour"]
+    if scene.get("handles") in _look_choices()[2]:
+        look["hardware"] = scene["handles"]
     if look:
-        doors = (quote.get("scene") or {}).get("doors") or "slab"
+        doors = scene.get("doors") or "slab"
         look["style"] = _LOOK_FROM_DOORS.get(doors, "flat_modern")
     return look
 
@@ -837,8 +853,17 @@ def sales_look_of(options: Any) -> dict[str, Any]:
     top = {v: k for k, v in _LOOK_FROM_BENCHTOP.items()}.get(options.get("countertop") or "")
     if top:
         look["benchtop_material"] = top
+    scene: dict[str, Any] = {}
     if options.get("style") == "shaker":
-        look["scene"] = {"doors": "shaker"}
+        scene["doors"] = "shaker"
+    # The colour and handles as they are: the style alone only comes close
+    # (white has charcoal base cabinets in "minimalist").
+    if finish in _look_choices()[1]:
+        scene["colour"] = finish
+    if options.get("hardware") in _look_choices()[2]:
+        scene["handles"] = options["hardware"]
+    if scene:
+        look["scene"] = scene
     return look
 
 
@@ -885,10 +910,14 @@ def design_of(quote: dict[str, Any]) -> dict[str, Any]:
         if isinstance(p, dict) and p.get("kind") in _POINT_WORDS:
             points.append({"kind": p["kind"], "wall": 1 if p.get("wall") == 1 else 0,
                            "from_left_mm": _num(p.get("from_left_mm")), "from_floor_mm": _num(p.get("from_floor_mm"))})
-    openings = []  # the windows and doors on the main wall
+    openings = []  # the windows and doors, on the main wall or the return wall ("wall": 1)
     for o in (quote.get("obstacles") or [])[:12]:
         if isinstance(o, dict) and o.get("type") in ("window", "door"):
-            openings.append({"type": o["type"], "from_left_mm": _num(o.get("distance_from_left_mm")),
+            # "wall" only for the return wall: on the main wall it is left out, so the
+            # design's fingerprint (design_sig) stays what it was for pictures made
+            # before return-wall openings were kept.
+            openings.append({"type": o["type"], **({"wall": 1} if o.get("wall") == 1 else {}),
+                             "from_left_mm": _num(o.get("distance_from_left_mm")),
                              "width_mm": _num(o.get("width_mm")), "from_floor_mm": _num(o.get("distance_from_floor_mm")),
                              "height_mm": _num(o.get("height_mm"))})
     return {"wall": {"width_mm": _num(wall.get("width_mm")), "height_mm": _num(wall.get("height_mm")),
@@ -975,7 +1004,8 @@ def _where_things_go(design: dict[str, Any]) -> list[str]:
 
     said = []
     for o in design.get("openings") or []:
-        if o.get("type") != "window" or o.get("from_left_mm") is None or not o.get("width_mm"):
+        if (o.get("type") != "window" or o.get("wall", 0) != 0 or o.get("from_left_mm") is None
+                or not o.get("width_mm")):
             continue
         left, right = o["from_left_mm"], o["from_left_mm"] + o["width_mm"]
         if "sink cabinet" in over(left, right, "base"):
@@ -1032,9 +1062,11 @@ def plan_text(project: dict[str, Any]) -> str:
                 walls.append((title + (f", {_mm_words(size)} long" if size else ""), units))
     points: list[tuple[str, str]] = []  # (wall title, words)
     if design:
-        text = _openings_text("the main wall", design.get("openings") or [])
-        if text:
-            points.append(("main wall", text))
+        for index, title in ((0, "main wall"), (1, "return wall")):
+            text = _openings_text("the " + title, [o for o in design.get("openings") or []
+                                                   if o.get("wall", 0) == index])
+            if text:
+                points.append((title, text))
         for index, title in ((0, "main wall"), (1, "return wall")):
             text = _points_text(title, [(p.get("kind"), p.get("from_left_mm"), p.get("from_floor_mm"))
                                         for p in design.get("site_points") or [] if p.get("wall", 0) == index])

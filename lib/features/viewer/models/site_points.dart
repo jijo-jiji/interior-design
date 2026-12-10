@@ -1,7 +1,7 @@
 /// What the salesperson notes on the client's wall besides doors and windows:
 /// pipes, the gas point, sockets, the hood's vent hole, a water heater. Each
-/// is a point on the main wall (its centre), in mm from the left corner and
-/// up from the floor, so the 3D view, the office and the AI picture know
+/// is a point on the main wall (`wall` 0) or an L-shape's return wall (1), at
+/// its centre, in mm from that wall's left end and up from the floor, so the 3D view, the office and the AI picture know
 /// where they are.
 ///
 /// They don't change the price, and nothing is blocked by them: they're kept
@@ -72,7 +72,9 @@ class SitePoints {
         if (p is Map && kindOf(p['kind'] as String?) != null)
           {
             'kind': p['kind'] as String,
-            'wall': 0,
+            // An L-shape's return wall keeps its own: moving it to the main
+            // wall put it in the wrong place.
+            'wall': p['wall'] == 1 ? 1 : 0,
             'from_left_mm': _num(p['from_left_mm']).clamp(0, widthMm).toDouble(),
             'from_floor_mm': _num(p['from_floor_mm']).clamp(0, heightMm).toDouble(),
           },

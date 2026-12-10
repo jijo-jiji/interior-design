@@ -5,8 +5,9 @@
 (function (root) {
   const BM = {
     // ─── Visualizer page ───
-    '(optional). Paint the cabinet doors and countertop, not the appliances: only the painted parts change. Suggest cabinets can paint a first try for you to touch up. The local engine also hides the painted parts from its AI, so it draws brand-new cabinets there instead of copying the old doors.':
-      '(pilihan). Warnakan pintu kabinet dan kaunter, bukan perkakas: hanya bahagian yang diwarna akan berubah. "Cadang kabinet" boleh warnakan cubaan pertama untuk anda kemaskan. Enjin GPU sendiri juga sembunyikan bahagian yang diwarna daripada AI, jadi ia lukis kabinet baharu di situ dan tidak meniru pintu lama.',
+    '(optional). Paint the old cabinet doors and countertop, not the appliances: only the painted parts change. Leave it, and the AI changes the whole kitchen.':
+      '(pilihan). Warnakan pintu kabinet lama dan kaunter, bukan perkakas: hanya bahagian yang diwarna akan berubah. Jika dibiarkan, AI akan ubah seluruh dapur.',
+    '⛶ Full screen': '⛶ Skrin penuh', '✕ Close': '✕ Tutup',
     '(owner only)': '(pemilik sahaja)',
     '(admins only)': '(admin sahaja)',
     '+ New client': '+ Pelanggan baharu',
@@ -139,7 +140,7 @@
     'Low (fast, cheapest)': 'Rendah (laju, paling murah)',
     'Medium': 'Sederhana', 'Quality': 'Kualiti', 'Local model': 'Model tempatan',
     'Log out': 'Log keluar',
-    'Make 3 versions at Best (~9 min), pick one': 'Buat 3 versi kualiti terbaik (~9 min), pilih satu',
+    'Make 3 versions to choose from (about 9 min)': 'Buat 3 versi untuk dipilih (kira-kira 9 min)',
     'Measure walls (3D)': 'Ukur dinding (3D)',
     'Measured every wall? The app lays out the cabinets from these sizes.': 'Sudah ukur semua dinding? Aplikasi akan susun kabinet daripada saiz ini.',
     'Done · see the 3D design': 'Siap · lihat reka bentuk 3D',
@@ -349,7 +350,10 @@
     [/^(.*?)(\d+) pictures? · (today|yesterday|(\d+) days ago)$/,
       m => `${m[1]}${m[2]} gambar · ${m[3] === 'today' ? 'hari ini' : m[3] === 'yesterday' ? 'semalam' : m[4] + ' hari lalu'}`],
     [/^Generating… (\d+:\d+)$/, m => `Sedang buat… ${m[1]}`],
-    [/^Rendering on your GPU… (\d+:\d+)$/, m => `Sedang lukis di GPU… ${m[1]}`],
+    [/^Making the picture, about ([\d.]+) min… (\d+:\d+)$/, m => `Sedang buat gambar, kira-kira ${m[1]} min… ${m[2]}`],
+    [/^Floor to ceiling\. Same as (.+): change it if this wall is different\.$/, m => `Lantai ke siling. Sama seperti ${W(m[1])}: tukar jika dinding ini berbeza.`],
+    [/^Taking longer than usual… (\d+:\d+)$/, m => `Lebih lama daripada biasa… ${m[1]}`],
+    [/^Making the picture… (\d+:\d+)$/, m => `Sedang buat gambar… ${m[1]}`],
     [/^Version (\d+) of (\d+)… (\d+:\d+)$/, m => `Versi ${m[1]} daripada ${m[2]}… ${m[3]}`],
     [/^You've made your (\d+) pictures for today\. You can make more tomorrow\.$/,
       m => `Anda sudah buat ${m[1]} gambar hari ini. Boleh buat lagi esok.`],

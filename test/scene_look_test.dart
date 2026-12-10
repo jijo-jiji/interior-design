@@ -70,7 +70,22 @@ void main() {
       'setDecor(false)',
       'setRoom(false)',
       "setMood('evening')",
+      'setCabinetLook(null, null)',
     ]);
+  });
+
+  test('the cabinets colour and handles are kept, and sent to the page', () {
+    final look = SceneLook.fromJson(
+        {'doors': 'shaker', 'colour': 'white_matte', 'handles': 'brushed_brass'});
+    expect(look.colour, 'white_matte');
+    expect(look.handles, 'brushed_brass');
+    expect(look.toJson(), containsPair('colour', 'white_matte'));
+    expect(look.javaScript.last,
+        'setCabinetLook("white_matte", "brushed_brass")');
+    // Back to the style's own; an unknown value is the style's own too.
+    expect(look.copyWith(colour: () => null).toJson().containsKey('colour'),
+        isFalse);
+    expect(SceneLook.fromJson({'colour': 'purple'}).colour, isNull);
   });
 
   test('every option the page is told about is one the page knows', () {
