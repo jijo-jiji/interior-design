@@ -56,6 +56,15 @@ ok(bb[0].x === 600 && sum(bb) === 1800, 'wall B base starts 600 in (behind A\'s 
 ok(r.walls[1].upper[0].x === 350, 'wall B wall cabinets start 350 in');
 ok(r.summary.worktop_mm === 4800, 'worktop length counted once at the corner (4800)');
 
+// The same L going round to the left: the corner is at A's left end and B's right end
+r = plan({ ...L, turn: 'left' }, {});
+const la = r.walls[0].base, lb = r.walls[1].base;
+ok(la[0].kind === 'corner' && la[0].x === 0, 'going left: corner cabinet at the left end of wall A');
+ok(lb[0].x === 0 && lb[lb.length - 1].x + lb[lb.length - 1].width === 1800 && sum(lb) === 1800,
+  'going left: wall B base stops 600 before its right end (in front of A\'s cabinets)');
+ok(r.walls[1].upper.every(u => u.x + u.width <= 2050), 'going left: wall B wall cabinets stop 350 before its right end');
+ok(r.summary.worktop_mm === 4800, 'going left: worktop length the same (4800)');
+
 // Turning off base cabinets on wall A moves wall B's start back to the corner
 r = plan(L, { walls: [{ base: false }, {}] });
 ok(r.walls[0].base.length === 0 && r.walls[1].base[0].x === 0, 'no base on A: B starts at the corner');

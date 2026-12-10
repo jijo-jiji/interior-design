@@ -1822,6 +1822,14 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
     }
   }
 
+  /// The style's name, with the colour picked on the Look sheet when there is
+  /// one ("Japandi Natural, Navy blue"), as the quote sheet and the saved
+  /// quote name it.
+  String get _styleWithColour => [
+        _cpqSummary.styleName,
+        if (SceneLook.colourName(_look.toJson()) case final colour?) colour,
+      ].join(', ');
+
   /// Opens WhatsApp on the client's chat with the proposal message ready.
   Future<void> _sendToWhatsApp(
       {required double total, required bool sent}) async {
@@ -1840,6 +1848,7 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
               : AppConfig.picturesPageUrl(_quoteId),
       clientUrl: _clientUrl == null ? null : AppConfig.absolute(_clientUrl!),
       lang: _clientLang,
+      scene: _look.toJson(),
     );
     final result = await ProposalDelivery.sendViaWhatsApp(
       phone: _clientPhone,
@@ -2028,7 +2037,7 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
     ClosingModal.show(
       context,
       placedCabinets: _placedCabinets,
-      styleName: summary.styleName,
+      styleName: _styleWithColour,
       totalPrice: summary.totalPrice,
       clientName: _clientName,
       clientPhone: _clientPhone,
@@ -2122,7 +2131,7 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
     required bool sent,
   }) {
     final confirmed = _status == ProjectStatus.deposit;
-    final styleName = _cpqSummary.styleName;
+    final styleName = _styleWithColour;
 
     showDialog(
       context: context,

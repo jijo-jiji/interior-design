@@ -289,6 +289,8 @@
     'Pipes, sockets, gas, anything the cabinets must go around.': 'Paip, soket, gas, apa saja yang kabinet perlu elak.',
     'Measure the walls in order going around the kitchen. Each new wall starts at the corner where the last one ends.':
       'Ukur dinding ikut turutan keliling dapur. Setiap dinding baharu bermula di bucu tempat dinding sebelumnya berakhir.',
+    'Facing Wall A, Wall B is at its': 'Menghadap Dinding A, Dinding B berada di',
+    '← left end': '← hujung kiri', 'right end →': 'hujung kanan →',
     'Length': 'Panjang', 'Height': 'Tinggi', 'Width': 'Lebar', 'Remove': 'Buang', 'Window': 'Tingkap',
     'Floor to window bottom': 'Lantai ke bawah tingkap', 'From left corner': 'Dari bucu kiri',
     'Window width': 'Lebar tingkap', 'Window height': 'Tinggi tingkap',

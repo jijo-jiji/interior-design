@@ -44,3 +44,31 @@ def test_a_side_wall_opening_says_so_and_changes_the_fingerprint():
     design = P.design_of(quote(WINDOW, door, shape="lShape", return_mm=2600))
     assert [o.get("wall", 0) for o in design["openings"]] == [0, 1]
     assert P.design_sig({"design": design}) != P.design_sig({"design": P.design_of(quote(WINDOW, shape="lShape", return_mm=2600))})
+
+
+# ─── Which way round the measure page went ───
+
+def walls(*lengths):
+    return [{"name": f"Wall {chr(65 + i)}", "length": n, "height": 2700, "windows": [], "items": []}
+            for i, n in enumerate(lengths)]
+
+
+def test_going_left_is_kept_and_going_right_is_as_before():
+    assert P.clean_measure({"walls": walls(2600, 3600), "turn": "left"})["turn"] == "left"
+    for body in ({"walls": walls(2600, 3600)}, {"walls": walls(2600, 3600), "turn": "right"},
+                 {"walls": walls(2600, 3600), "turn": "sideways"}):
+        assert "turn" not in P.clean_measure(body)
+
+
+def test_going_left_puts_wall_a_on_the_main_walls_right():
+    # Wall B starts at Wall A's left end: seen from the room, Wall A is on Wall B's right.
+    assert P.design_from_measure({"walls": walls(2600, 3600), "turn": "left"})["wall"]["return_side"] == "right"
+    assert "return_side" not in P.design_from_measure({"walls": walls(2600, 3600)})["wall"]
+    # One wall has no side wall, whichever way round.
+    assert "return_side" not in P.design_from_measure({"walls": walls(3600), "turn": "left"})["wall"]
+
+
+def test_turning_the_other_way_marks_pictures_of_the_measurements_out_of_date():
+    right = {"measure": {"walls": walls(2600, 3600)}}
+    assert P.design_sig(right) == P.design_sig({"measure": {"walls": walls(2600, 3600), "turn": "right"}})
+    assert P.design_sig(right) != P.design_sig({"measure": {"walls": walls(2600, 3600), "turn": "left"}})

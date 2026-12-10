@@ -35,8 +35,11 @@ class AiPictureFrame {
         ..style.width = '100%'
         ..style.height = '100%'
         ..style.display = 'block'
-        // The page may use the camera for the room photo.
-        ..allow = 'camera; clipboard-write'
+        // The page may use the camera for the room photo, and show the
+        // before/after full screen for the client (without "fullscreen" the
+        // browser refused, and the picture only filled the app's area).
+        ..allow = 'camera; clipboard-write; fullscreen'
+        ..allowFullscreen = true
         ..src = url;
       _frame = frame;
     },

@@ -1447,13 +1447,20 @@ const bigLabel = () => { $('bigView').textContent = (document.fullscreenElement 
 $('bigView').addEventListener('pointerdown', e => e.stopPropagation());
 $('bigView').onclick = async () => {
   if (document.fullscreenElement) { await document.exitFullscreen().catch(() => {}); return; }
-  if (cmp.classList.toggle('big')) {
-    cmp.classList.remove('big');
-    try { await cmp.requestFullscreen(); } catch { cmp.classList.add('big'); }
-  }
+  if (cmp.classList.contains('big')) { cmp.classList.remove('big'); bigLabel(); return; }
+  // Real full screen where the browser allows it. Refused, not there (an iPhone), or
+  // no answer at all (some in-app browsers never answer): the picture fills the page.
+  const asked = cmp.requestFullscreen ? cmp.requestFullscreen() : Promise.reject(new Error('no full screen'));
+  const granted = await Promise.race([asked.then(() => true, () => false),
+                                      new Promise(done => setTimeout(() => done(false), 1500))]);
+  if (!granted && document.fullscreenElement !== cmp) cmp.classList.add('big');
   bigLabel();
 };
-document.addEventListener('fullscreenchange', bigLabel);
+// Full screen that came after all takes over from filling the page.
+document.addEventListener('fullscreenchange', () => {
+  if (document.fullscreenElement === cmp) cmp.classList.remove('big');
+  bigLabel();
+});
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && cmp.classList.contains('big')) { cmp.classList.remove('big'); bigLabel(); } });
 </script>
 </body>

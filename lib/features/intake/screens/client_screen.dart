@@ -8,6 +8,7 @@ import '../../../shared/project_status.dart';
 import '../../../shared/sales_config.dart';
 import '../../../shared/theme.dart';
 import '../../viewer/models/cpq_engine.dart';
+import '../../viewer/models/scene_look.dart';
 import '../../viewer/utils/proposal_delivery.dart';
 
 /// One part of a client's page, with what is done of it (null: not yet).
@@ -48,7 +49,11 @@ Map<ClientPart, String?> clientParts(Map<String, dynamic> client) {
         : 'Walls measured${width == null ? '' : back > 0 ? ' · $width + $back mm, L-shape' : ' · $width mm'}',
     ClientPart.design: fileOnly
         ? null
-        : '${CPQEngine.styleNames[style] ?? style} · ${cabinetCountLabel(cabinets)}',
+        : [
+            CPQEngine.styleNames[style] ?? style,
+            if (SceneLook.colourName(client['scene']) case final colour?) colour,
+            cabinetCountLabel(cabinets),
+          ].join(' · '),
     ClientPart.quote: !quoted
         ? null
         : [
@@ -206,6 +211,7 @@ class _ClientScreenState extends State<ClientScreen> {
           isOfflineQueued: false,
           clientUrl: AppConfig.absolute(_client['client_url'] as String),
           lang: _lang,
+          scene: _client['scene'],
         );
       case _Send.pictures:
         final id = _client['client_id'] as String;

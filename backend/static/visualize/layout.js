@@ -93,6 +93,10 @@
     const warnings = [], result = [];
     const opts = walls.map((_, i) => wallOpts(layout, i));
     const has = i => i >= 0 && i < walls.length && num(walls[i].length);
+    // Going round to the left (measure.turn), each wall's corner with the last one
+    // is at its right end and with the next one at its left end; going right
+    // (the default) the other way about. x still runs from each wall's left end.
+    const left = measure && measure.turn === 'left';
 
     walls.forEach((w, i) => {
       const L = num(w.length), H = num(w.height) ?? 2700, o = opts[i];
@@ -110,8 +114,9 @@
       let sink = null, hob = null;
       if (o.base) {
         const unit = mk('base', S.base_depth, 0, S.counter);
-        const start = has(i - 1) && opts[i - 1].base ? S.base_depth : 0;  // the last wall's run fills this corner
-        const end = L;
+        const intoLast = has(i - 1) && opts[i - 1].base ? S.base_depth : 0;  // the last wall's run fills this corner
+        const start = left ? 0 : intoLast;
+        const end = left ? L - intoLast : L;
         const blocked = [];
         const fixed = [];
         windows.forEach((r, k) => {
@@ -131,10 +136,11 @@
         }
         // Blind corner cabinet where the next wall's run meets this one.
         if (has(i + 1) && opts[i + 1].base) {
-          const f = freePieces(end - S.corner_width, end, blocked);
+          const c0 = left ? start : end - S.corner_width;
+          const f = freePieces(c0, c0 + S.corner_width, blocked);
           if (f.length === 1 && f[0][1] - f[0][0] >= S.corner_width - 1) {
-            fixed.push(unit('corner', end - S.corner_width, S.corner_width));
-            blocked.push([end - S.corner_width, end]);
+            fixed.push(unit('corner', c0, S.corner_width));
+            blocked.push([c0, c0 + S.corner_width]);
           }
         }
         let pieces = freePieces(start, end, blocked);
@@ -164,7 +170,8 @@
         if (top - S.wall_bottom < 250) {
           warnings.push(`${name}: the ceiling is too low for wall cabinets above ${S.wall_bottom} mm.`);
         } else {
-          const start = has(i - 1) && opts[i - 1].upper ? S.wall_depth : 0;
+          const intoLast = has(i - 1) && opts[i - 1].upper ? S.wall_depth : 0;
+          const start = left ? 0 : intoLast, end = left ? L - intoLast : L;
           const blocked = [];
           windows.forEach(r => { if (r.y0 < top && r.y1 > S.wall_bottom) blocked.push([r.x0, r.x1]); });
           items.forEach(({ it, ex }) => {
@@ -181,7 +188,7 @@
             beams.forEach(({ ex }) => { if (ex[0] < x + width && ex[1] > x) h = Math.min(h, ex[2] - S.wall_bottom); });
             return { kind, x: round(x), width: round(width), bottom: S.wall_bottom, height: round(h), depth: S.wall_depth, row: 'upper' };
           };
-          freePieces(start, L, blocked).forEach(([a, b]) => units.push(...fill(a, b, S.max_width, unit)));
+          freePieces(start, end, blocked).forEach(([a, b]) => units.push(...fill(a, b, S.max_width, unit)));
           const low = units.filter(u => u.height < 250);
           if (low.length) warnings.push(`${name}: a beam is too low for wall cabinets in places, so those are left out.`);
           res.upper = units.filter(u => u.height >= 250).sort((p, q) => p.x - q.x);

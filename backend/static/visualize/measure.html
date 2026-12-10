@@ -59,6 +59,12 @@
       <div>
         <div id="tabs" class="flex flex-wrap gap-2"></div>
         <p class="text-[11px] text-[#7A6A5C] mt-1">Measure the walls in order going around the kitchen. Each new wall starts at the corner where the last one ends.</p>
+        <!-- Which way round: the corner can be at either end of Wall A. -->
+        <div id="turnRow" class="hidden mt-2 flex flex-wrap items-center gap-2">
+          <span class="text-[12px] font-bold">Facing Wall A, Wall B is at its</span>
+          <button type="button" id="turnLeft" class="tab chip">← left end</button>
+          <button type="button" id="turnRight" class="tab chip">right end →</button>
+        </div>
       </div>
       <div id="wall" class="space-y-4"></div>
     </section>
@@ -197,8 +203,22 @@ function renderTabs() {
     t.appendChild(add);
   }
 }
+// Which way round the room the walls go. Each wall is measured from its own left
+// end as you face it; the corner with the next wall is at its right end going
+// right (the default), at its left end going left. The walls after Wall B carry on
+// the same way, as the corners of a room do.
+function renderTurn() {
+  const left = data.turn === 'left';
+  $('turnRow').classList.toggle('hidden', data.walls.length < 2);
+  $('turnLeft').classList.toggle('active', left);
+  $('turnRight').classList.toggle('active', !left);
+}
+$('turnLeft').onclick = () => { data.turn = 'left'; renderTurn(); changed(); };
+$('turnRight').onclick = () => { delete data.turn; renderTurn(); changed(); };
+
 function render() {
   renderTabs();
+  renderTurn();
   const w = data.walls[cur], box = $('wall');
   box.innerHTML = '';
   const s1 = step(1, 'Wall length', 'Corner to corner, along the floor.');
@@ -293,6 +313,7 @@ scene.add(new THREE.HemisphereLight('#ffffff', '#b8ad9f', 1.3));
 const sun = new THREE.DirectionalLight('#ffffff', 1.6); sun.position.set(3, 6, 5); scene.add(sun);
 const fill = new THREE.DirectionalLight('#ffffff', 0.6); camera.add(fill); scene.add(camera);  // light follows the view
 let group = new THREE.Group(); scene.add(group);
+let wallGroups = [];  // one per wall, in order (inside the plan, which may be mirrored)
 let fitBox = null, fitWalls = 0;
 
 const M = mm => (mm || 0) / 1000;
@@ -458,15 +479,25 @@ function draw() {
   checks();
   const plan = cabinets();
   scene.remove(group); disposeGroup(group); group = new THREE.Group(); scene.add(group);
+  // Going round to the left the plan is the mirror image of going right; each
+  // wall's own content is mirrored back, so it stays where it was measured.
+  const left = data.turn === 'left';
+  const walls = new THREE.Group();
+  walls.scale.x = left ? -1 : 1;
+  group.add(walls);
+  wallGroups = [];
   let px = 0, pz = 0;
   data.walls.forEach((w, i) => {
     const [dx, dz] = DIRS[i % 4];
     const L = M(val(w.length) || 3000), H = M(val(w.height) || 2700);
     const wg = new THREE.Group();
-    wg.add(wallMesh(w));
-    w.windows.forEach(win => val(win.width) && val(win.height) && wg.add(windowGlass(win)));
-    w.items.forEach(it => { const m = itemMesh(it, L, H); if (m) wg.add(m); });
-    if (plan && $('showCabs').checked) wg.add(cabinetGroup(plan.walls[i], plan.settings.counter, val(w.height) || 2700));
+    const inner = new THREE.Group();
+    if (left) { inner.scale.x = -1; inner.position.x = L; }
+    wg.add(inner);
+    inner.add(wallMesh(w));
+    w.windows.forEach(win => val(win.width) && val(win.height) && inner.add(windowGlass(win)));
+    w.items.forEach(it => { const m = itemMesh(it, L, H); if (m) inner.add(m); });
+    if (plan && $('showCabs').checked) inner.add(cabinetGroup(plan.walls[i], plan.settings.counter, val(w.height) || 2700));
     // Wall-local x runs along the wall, z points into the room.
     wg.rotation.y = -Math.atan2(dz, dx);
     wg.position.set(px, 0, pz);
@@ -476,7 +507,8 @@ function draw() {
     }
     wg.userData.wall = i;
     wg.visible = viewMode !== 'front' || i === cur;  // front view: just the wall being faced
-    group.add(wg);
+    walls.add(wg);
+    wallGroups.push(wg);
     px += dx * L; pz += dz * L;
   });
   const floor = new THREE.Box3().setFromObject(group);
@@ -484,14 +516,16 @@ function draw() {
     const size = floor.getSize(new THREE.Vector3()), c = floor.getCenter(new THREE.Vector3());
     const f = new THREE.Mesh(new THREE.PlaneGeometry(size.x + 1, size.z + 1), mat('#D9CFC2'));
     f.rotation.x = -Math.PI / 2; f.position.set(c.x, -0.001, c.z); group.add(f);
-    const refit = !fitBox || fitWalls !== data.walls.length; fitBox = floor; fitWalls = data.walls.length;
+    const shape = data.walls.length + (left ? 'L' : 'R');
+    const refit = !fitBox || fitWalls !== shape; fitBox = floor; fitWalls = shape;
     if (refit) look(viewMode);
   }
 }
 let viewMode = 'angle';
 function look(kind) {
   viewMode = kind;
-  group.children.forEach(c => { if (c.userData.wall !== undefined) c.visible = kind !== 'front' || c.userData.wall === cur; });
+  wallGroups.forEach(c => { c.visible = kind !== 'front' || c.userData.wall === cur; });
+  const sx = data.turn === 'left' ? -1 : 1;  // the plan is mirrored going left
   if (!fitBox) return;
   const w = data.walls[cur], i = cur;
   const size = fitBox.getSize(new THREE.Vector3()), c = fitBox.getCenter(new THREE.Vector3());
@@ -501,16 +535,16 @@ function look(kind) {
     let px = 0, pz = 0;
     for (let k = 0; k < i; k++) { const [dx, dz] = DIRS[k % 4]; px += dx * M(val(data.walls[k].length) || 3000); pz += dz * M(val(data.walls[k].length) || 3000); }
     const [dx, dz] = DIRS[i % 4], L = M(val(w.length) || 3000), H = M(val(w.height) || 2700);
-    const mid = new THREE.Vector3(px + dx * L / 2, H / 2, pz + dz * L / 2);
-    const normal = new THREE.Vector3(-dz, 0, dx);
+    const mid = new THREE.Vector3(sx * (px + dx * L / 2), H / 2, pz + dz * L / 2);
+    const normal = new THREE.Vector3(-dz * sx, 0, dx);
     camera.position.copy(mid).addScaledVector(normal, Math.max(L, H) * 1.25);
     controls.target.copy(mid);
   } else {
     // Look in from the open side: the average direction the walls face.
     const open = new THREE.Vector3();
-    data.walls.forEach((_, k) => { const [dx, dz] = DIRS[k % 4]; open.add(new THREE.Vector3(-dz, 0, dx)); });
+    data.walls.forEach((_, k) => { const [dx, dz] = DIRS[k % 4]; open.add(new THREE.Vector3(-dz * sx, 0, dx)); });
     if (open.lengthSq() < 0.01) open.set(0, 0, 1);  // closed room: from above
-    open.normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.35);
+    open.normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.35 * sx);
     camera.position.copy(c).addScaledVector(open, r * 1.9).add(new THREE.Vector3(0, r * (data.walls.length > 3 ? 1.6 : 0.6), 0));
     controls.target.copy(c);
   }

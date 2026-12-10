@@ -15,6 +15,7 @@ import '../../../shared/sales_config.dart';
 import '../../../shared/theme.dart';
 import '../../catalog/catalog_repository.dart';
 import '../../viewer/models/cpq_engine.dart';
+import '../../viewer/models/scene_look.dart';
 import '../../viewer/utils/offline_store.dart';
 import '../../viewer/utils/proposal_delivery.dart';
 import '../../visualize/ai_picture_screen.dart';
@@ -1155,9 +1156,12 @@ class _ClientCard extends StatelessWidget {
                       if ((project['client_phone'] as String? ?? '').isNotEmpty)
                         project['client_phone'],
                     ].join('  ·  ')
-                  : '${project['quote_id'] ?? ''}  ·  '
-                      '${CPQEngine.styleNames[styleKey] ?? styleKey}  ·  '
-                      '${cabinetCountLabel(cabinets)}',
+                  : [
+                      project['quote_id'] ?? '',
+                      CPQEngine.styleNames[styleKey] ?? styleKey,
+                      if (SceneLook.colourName(project['scene']) case final colour?) colour,
+                      cabinetCountLabel(cabinets),
+                    ].join('  ·  '),
               style: context.textTheme.bodySmall
                   ?.copyWith(color: context.colors.onSurfaceVariant),
             ),

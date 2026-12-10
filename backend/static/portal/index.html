@@ -220,6 +220,8 @@
     const CABINET_COLOURS = { white_matte: 0xf4f4f1, sage_green: 0xa7b5a0, navy: 0x2b3a55,
                               light_oak: 0xe2c49c, walnut: 0x7a5a44, charcoal: 0x40454e };
     const HANDLE_COLOURS = { brushed_brass: 0xc9a24f, matte_black: 0x1b1b1d, stainless: 0xb7bcc2, none: 0x999999 };
+    const COLOUR_NAMES = { white_matte: 'Pure white', sage_green: 'Sage green', navy: 'Navy blue',
+                           light_oak: 'Light oak', walnut: 'Walnut', charcoal: 'Charcoal' };
     const urlParams = new URLSearchParams(window.location.search);
     const quoteId = urlParams.get('quote_id') || urlParams.get('id') || 'QT-992AC14B';
     // The client's own link (/c/<token>) opens without a login; ?id= is the office's.
@@ -455,27 +457,108 @@
         if (HANDLE_COLOURS[look.handles] !== undefined) colors.handle = HANDLE_COLOURS[look.handles];
       }
 
-      // Main Wall Mesh
-      const wallGeo = new THREE.BoxGeometry(W, H, D);
       const wallMat = new THREE.MeshStandardMaterial({ color: colors.wall, roughness: 0.85 });
-      const wallMesh = new THREE.Mesh(wallGeo, wallMat);
-      wallMesh.position.set(0, H / 2, D / 2);
-      wallMesh.receiveShadow = true;
-      wallMesh.userData.isProjectMesh = true;
-      scene.add(wallMesh);
-
-      // Multi-Wall Support (L-Shape Return Wall)
       const shape = wall.shape || 'singleWall';
       const returnMm = wall.return_mm ? wall.return_mm * 0.001 : 0;
+      const hasReturn = shape === 'lShape' && returnMm > 0;
       // The side wall's side, as in the app's 3D: left unless the design says right.
       const side = wall.return_side === 'right' ? 1 : -1;
-      if (shape === 'lShape' && returnMm > 0) {
-        const returnGeo = new THREE.BoxGeometry(D, H, returnMm);
-        const returnMesh = new THREE.Mesh(returnGeo, wallMat);
-        returnMesh.position.set(side * (W / 2 - D / 2), H / 2, D + returnMm / 2);
-        returnMesh.receiveShadow = true;
-        returnMesh.userData.isProjectMesh = true;
-        scene.add(returnMesh);
+
+      // The windows and doors, each on its own wall. On the main wall from its left
+      // end. On an L's side wall (wall 1) they were measured from that wall's left
+      // end as you face it: the corner is at its right end on the left, at its left
+      // end on the right. Here `a0`-`a1` runs from the main wall's left end, or out
+      // from the corner along the side wall.
+      const openings = (project.obstacles || [])
+        .filter(o => o && (o.type === 'window' || o.type === 'door') && Number(o.width_mm) > 0 && Number(o.height_mm) > 0)
+        .map(o => {
+          const onSide = o.wall === 1, w = o.width_mm * 0.001, left = (o.distance_from_left_mm || 0) * 0.001;
+          const a0 = !onSide ? left : side > 0 ? left : returnMm - left - w;
+          const y0 = o.type === 'door' ? 0 : (o.distance_from_floor_mm || 0) * 0.001;
+          return { onSide, type: o.type, a0, a1: a0 + w, y0, y1: Math.min(H, y0 + o.height_mm * 0.001) };
+        })
+        .filter(o => !o.onSide || hasReturn);
+
+      // The blocks of a wall `len` long around its openings: each one's centre
+      // along the wall and up, and its size along and up.
+      function wallCells(len, holes) {
+        const cells = [];
+        const as = new Set([0, len]), ys = new Set([0, H]);
+        holes.forEach(o => {
+          as.add(Math.max(0, Math.min(len, o.a0))); as.add(Math.max(0, Math.min(len, o.a1)));
+          ys.add(Math.max(0, Math.min(H, o.y0))); ys.add(Math.max(0, Math.min(H, o.y1)));
+        });
+        const aList = [...as].sort((p, q) => p - q), yList = [...ys].sort((p, q) => p - q);
+        for (let i = 0; i < aList.length - 1; i++) {
+          const ca = (aList[i] + aList[i + 1]) / 2, la = aList[i + 1] - aList[i];
+          if (la < 0.0005) continue;
+          for (let j = 0; j < yList.length - 1; j++) {
+            const cy = (yList[j] + yList[j + 1]) / 2, ly = yList[j + 1] - yList[j];
+            if (ly < 0.0005 || holes.some(o => ca > o.a0 && ca < o.a1 && cy > o.y0 && cy < o.y1)) continue;
+            cells.push({ ca, cy, la, ly });
+          }
+        }
+        return cells;
+      }
+      function addWallBlock(mesh) {
+        mesh.receiveShadow = true;
+        mesh.userData.isProjectMesh = true;
+        scene.add(mesh);
+      }
+
+      // A window (frame, cross bars and glass) or a door (frame and leaf), `w` wide
+      // and `h` high, centred on (0, 0) and as deep as the wall.
+      const frameMat = new THREE.MeshStandardMaterial({ color: 0x2C2724, roughness: 0.6 });
+      function openingModel(o) {
+        const w = o.a1 - o.a0, h = o.y1 - o.y0, g = new THREE.Group(), t = 0.045;
+        const bar = (bw, bh, x, y) => {
+          const m = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, D + 0.02), frameMat);
+          m.position.set(x, y, 0); g.add(m);
+        };
+        bar(w, t, 0, h / 2 - t / 2); bar(t, h, -w / 2 + t / 2, 0); bar(t, h, w / 2 - t / 2, 0);
+        if (o.type === 'window') {
+          bar(w, t, 0, -h / 2 + t / 2); bar(t * 0.7, h, 0, 0); bar(w, t * 0.7, 0, 0);
+          const glass = new THREE.Mesh(new THREE.BoxGeometry(w - 2 * t, h - 2 * t, 0.01),
+            new THREE.MeshStandardMaterial({ color: 0xBFD9E6, roughness: 0.1, metalness: 0.1, transparent: true, opacity: 0.55 }));
+          g.add(glass);
+        } else {
+          const leaf = new THREE.Mesh(new THREE.BoxGeometry(w - 2 * t, h - t, 0.04),
+            new THREE.MeshStandardMaterial({ color: 0xE8E1D6, roughness: 0.7 }));
+          leaf.position.set(0, -t / 2, -D / 4); g.add(leaf);
+          const knob = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.12, 0.03), frameMat);
+          knob.position.set(w / 2 - t - 0.08, -h / 2 + 1.0, -D / 4 + 0.035); g.add(knob);
+        }
+        g.userData.isProjectMesh = true;
+        return g;
+      }
+
+      // The main wall, from x = -W/2 (its left end) to W/2; its face at z = D.
+      const mainHoles = openings.filter(o => !o.onSide);
+      wallCells(W, mainHoles).forEach(({ ca, cy, la, ly }) => {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(la, ly, D), wallMat);
+        m.position.set(-W / 2 + ca, cy, D / 2);
+        addWallBlock(m);
+      });
+      mainHoles.forEach(o => {
+        const g = openingModel(o);
+        g.position.set(-W / 2 + (o.a0 + o.a1) / 2, (o.y0 + o.y1) / 2, D / 2);
+        scene.add(g);
+      });
+
+      // An L's side wall, from the main wall's face (z = D) out into the room.
+      if (hasReturn) {
+        const sideHoles = openings.filter(o => o.onSide);
+        wallCells(returnMm, sideHoles).forEach(({ ca, cy, la, ly }) => {
+          const m = new THREE.Mesh(new THREE.BoxGeometry(D, ly, la), wallMat);
+          m.position.set(side * (W / 2 - D / 2), cy, D + ca);
+          addWallBlock(m);
+        });
+        sideHoles.forEach(o => {
+          const g = openingModel(o);
+          g.rotation.y = -side * Math.PI / 2;
+          g.position.set(side * (W / 2 - D / 2), (o.y0 + o.y1) / 2, D + (o.a0 + o.a1) / 2);
+          scene.add(g);
+        });
       }
 
       // Cabinets
@@ -600,7 +683,10 @@
       if (activeBtn) activeBtn.classList.add('active');
 
       const preset = STYLE_PRESETS[currentStyle] || STYLE_PRESETS.japandi;
-      document.getElementById('current-style-tag').textContent = preset.name;
+      // The design as quoted says its colour too, when one was picked over the style's.
+      const quoted = project && currentStyle === (project.style_archetype || 'japandi');
+      const colour = quoted ? COLOUR_NAMES[(project.scene || {}).colour] : null;
+      document.getElementById('current-style-tag').textContent = colour ? `${preset.name} · ${colour}` : preset.name;
     }
 
     function refreshFinancials() {

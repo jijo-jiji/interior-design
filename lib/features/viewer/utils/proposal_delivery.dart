@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../shared/config.dart';
 import '../../../shared/platform/api_client.dart';
+import '../models/scene_look.dart';
 
 /// Handing the finished proposal to the client.
 ///
@@ -35,9 +36,13 @@ class ProposalDelivery {
     // login; without it, the office's link by quote number.
     String? clientUrl,
     String lang = 'en',
+    // The design's look (`scene`): a colour picked over the style's is said
+    // too, so the message matches the 3D, the picture and the PDF.
+    Object? scene,
   }) {
     final ms = lang == 'ms';
     final name = clientName.trim();
+    final colour = SceneLook.colourName(scene, lang: lang);
     final greeting = ms
         ? (name.isEmpty ? 'Hai!' : 'Hai $name!')
         : (name.isEmpty ? 'Hi!' : 'Hi $name!');
@@ -51,8 +56,8 @@ class ProposalDelivery {
 
     final buffer = StringBuffer()
       ..writeln(ms
-          ? '$greeting Ini reka bentuk dapur $styleName anda.'
-          : '$greeting Here is your $styleName kitchen design.')
+          ? '$greeting Ini reka bentuk dapur $styleName anda${colour == null ? '' : ', dalam warna $colour'}.'
+          : '$greeting Here is your $styleName kitchen design${colour == null ? '' : ', in $colour'}.')
       ..writeln()
       ..writeln(ms
           ? 'Sebut harga $quoteId — RM$total termasuk SST'

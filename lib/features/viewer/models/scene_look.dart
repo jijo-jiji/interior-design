@@ -61,6 +61,25 @@ class SceneLook {
     'walnut': 'Walnut',
     'charcoal': 'Charcoal',
   };
+  /// The colours' names in Bahasa Melayu, as on the AI picture page.
+  static const colourNamesMs = {
+    'white_matte': 'Putih bersih',
+    'sage_green': 'Hijau sage',
+    'navy': 'Biru navy',
+    'light_oak': 'Oak cerah',
+    'walnut': 'Walnut',
+    'charcoal': 'Kelabu arang',
+  };
+
+  /// The name of the colour picked in a saved design's look ([scene]: its
+  /// `scene`), in English or Bahasa Melayu ([lang] `ms`); null when the
+  /// cabinets are the style's own colour. Said beside the style's name, or the
+  /// client read "Japandi Natural" next to a navy kitchen.
+  static String? colourName(Object? scene, {String lang = 'en'}) {
+    final key = scene is Map ? scene['colour'] : null;
+    return (lang == 'ms' ? colourNamesMs : colourOptions)[key];
+  }
+
   static const handleOptions = {
     'brushed_brass': 'Brushed brass',
     'matte_black': 'Matte black',

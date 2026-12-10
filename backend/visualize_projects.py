@@ -390,6 +390,10 @@ def clean_measure(body: dict[str, Any]) -> dict[str, Any]:
             "items": clean_items,
         })
     measure = {"walls": out, "note": str(body.get("note") or "")[:2000], "updated": _now()}
+    # Which way round the walls go: kept only when it is to the left (Wall B at Wall
+    # A's left end), so measurements saved before read as they always did.
+    if body.get("turn") == "left":
+        measure["turn"] = "left"
     if body.get("layout") is not None:
         measure["layout"] = clean_layout(body["layout"], len(out))
     return measure
@@ -465,10 +469,12 @@ def save_measure(pid: str, request: Request, body: dict[str, Any] = Body(...)):
 
 # ─── From the measurements to the sales app's 3D design ──────────────────────
 # The measure page goes around the kitchen: each wall starts at the corner where
-# the last one ended, turning into the room. Seen from the room, Wall B has that
-# corner on its left, just as the sales app's L-shape has its return wall on the
-# main wall's left. So one wall is the main wall; with two or more, Wall B is the
-# main wall and Wall A its return.
+# the last one ended, turning into the room. Going right (the default), Wall B
+# starts at Wall A's right end: seen from the room Wall B has that corner on its
+# left, so the L's return wall (Wall A) is on the main wall's left. Going left
+# (measure "turn"), Wall B starts at Wall A's left end and the return wall is on
+# the main wall's right. So one wall is the main wall; with two or more, Wall B
+# is the main wall and Wall A its return.
 
 DESIGN_POINT_KINDS = {"pipe", "drain", "socket", "switch", "gas", "hood_vent", "water_heater"}
 _ITEM_WORDS = {"beam": "beam", "column": "column", "other": "other item", "door": "door"}
@@ -530,9 +536,11 @@ def design_from_measure(measure: dict[str, Any] | None) -> dict[str, Any]:
             word = _ITEM_WORDS.get(kind) or _POINT_WORDS.get(kind) or "item"
             notes.append(f"The {word} on {wall.get('name')} isn't in the 3D design"
                          + (" (it needs both sizes)." if kind in DESIGN_POINT_KINDS else "."))
+    on_right = bool(ret) and (measure or {}).get("turn") == "left"
     return {
         "wall": {"width_mm": width, "height_mm": height, "depth_mm": 150.0,
-                 "shape": "lShape" if ret else "singleWall", "return_mm": float(ret["length"]) if ret else 0.0},
+                 "shape": "lShape" if ret else "singleWall", "return_mm": float(ret["length"]) if ret else 0.0,
+                 **({"return_side": "right"} if on_right else {})},
         "obstacles": obstacles,
         "site_points": points[:40],
         "notes": list(dict.fromkeys(notes)),
@@ -1114,7 +1122,9 @@ def design_sig(project: dict[str, Any]) -> str:
                                             for c in design["cabinets"]]}
     else:
         measure = project.get("measure") or {}
-        what = {"walls": measure.get("walls"), "layout": (measure.get("layout") or {}).get("result")}
+        what = {"walls": measure.get("walls"), "layout": (measure.get("layout") or {}).get("result"),
+                # Only when going left, so fingerprints from before stay as they were.
+                **({"turn": "left"} if measure.get("turn") == "left" else {})}
         if not what["walls"]:
             return ""
     return hashlib.sha1(json.dumps(what, sort_keys=True, default=str).encode()).hexdigest()[:16]
