@@ -238,8 +238,17 @@ const double _offTargetPerMm = 0.0005;
 const double _lessPreferredWidth = 0.3;
 const double _openRunPenalty = 2.0;
 
+/// The hob away from the gas point, or the sink away from the drain: a metre
+/// is worth two modules (the client pays a fitter to move the pipe). The
+/// window still comes first for the sink.
+const double _offSitePointPerMm = 0.002;
+
 /// How many workable sink positions to compare before taking the best.
 const int _sinkCandidatesToCompare = 12;
+
+/// With a gas point the hob may need the sink a little off the window's
+/// centre to reach it, so more sink positions are compared.
+const int _sinkCandidatesWithGas = 40;
 
 class _VariantBuilder {
   _VariantBuilder(this.catalog, this.rules, this.room, this.spec);
@@ -423,6 +432,11 @@ class _VariantBuilder {
         return win.centerMm;
       }
     }
+    // No window over the worktop: the sink goes by the drain, when measured.
+    for (var j = 0; j < _runs.length; j++) {
+      final drain = _pointOnRun(j, room.drainMm);
+      if (drain != null) return drain;
+    }
     final i = _longestRun();
     if (i < 0) return 0;
     final r = _runs[i];
@@ -437,9 +451,39 @@ class _VariantBuilder {
     return best;
   }
 
+  /// [mm] on the main wall (a gas point, a drain) if it falls in run [i].
+  double? _pointOnRun(int i, double? mm) {
+    final r = _runs[i];
+    return mm != null && r.wall == RunWall.main && mm >= r.start - _eps && mm <= r.end + _eps
+        ? mm
+        : null;
+  }
+
+  /// What placing a hob at [start] costs for its distance from the gas point.
+  double _offGas(int runIndex, double start, double width) {
+    final gas = room.gasMm;
+    if (gas == null) return 0;
+    return (_unfold(runIndex, start + width / 2) - gas).abs() * _offSitePointPerMm;
+  }
+
+  /// A tall unit at the end where the gas point is leaves no room for the hob
+  /// there: those ends are tried last.
+  List<_TallEnd> _gasEndsLast(List<_TallEnd> ends) {
+    final gas = room.gasMm;
+    if (gas == null) return ends;
+    final maxHob = catalog.hobWidthsMm.fold(0.0, (a, b) => a > b ? a : b);
+    final reach = catalog.tallWidthMm + rules.minHobSideCounterMm + maxHob;
+    bool nearGas(_TallEnd c) {
+      final r = _runs[c.runIndex];
+      return r.wall == RunWall.main && ((c.atEnd ? r.end : r.start) - gas).abs() < reach;
+    }
+
+    return [...ends.where((c) => !nearGas(c)), ...ends.where(nearGas)];
+  }
+
   /// Every way to place [count] tall units, most preferred first.
   List<List<_TallEnd>> _tallCombos(int count) {
-    final ends = _tallEnds();
+    final ends = _gasEndsLast(_tallEnds());
     final out = <List<_TallEnd>>[];
     void pick(int from, List<_TallEnd> chosen) {
       if (chosen.length == count) {
@@ -548,7 +592,8 @@ class _VariantBuilder {
       }
       if (local == null) continue;
       if (best == null || local.cost < best.cost) best = local;
-      if (++workable >= _sinkCandidatesToCompare) break;
+      final enough = room.gasMm == null ? _sinkCandidatesToCompare : _sinkCandidatesWithGas;
+      if (++workable >= enough) break;
     }
     return best;
   }
@@ -600,7 +645,11 @@ class _VariantBuilder {
       for (var runRank = 0; runRank < order.length; runRank++) {
         final i = order[runRank];
         final u = usable[i]!;
-        final target = u.start + u.length * 0.4;
+        // Over the drain when it was measured on this run, else a little
+        // left of the middle.
+        final drain = _pointOnRun(i, room.drainMm);
+        final target = drain ?? u.start + u.length * 0.4;
+        final perMm = drain != null ? _offSitePointPerMm : _offTargetPerMm;
         final starts = [
           for (var s = u.start; s + w <= u.end + _eps; s += _searchStepMm) s,
           if (u.length >= w) u.end - w, // flush against the far end too
@@ -609,7 +658,7 @@ class _VariantBuilder {
           elsewhere.add(_SinkCandidate(
             i,
             _Anchor(_Piece(ModuleKind.sink, w), s),
-            (s + w / 2 - target).abs() * _offTargetPerMm +
+            (s + w / 2 - target).abs() * perMm +
                 rank * _lessPreferredWidth +
                 runRank * 0.2,
             underWindow: false,
@@ -675,8 +724,8 @@ class _VariantBuilder {
             x += p.widthMm;
           }
           anchors.add(_Anchor(_Piece(ModuleKind.hob, hw), hobStart));
-          yield _HobOption(
-              {i: anchors}, landingCost + rank * _lessPreferredWidth);
+          yield _HobOption({i: anchors},
+              landingCost + rank * _lessPreferredWidth + _offGas(i, hobStart, hw));
         }
       }
     }
@@ -703,7 +752,8 @@ class _VariantBuilder {
               j: [_Anchor(_Piece(ModuleKind.hob, hw), x)]
             },
             (x + hw / 2 - mid).abs() * _offTargetPerMm +
-                rank * _lessPreferredWidth,
+                rank * _lessPreferredWidth +
+                _offGas(j, x, hw),
           );
         }
       }

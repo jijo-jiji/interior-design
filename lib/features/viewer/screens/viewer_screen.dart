@@ -287,7 +287,8 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
     // Balanced variant; a restored draft keeps its own cabinets.
     if (parsed != null) {
       try {
-        _layOut(KitchenRoom.fromPayload({...parsed, 'obstacles': _obstacles}));
+        _layOut(KitchenRoom.fromPayload(
+            {...parsed, 'obstacles': _obstacles, 'site_points': _sitePoints}));
         final initial = _variants.where(
             (v) => v.tier == LayoutTier.balanced && v.modules.isNotEmpty);
         if (_placedCabinets.isEmpty && initial.isNotEmpty) {
@@ -717,6 +718,9 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
     setState(() {
       _sitePoints = points;
       _pointSelected = select;
+      // The sample layouts put the hob by the gas point and the sink by the
+      // drain (the cabinets already placed stay as they are).
+      _regenerateVariants();
     });
     _pushSitePoints();
     _scheduleSave();
@@ -729,7 +733,8 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
     final payload = _payload;
     if (payload == null) return;
     try {
-      _layOut(KitchenRoom.fromPayload({...payload, 'obstacles': _obstacles}));
+      _layOut(KitchenRoom.fromPayload(
+          {...payload, 'obstacles': _obstacles, 'site_points': _sitePoints}));
     } catch (_) {
       _variants = const [];
       _widthChecks = const {};
@@ -1754,14 +1759,25 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
     }
   }
 
-  /// The client's language, kept with the design and in their file.
-  void _rememberClientLang() {
-    _scheduleSave();
+  /// The client's language, kept in their file and with the design.
+  ///
+  /// Once the office has the quote, the language goes to the client's file
+  /// only: saving the design again for it put the whole quote back in
+  /// "Waiting to send". A quote still on this phone, or a file the office
+  /// can't be reached for, takes the language along when it is sent.
+  Future<void> _rememberClientLang({required bool sent}) async {
     final id = _clientId;
-    if (id == null) return;
-    unawaited(ApiClient.patchJson(
-        Uri.parse('${AppConfig.backendBaseUrl}/api/visualize/projects/${Uri.encodeComponent(id)}'),
-        {'lang': _clientLang}));
+    final fileUrl = id == null
+        ? null
+        : Uri.parse('${AppConfig.backendBaseUrl}/api/visualize/projects/${Uri.encodeComponent(id)}');
+    if (sent && fileUrl != null) {
+      final reply = await ApiClient.patchJson(fileUrl, {'lang': _clientLang});
+      if (reply != null && reply.ok) return;
+    }
+    _scheduleSave();
+    if (!sent && fileUrl != null) {
+      unawaited(ApiClient.patchJson(fileUrl, {'lang': _clientLang}));
+    }
   }
 
   /// Opens WhatsApp on the client's chat with the proposal message ready.
@@ -2131,7 +2147,7 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
                       selected: _clientLang == code,
                       onSelected: (_) {
                         setDialogState(() => _clientLang = code);
-                        _rememberClientLang();
+                        unawaited(_rememberClientLang(sent: sent));
                       },
                     ),
                 ],

@@ -44,6 +44,8 @@ class KitchenRoom {
     this.returnOnRight = false,
     this.openings = const [],
     this.notes = const [],
+    this.gasMm,
+    this.drainMm,
   });
 
   final double mainWallMm;
@@ -57,6 +59,13 @@ class KitchenRoom {
 
   /// Anything about the input the generator could not use.
   final List<String> notes;
+
+  /// The main wall's gas point and drain (their centres, along the wall the
+  /// same way as [openings]), when they were measured. The hob is laid out
+  /// near the gas point and, away from a window, the sink near the drain:
+  /// moving either costs the client a plumber or a gas fitter.
+  final double? gasMm;
+  final double? drainMm;
 
   /// Reads the scene payload the viewer receives (`wall` + `obstacles`).
   factory KitchenRoom.fromPayload(Map<String, dynamic> payload) {
@@ -90,6 +99,17 @@ class KitchenRoom {
       ));
     }
 
+    // The first gas point and drain on the main wall (wall 0) the salesperson noted.
+    double? pointOf(String kind) {
+      for (final raw in (payload['site_points'] as List?) ?? const []) {
+        if (raw is! Map || raw['kind'] != kind || (raw['wall'] ?? 0) != 0) continue;
+        final at = raw['from_left_mm'];
+        if (at is! num || at < 0 || at > width) continue;
+        return onRight ? width - at.toDouble() : at.toDouble();
+      }
+      return null;
+    }
+
     return KitchenRoom(
       mainWallMm: width,
       wallHeightMm: wall['height_mm'] == null ? 2700 : num0(wall['height_mm']),
@@ -98,6 +118,8 @@ class KitchenRoom {
       returnOnRight: onRight,
       openings: openings,
       notes: notes,
+      gasMm: pointOf('gas'),
+      drainMm: pointOf('drain'),
     );
   }
 }

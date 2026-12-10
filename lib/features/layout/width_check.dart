@@ -104,6 +104,8 @@ KitchenRoom _scaled(KitchenRoom room, double s) => KitchenRoom(
           ),
       ],
       notes: room.notes,
+      gasMm: room.gasMm == null ? null : room.gasMm! * s,
+      drainMm: room.drainMm == null ? null : room.drainMm! * s,
     );
 
 String _mm(double mm) =>

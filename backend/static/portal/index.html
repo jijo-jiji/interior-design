@@ -357,25 +357,76 @@
       const container = document.getElementById('canvas-container');
       const w = container.clientWidth;
       const h = container.clientHeight;
+      if (!w || !h) return;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      // A phone turned on its side: the whole kitchen again. (Only the width:
+      // a phone's address bar coming and going changes the height as the
+      // client scrolls, and that shouldn't undo where they turned the 3D.)
+      if (viewFitted && w !== fittedWidth) setCameraMode(cameraMode);
+    }
+
+    // Where each view looks from, towards the kitchen's middle.
+    const VIEW_FROM = {
+      persp: new THREE.Vector3(3.1, 1.1, 4.0),
+      front: new THREE.Vector3(0, 0, 1),
+      top: new THREE.Vector3(0, 1, 0.12),
+    };
+    let cameraMode = 'persp';
+    let viewFitted = false;
+    let fittedWidth = 0;
+
+    // The camera along `from`, as close as it can be with every corner of the
+    // kitchen on screen. Fixed positions cut off a long kitchen, most of all
+    // on a phone held upright (it is narrow), so the client saw one end of it.
+    function fitView(from) {
+      const box = new THREE.Box3();
+      scene.children.filter(o => o.userData.isProjectMesh).forEach(o => box.expandByObject(o));
+      if (box.isEmpty()) return;
+      const centre = box.getCenter(new THREE.Vector3());
+      const corners = [];
+      for (const x of [box.min.x, box.max.x])
+        for (const y of [box.min.y, box.max.y])
+          for (const z of [box.min.z, box.max.z]) corners.push(new THREE.Vector3(x, y, z));
+      const dir = from.clone().normalize();
+      const fits = dist => {
+        camera.position.copy(centre).addScaledVector(dir, dist);
+        camera.lookAt(centre);
+        camera.updateMatrixWorld();
+        return corners.every(c => {
+          const p = c.clone().project(camera);
+          // Clear of the buttons along the top and the wall's sizes along the bottom.
+          return p.z < 1 && Math.abs(p.x) <= 0.92 && Math.abs(p.y) <= 0.64;
+        });
+      };
+      let near = 0.5, far = 40;
+      for (let i = 0; i < 32 && fits(far); i++) {
+        const mid = (near + far) / 2;
+        if (fits(mid)) far = mid; else near = mid;
+      }
+      fits(far);
+      viewFitted = true;
+      fittedWidth = document.getElementById('canvas-container').clientWidth;
+      controls.target.copy(centre);
+      controls.maxDistance = far * 2.5;
+      controls.update();
     }
 
     function setCameraMode(mode) {
       if (!controls) return;
-      const wallH = project?.wall?.height_mm ? project.wall.height_mm * 0.001 : 2.7;
-      if (mode === 'front') {
-        camera.position.set(0, wallH / 2, 4.5);
-        controls.target.set(0, wallH / 2, 0.5);
-      } else if (mode === 'top') {
-        camera.position.set(0, 5.5, 0.5);
-        controls.target.set(0, 0, 0.5);
-      } else {
-        camera.position.set(2.8, 2.2, 4.8);
-        controls.target.set(-0.3, wallH * 0.4, 0.8);
+      cameraMode = VIEW_FROM[mode] ? mode : 'persp';
+      const from = VIEW_FROM[cameraMode].clone();
+      // An L's side wall on the right would hide the kitchen from the right.
+      const wall = project?.wall || {};
+      if (cameraMode === 'persp' && wall.shape === 'lShape' && wall.return_side === 'right') from.x = -from.x;
+      fitView(from);
+      for (const m of Object.keys(VIEW_FROM)) {
+        const b = document.getElementById(`btn-cam-${m}`);
+        if (b) b.className = m === cameraMode
+          ? 'px-2.5 py-1 text-xs font-semibold rounded-lg bg-[#2C2724] text-[#FAF7F2] shadow'
+          : 'px-2.5 py-1 text-xs font-medium rounded-lg text-[#7A6A5C] hover:text-[#2C2724]';
       }
-      controls.update();
     }
 
     function render3DProposal() {
@@ -405,10 +456,12 @@
       // Multi-Wall Support (L-Shape Return Wall)
       const shape = wall.shape || 'singleWall';
       const returnMm = wall.return_mm ? wall.return_mm * 0.001 : 0;
+      // The side wall's side, as in the app's 3D: left unless the design says right.
+      const side = wall.return_side === 'right' ? 1 : -1;
       if (shape === 'lShape' && returnMm > 0) {
         const returnGeo = new THREE.BoxGeometry(D, H, returnMm);
         const returnMesh = new THREE.Mesh(returnGeo, wallMat);
-        returnMesh.position.set(-W / 2 + D / 2, H / 2, D + returnMm / 2);
+        returnMesh.position.set(side * (W / 2 - D / 2), H / 2, D + returnMm / 2);
         returnMesh.receiveShadow = true;
         returnMesh.userData.isProjectMesh = true;
         scene.add(returnMesh);
@@ -466,18 +519,21 @@
         handle.position.set(0, isWall ? -ch / 4 : ch / 4, cd / 2 + 0.01);
         cabGroup.add(handle);
 
-        const cx = (cab.x_mm || 0) * 0.001;
-        const cy = isWall ? 1.4 + ch / 2 : ch / 2;
-        const cz = D + cd / 2;
-
-        cabGroup.position.set(cx, cy, cz);
+        const mount = typeof cab.mount_mm === 'number' && cab.mount_mm > 0 ? cab.mount_mm * 0.001 : 1.4;
+        const cy = isWall ? mount + ch / 2 : ch / 2;
+        if (cab.run === 'return') {
+          // On the L's side wall, facing the room: `offset_mm` is its centre,
+          // out from the main wall's face (as the app's 3D places it).
+          cabGroup.rotation.y = -side * Math.PI / 2;
+          cabGroup.position.set(side * (W / 2 - D - cd / 2), cy, D + (cab.offset_mm || 0) * 0.001);
+        } else {
+          cabGroup.position.set((cab.x_mm || 0) * 0.001, cy, D + cd / 2);
+        }
         scene.add(cabGroup);
       });
 
-      if (controls) {
-        controls.target.set(-0.3, H * 0.4, 0.8);
-        controls.update();
-      }
+      // The first time, the whole kitchen; trying another finish keeps the view.
+      if (!viewFitted) setCameraMode(cameraMode);
     }
 
     async function loadProposal() {

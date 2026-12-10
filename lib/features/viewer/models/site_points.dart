@@ -4,8 +4,10 @@
 /// up from the floor, so the 3D view, the office and the AI picture know
 /// where they are.
 ///
-/// They don't change the layout or the price: they're kept beside the doors
-/// and windows (`obstacles`), not among them. The kinds are the same words
+/// They don't change the price, and nothing is blocked by them: they're kept
+/// beside the doors and windows (`obstacles`), not among them. The sample
+/// layouts lean towards them (the hob by the gas point, the sink by the drain
+/// when there's no window: see `KitchenRoom.gasMm`). The kinds are the same words
 /// the visualizer's old measure page used, so its measurements read the same.
 class SitePointKind {
   const SitePointKind(this.key, this.name, this.fromFloorMm);

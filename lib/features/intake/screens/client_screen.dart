@@ -76,6 +76,13 @@ String _pictureAction(Map<String, dynamic> client, bool hasPicture) {
   return 'See or make pictures';
 }
 
+/// A quote made but not at the office yet (offline): its link doesn't work
+/// until it is sent, so Send waits for it.
+bool _quoteWaiting(Map<String, dynamic> client) =>
+    client['file_only'] != true &&
+    ProjectStatus.of(client) != ProjectStatus.draft &&
+    client['is_offline_draft'] == true;
+
 /// What one message can send now: the quote's link (with the design, price
 /// and pictures), the pictures' link, or nothing yet.
 _Send _sendKind(Map<String, dynamic> client) {
@@ -312,7 +319,9 @@ class _ClientScreenState extends State<ClientScreen> {
             done: parts[ClientPart.send],
             hint: canSend
                 ? 'One WhatsApp message with one link.'
-                : 'Make a picture or a quote first.',
+                : _quoteWaiting(_client)
+                    ? "The quote is still on this phone. When you're online, tap \"to send\" at the top of the home screen."
+                    : 'Make a picture or a quote first.',
             action: canSend ? 'Send to WhatsApp' : null,
             onTap: _busy || !canSend ? null : _send,
             footer: canSend

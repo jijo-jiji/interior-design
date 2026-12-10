@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:static_trace/features/catalog/default_catalog.g.dart';
 import 'package:static_trace/features/catalog/price_catalog.dart';
 import 'package:static_trace/features/viewer/models/cabinet_choices.dart';
@@ -1694,6 +1696,49 @@ void main() {
       await tester.pump();
       expect(page().javaScript.last, "setRoomView('room')");
       await finish(tester);
+    });
+  });
+
+  group("the client's language once the quote is sent", () {
+    testWidgets(
+        'goes to their file only: the quote is not put back in "Waiting to send"',
+        (tester) async {
+      await tester.runAsync(() => OfflineStore.removeDraft('QT-TEST-VIEWER'));
+      final calls = <String>[];
+      final office = MockClient((request) async {
+        calls.add('${request.method} ${request.url.path} ${request.body}');
+        if (request.url.path == '/quote') {
+          return http.Response(
+              jsonEncode({'client_url': '/c/abc', 'client_id': 'abcdefgh23'}), 200);
+        }
+        return http.Response('{}', 200);
+      });
+      await http.runWithClient(() async {
+        await pumpViewer(tester);
+        await tester.tap(find.text('Quote'));
+        await tester.pumpAndSettle();
+        final send = find.text('Save & send quote');
+        await tester.ensureVisible(send);
+        await tester.tap(send);
+        await tester.pump();
+        fromPage({'event': 'pictures', 'images': <String>[]});
+        for (var i = 0; i < 40 && find.text('Quote saved').evaluate().isEmpty; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        expect(find.text('Saved and sent to the office.'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('message-lang-ms')));
+        for (var i = 0; i < 5; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+          await tester.pump(const Duration(seconds: 1)); // past the auto-save
+        }
+      }, () => office);
+
+      expect(calls, contains('PATCH /api/visualize/projects/abcdefgh23 {"lang":"ms"}'));
+      final waiting = await tester.runAsync(OfflineStore.pendingSync);
+      expect(waiting!.where((d) => d['quote_id'] == 'QT-TEST-VIEWER'), isEmpty);
+      await tester.runAsync(() => OfflineStore.removeDraft('QT-TEST-VIEWER'));
     });
   });
 }
