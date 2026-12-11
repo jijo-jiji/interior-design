@@ -94,10 +94,8 @@ const TIMELINE: [number, number][] = [
   [9.6, 8], // your front page: Needs you
 ]
 const END = 8
-// On a phone the front page sits under the client's phone: it shows from the
-// start, so there is no empty space while the story plays, and its border
-// turns teal when the client's "go ahead" reaches it.
-const shownOnPhone = 'max-sm:translate-y-0 max-sm:opacity-100'
+// The front page shows from the start, so there is no empty space while the
+// story plays; its border turns teal when the client's "go ahead" reaches it.
 
 export function SendStory({ t }: T) {
   const [ref, seen] = useInView<HTMLElement>(0.45)
@@ -162,12 +160,12 @@ export function SendStory({ t }: T) {
         {/* Your side: the front page */}
         <div className="w-full max-w-[300px] sm:pb-6">
           <div
-            className={`rounded-2xl border bg-paper p-3 transition-all duration-500 ${stage >= END ? 'translate-y-0 opacity-100 max-sm:border-teal' : `translate-y-3 opacity-0 ${shownOnPhone}`} border-line`}
+            className={`rounded-2xl border bg-paper p-3 transition-colors duration-500 ${stage >= END ? 'border-teal' : 'border-line'}`}
           >
             <img src={needsYou} alt="" loading="lazy" className="block w-full rounded-lg" />
           </div>
-          <p className={`mt-3 text-sm font-bold transition-opacity duration-500 ${stage >= END ? 'opacity-100' : `opacity-0 ${shownOnPhone}`}`}>{t.send.frontPage}</p>
-          <p className={`text-sm text-muted transition-opacity duration-500 ${stage >= END ? 'opacity-100' : `opacity-0 ${shownOnPhone}`}`}>{t.send.frontPageBody}</p>
+          <p className="mt-3 text-sm font-bold">{t.send.frontPage}</p>
+          <p className="text-sm text-muted">{t.send.frontPageBody}</p>
           <button
             type="button"
             onClick={replay}

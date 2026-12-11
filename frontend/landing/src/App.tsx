@@ -13,6 +13,8 @@ import { reducedMotion, useInView } from './useInView.ts'
 type T = { t: Copy }
 
 const wrap = 'mx-auto max-w-6xl px-5 sm:px-8'
+// A section with its heading on the left and its content on the right, on a wide screen.
+const split = 'grid gap-10 py-16 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:py-24'
 const h2 = 'text-3xl font-extrabold leading-[1.12] tracking-[-0.02em] sm:text-[2.4rem]'
 const btnPrimary =
   'inline-flex items-center justify-center gap-2 rounded-xl bg-teal px-5 py-3 text-[15px] font-bold text-white transition-colors hover:bg-teal-deep'
@@ -359,23 +361,22 @@ function TracedKitchen({ t }: T) {
   )
 }
 
-/* ─── The usual way vs one visit, drawn as dimension lines ───────────────── */
+/* ─── The usual way vs one visit, as a timeline ───────────────────────────── */
 
-// Each line draws once the section is seen: the usual way slowly, segment by
-// segment, then one visit quickly (index.css, .drawline). --d delay, --t length.
+// It draws once the section is seen: each dot of the usual way, the line down to
+// the next, then the one visit (index.css, .dotin and .drawdown). --d delay, --t length.
 const draw = (delay: number, length: number) => ({ '--d': `${delay}s`, '--t': `${length}s` }) as CSSProperties
 
 function Problem({ t }: T) {
   const [ref, on] = useInView<HTMLElement>(0.3)
   return (
     <section ref={ref} className="border-y border-line bg-sand" data-on={on || undefined}>
-      <div className={`${wrap} py-16 lg:py-24`}>
-        <h2 className={`${h2} max-w-[28ch]`}>{t.problem.title}</h2>
+      <div className={`${wrap} ${split}`}>
+        <h2 className={`${h2} max-w-[22ch]`}>{t.problem.title}</h2>
 
-        {/* Phone: the same story as a timeline down the screen. The usual way is a
-            chain of three steps; Static Trace is one dot, in a box of its own. */}
-        <div className="sm:hidden">
-          <p className="mt-10 text-sm font-bold text-muted">{t.problem.usual}</p>
+        {/* The usual way is a chain of three steps; Static Trace is one dot, in a box of its own. */}
+        <div>
+          <p className="text-sm font-bold text-muted">{t.problem.usual}</p>
           <ol className="mt-5">
             {t.problem.steps.map((s, i) => (
               <li key={s.when} className="relative pb-7 pl-9 last:pb-0">
@@ -396,33 +397,13 @@ function Problem({ t }: T) {
               </li>
             ))}
           </ol>
-          <div className="mt-9 rounded-2xl border border-teal/40 bg-white p-5 shadow-[0_12px_30px_-24px_rgba(44,39,36,.5)]">
+          <div className="mt-9 rounded-2xl border border-teal/40 bg-white p-5 shadow-[0_12px_30px_-24px_rgba(44,39,36,.5)] sm:p-6">
             <p className="text-sm font-bold text-teal">{t.problem.withUs}</p>
             <div className="relative mt-4 pl-9">
               <span className="dotin absolute left-0 top-1 h-4 w-4 rounded-full bg-teal" style={draw(2.6, 0)} aria-hidden />
               <p className="font-bold">{t.problem.one}</p>
               <p className="mt-1 leading-relaxed text-ink">{t.problem.oneBody}</p>
             </div>
-          </div>
-        </div>
-
-        <p className="mt-12 hidden text-sm font-bold text-muted sm:block">{t.problem.usual}</p>
-        <ol className="mt-4 hidden sm:grid sm:grid-cols-3">
-          {t.problem.steps.map((s, i) => (
-            <li key={s.when}>
-              <p className="mb-4 font-bold">{s.when}</p>
-              <div className="drawline dim text-muted/50" style={draw(0.2 + i * 0.75, 0.75)} />
-              <p className="mt-4 pr-6 leading-relaxed text-muted">{s.body}</p>
-            </li>
-          ))}
-        </ol>
-
-        <p className="mt-12 hidden text-sm font-bold text-teal sm:block">{t.problem.withUs}</p>
-        <div className="mt-4 hidden sm:grid sm:grid-cols-3">
-          <div>
-            <p className="mb-4 font-bold">{t.problem.one}</p>
-            <div className="drawline dim text-teal" style={draw(2.75, 0.3)} />
-            <p className="mt-4 pr-6 leading-relaxed text-ink">{t.problem.oneBody}</p>
           </div>
         </div>
       </div>
@@ -616,23 +597,20 @@ function Team({ t }: T) {
   const icons = [Tablet, Monitor, Briefcase, Factory]
   return (
     <section id="team" className="border-t border-line">
-      <div className={`${wrap} py-16 lg:py-24`}>
-        <h2 className={`${h2} max-w-[24ch]`}>{t.team.title}</h2>
-        {/* Phone: one compact row each, the icon in a tinted square. From sm up: columns. */}
-        <ul className="mt-8 sm:mt-12 sm:grid sm:grid-cols-2 sm:gap-10 lg:grid-cols-4 lg:gap-0">
+      <div className={`${wrap} ${split}`}>
+        <h2 className={`${h2} max-w-[16ch]`}>{t.team.title}</h2>
+        {/* One compact row each, the icon in a tinted square. */}
+        <ul className="divide-y divide-line">
           {t.team.items.map((it, i) => {
             const Icon = icons[i]
             return (
-              <li
-                key={it.title}
-                className="flex gap-4 border-t border-line py-5 first:border-t-0 first:pt-0 last:pb-0 sm:block sm:border-t-0 sm:py-0 lg:border-l lg:border-line lg:px-7 lg:first:border-l-0 lg:first:pl-0"
-              >
-                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-teal/10 sm:block sm:h-auto sm:w-auto sm:rounded-none sm:bg-transparent">
+              <li key={it.title} className="flex gap-4 py-5 first:pt-0 last:pb-0 sm:gap-5">
+                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-teal/10 sm:h-12 sm:w-12">
                   <Icon className="h-6 w-6 text-teal" aria-hidden />
                 </span>
                 <div>
-                  <h3 className="text-lg font-extrabold sm:mt-4">{it.title}</h3>
-                  <p className="mt-1 leading-relaxed text-muted sm:mt-2">{it.body}</p>
+                  <h3 className="text-lg font-extrabold">{it.title}</h3>
+                  <p className="mt-1 leading-relaxed text-muted">{it.body}</p>
                 </div>
               </li>
             )
@@ -646,7 +624,7 @@ function Team({ t }: T) {
 function Local({ t }: T) {
   return (
     <section className="border-y border-line bg-sand">
-      <div className={`${wrap} grid gap-10 py-16 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:py-24`}>
+      <div className={`${wrap} ${split}`}>
         <h2 className={`${h2} max-w-[16ch]`}>{t.local.title}</h2>
         <ul className="divide-y divide-line border-y border-line">
           {t.local.items.map((item) => (
@@ -716,10 +694,10 @@ function Faq({ t }: T) {
 function Final({ t }: T) {
   return (
     <section id="final" className="bg-ink text-paper">
-      <div className={`${wrap} grid items-center gap-8 py-16 text-center sm:py-20 lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-10 lg:py-28 lg:text-left`}>
-        <div>
-        <h2 className="mx-auto max-w-[20ch] text-3xl font-extrabold leading-[1.1] tracking-[-0.02em] sm:text-5xl lg:mx-0">{t.final.title}</h2>
-        <div className="mt-8 flex flex-col gap-3 sm:mt-10 sm:flex-row sm:flex-wrap sm:justify-center lg:justify-start">
+      <div className={`${wrap} flex flex-col items-center py-16 text-center sm:py-20 lg:py-24`}>
+        <LogoBuild className="h-24 w-24 sm:h-32 sm:w-32" />
+        <h2 className="mt-8 max-w-[20ch] text-3xl font-extrabold leading-[1.1] tracking-[-0.02em] sm:text-5xl">{t.final.title}</h2>
+        <div className="mt-8 flex w-full flex-col gap-3 sm:mt-10 sm:w-auto sm:flex-row sm:flex-wrap sm:justify-center">
           <WhatsApp
             message={t.wa.demo}
             className="inline-flex items-center justify-center gap-2 rounded-xl bg-paper px-5 py-3 text-[15px] font-bold text-ink transition-colors hover:bg-white"
@@ -735,8 +713,6 @@ function Final({ t }: T) {
             {t.final.trial}
           </a>
         </div>
-        </div>
-        <LogoBuild className="order-first mx-auto h-24 w-24 lg:order-none lg:mx-0 lg:h-56 lg:w-56" />
       </div>
     </section>
   )
@@ -745,14 +721,15 @@ function Final({ t }: T) {
 function Footer({ t }: T) {
   return (
     <footer className="border-t border-paper/10 bg-ink text-sm text-paper/70">
-      <div className={`${wrap} flex flex-col gap-6 py-10 sm:flex-row sm:items-end sm:justify-between`}>
+      <div className={`${wrap} grid gap-6 py-10 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] md:gap-10`}>
         <div className="space-y-2">
           <p className="flex items-center gap-2.5 text-paper">
             <LogoTile size={28} />
             <span className="font-extrabold">Static Trace</span>
           </p>
-          <p>{t.footer.madeBy(CONTACT.company, CONTACT.ssm)}</p>
-          <p className="flex flex-col gap-2 pt-1 sm:flex-row sm:flex-wrap sm:gap-x-5">
+          <p className="max-w-[44ch]">{t.footer.madeBy(CONTACT.company, CONTACT.ssm)}</p>
+        </div>
+        <p className="flex flex-col gap-2 md:pt-1">
             <a href={PHONE_URL} className="inline-flex items-center gap-2 underline-offset-4 hover:text-paper hover:underline">
               <Phone className="h-4 w-4 text-paper/50" aria-hidden />
               {CONTACT.phone}
@@ -761,9 +738,8 @@ function Footer({ t }: T) {
               <Mail className="h-4 w-4 text-paper/50" aria-hidden />
               {CONTACT.email}
             </a>
-          </p>
-        </div>
-        <p className="border-t border-paper/10 pt-5 sm:border-t-0 sm:pt-0">
+        </p>
+        <p className="border-t border-paper/10 pt-5 md:border-t-0 md:pt-1">
           {t.footer.customer}{' '}
           <a href={LOGIN_URL} className="font-bold text-paper underline underline-offset-4 hover:no-underline">
             {t.footer.login}
