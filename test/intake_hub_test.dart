@@ -237,6 +237,50 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('the clients to call come first, with their own filter and when they opened their link',
+      (tester) async {
+    final office = MockClient((request) async {
+      if (request.url.path == '/api/projects') {
+        return http.Response(
+            jsonEncode([
+              {'quote_id': 'QT-NEW', 'client_name': 'Siti', 'status': 'quote', 'total_price': 800,
+               'created_at': '2026-12-11T07:00:00Z', 'client_opens': 0},
+              {'quote_id': 'QT-SEEN', 'client_name': 'Encik Lim', 'status': 'quote', 'total_price': 900,
+               'created_at': '2026-12-09T07:00:00Z', 'client_opens': 2,
+               'client_opened_at': DateTime.now().toUtc().subtract(const Duration(days: 1)).toIso8601String()},
+              {'quote_id': 'QT-KEEN', 'client_name': 'Puan Aminah', 'status': 'quote', 'total_price': 1000,
+               'created_at': '2026-12-01T07:00:00Z', 'client_go_ahead_at': '2026-12-03T09:00:00Z'},
+            ]),
+            200);
+      }
+      return http.Response('{}', 404);
+    });
+    await http.runWithClient(() async {
+      await pumpHome(tester);
+      await tester.tap(find.textContaining('Clients').first);
+      for (var i = 0; i < 5; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pump(const Duration(seconds: 1));
+      }
+    }, () => office);
+
+    // Puan Aminah wants to go ahead: first in the list, though her quote is the oldest.
+    final keen = tester.getTopLeft(find.text('Puan Aminah')).dy;
+    expect(keen, lessThan(tester.getTopLeft(find.text('Siti')).dy));
+    expect(keen, lessThan(tester.getTopLeft(find.text('Encik Lim')).dy));
+    // What each client did with their link.
+    expect(find.textContaining('Not opened yet'), findsOneWidget);
+    expect(find.textContaining('Opened 2×, last yesterday'), findsOneWidget);
+    // Her own filter.
+    await tester.tap(find.text('Wants to go ahead (1)'));
+    await tester.pump();
+    expect(find.text('Puan Aminah'), findsOneWidget);
+    expect(find.text('Siti'), findsNothing);
+    expect(find.text('Encik Lim'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a long company name stays on one line on a phone', (tester) async {
     ApiClient.companyName = 'Unipact Kabinet & Interior Design Specialists (Selangor) Sdn Bhd';
     addTearDown(() => ApiClient.companyName = null);

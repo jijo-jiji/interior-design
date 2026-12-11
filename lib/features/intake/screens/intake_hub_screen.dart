@@ -20,6 +20,7 @@ import '../../viewer/utils/offline_store.dart';
 import '../../viewer/utils/proposal_delivery.dart';
 import '../../visualize/ai_picture_screen.dart';
 import '../../visualize/measure_flow.dart';
+import '../follow_up.dart';
 import '../providers/consultation_provider.dart';
 import 'client_screen.dart';
 import '../../../shared/widgets/static_trace_logo.dart';
@@ -37,7 +38,7 @@ class IntakeHubScreen extends ConsumerStatefulWidget {
   ConsumerState<IntakeHubScreen> createState() => _IntakeHubScreenState();
 }
 
-enum _Filter { all, draft, quote, deposit, unsent }
+enum _Filter { all, goAhead, draft, quote, deposit, unsent }
 
 class _IntakeHubScreenState extends ConsumerState<IntakeHubScreen> {
   int _tab = 0; // 0 = New client, 1 = Clients
@@ -458,6 +459,7 @@ class _IntakeHubScreenState extends ConsumerState<IntakeHubScreen> {
   bool _matchesFilter(Map<String, dynamic> p, _Filter filter) =>
       switch (filter) {
         _Filter.all => true,
+        _Filter.goAhead => wantsToGoAhead(p),
         _Filter.draft => ProjectStatus.of(p) == ProjectStatus.draft,
         _Filter.quote => ProjectStatus.of(p) == ProjectStatus.quote,
         _Filter.deposit => ProjectStatus.of(p) == ProjectStatus.deposit,
@@ -706,11 +708,12 @@ class _IntakeHubScreenState extends ConsumerState<IntakeHubScreen> {
 
   Widget _buildClients() {
     final q = _search.toLowerCase();
-    final visible = _projects.where((p) {
+    // The clients who'd like to go ahead come first: the ones to call.
+    final visible = goAheadFirst(_projects.where((p) {
       final name = (p['client_name'] as String? ?? '').toLowerCase();
       final id = (p['quote_id'] as String? ?? '').toLowerCase();
       return (name.contains(q) || id.contains(q)) && _matchesFilter(p, _filter);
-    }).toList();
+    }).toList());
     int count(_Filter f) => _projects.where((p) => _matchesFilter(p, f)).length;
 
     return Column(
@@ -754,6 +757,7 @@ class _IntakeHubScreenState extends ConsumerState<IntakeHubScreen> {
             children: [
               for (final (f, label) in [
                 (_Filter.all, 'All'),
+                (_Filter.goAhead, 'Wants to go ahead'),
                 (_Filter.draft, 'Drafts'),
                 (_Filter.quote, 'Quotes sent'),
                 (_Filter.deposit, 'Deposit paid'),
@@ -1098,6 +1102,7 @@ class _ClientCard extends StatelessWidget {
     final cabinets = ((project['placed_cabinets'] as List?) ?? const [])
         .where((c) => c is! Map || c['kind'] != 'filler')
         .length;
+    final followUp = followUpLabel(project);
     final statusColor = switch (status) {
       ProjectStatus.deposit => AppTheme.success,
       ProjectStatus.quote => AppTheme.textPrimary,
@@ -1165,6 +1170,20 @@ class _ClientCard extends StatelessWidget {
               style: context.textTheme.bodySmall
                   ?.copyWith(color: context.colors.onSurfaceVariant),
             ),
+            // A sent quote: when, and whether the client opened their link.
+            if (followUp != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                followUp,
+                key: Key('follow-up-${project['quote_id']}'),
+                style: context.textTheme.bodySmall?.copyWith(
+                  // Sage, like "Wants to go ahead": the client is looking at it.
+                  color: openedLink(project)
+                      ? AppTheme.success
+                      : context.colors.onSurfaceVariant,
+                ),
+              ),
+            ],
             const SizedBox(height: 10),
             Row(
               children: [
@@ -1179,8 +1198,7 @@ class _ClientCard extends StatelessWidget {
                         tag('Waiting to send', AppTheme.textPrimary,
                             AppTheme.accentTerracotta.withValues(alpha: 0.35)),
                       // The client said on their link they'd like to go ahead.
-                      if (project['client_go_ahead_at'] is String &&
-                          status != ProjectStatus.deposit)
+                      if (wantsToGoAhead(project))
                         tag('Wants to go ahead', AppTheme.success,
                             AppTheme.success.withValues(alpha: 0.12)),
                     ],

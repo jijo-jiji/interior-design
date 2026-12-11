@@ -1166,6 +1166,54 @@ def client_pictures(pid: Any) -> tuple[str | None, list[str]]:
     return (p.get("photo") if files else None), files
 
 
+def client_picture_state(pid: Any) -> dict[str, Any]:
+    """For the client's own link: what the picture shown is ("design" or "look") and
+    whether the design or the look changed after it was made. Empty without one."""
+    if not _valid_id(pid):
+        return {}
+    try:
+        p = _read(pid)
+    except (HTTPException, OSError, ValueError):
+        return {}
+    state = picture_state(p)
+    if not state["picture_kind"]:
+        return {}
+    return {"kind": state["picture_kind"], "changed": state["design_changed"] or look_changed(p)}
+
+
+def pdf_picture(pid: Any, company: str) -> dict[str, Any] | None:
+    """The AI picture for the quote's PDF: the one the client sees (the chosen one, else
+    the newest) when it shows the quote as it is now, else the newest that does. A
+    picture made before the design changed, or in another look than the quote's, never
+    goes in: the PDF must not show a kitchen it doesn't price. ``company``: the quote's,
+    so another company's file is never read. None without one.
+
+    Returns {"path", "kind" ("design" or "look"), "key"}; the key changes when another
+    picture (or none) should be printed, so the PDF can be made again."""
+    if not _valid_id(pid):
+        return None
+    try:
+        p = _read(pid)
+    except (HTTPException, OSError, ValueError):
+        return None
+    if p.get("company", LOCAL_COMPANY) != company:
+        return None
+    versions = p.get("versions") or []
+    if not versions:
+        return None
+    look = p.get("quote_look") or {}
+    sig = design_sig(p)
+    shown = next((v for v in versions if v.get("n") == p.get("picked")), None) or versions[-1]
+    for v in [shown] + [v for v in reversed(versions) if v is not shown]:
+        if _outdated(v, sig) or any(v.get(k) != want for k, want in look.items()):
+            continue
+        name = str(v.get("file") or "")
+        path = os.path.join(PROJECTS_DIR, pid, name)
+        if _FILE.match(name) and os.path.isfile(path):
+            return {"path": path, "kind": picture_kind(v), "key": f"{pid}/{name}"}
+    return None
+
+
 def picture_count(pid: Any) -> int:
     """How many AI pictures the client file has (0 without one)."""
     if not _valid_id(pid):

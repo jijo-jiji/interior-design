@@ -11,7 +11,7 @@ import io
 import json
 import math
 import uuid
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 import uvicorn
@@ -161,7 +161,11 @@ def _catalogs(request: Request | None = None) -> "catalog_lib.CatalogStore":
     """The price list of whoever asks: each company its own (it starts as the sample),
     the owner's company the one the office had. Without the login on everything,
     the office's one."""
-    company = _viewer_company(request)
+    return _catalogs_of(_viewer_company(request))
+
+
+def _catalogs_of(company: str | None) -> "catalog_lib.CatalogStore":
+    """A company's price list (None: the office's one)."""
     if company is None or company == home_company():
         return catalogs
     key = (str(catalogs.directory), company)
@@ -360,21 +364,24 @@ def create_quote(request: QuoteRequest, http: Request):
     salesperson = (user_name(current_user(http)["email"]) if company is not None
                    else _known_salesperson(request.salesperson_id))
 
-    # Generate PDF
-    pdf_path = _generate_pdf(
-        quote_id=quote_id,
-        request=request,
-        line_items=line_items,
-        subtotal=subtotal,
-        gst=gst,
-        total_price=total_price,
-        catalog=catalog,
-        pictures=[path for path, _ in pictures],
-        scene=_clean_scene(request.scene),
-        wall_photo_kept=wall_photo_kept,
-        business=company_details(quote_company),
-        salesperson=salesperson,
-    )
+    # Generate PDF (the client's AI picture joins it below, once the client file is linked)
+    with _pdf_lock:
+        pdf_path = _generate_pdf(
+            quote_id=quote_id,
+            request=request,
+            line_items=line_items,
+            subtotal=subtotal,
+            gst=gst,
+            total_price=total_price,
+            catalog=catalog,
+            pictures=[path for path, _ in pictures],
+            scene=_clean_scene(request.scene),
+            wall_photo_kept=wall_photo_kept,
+            business=company_details(quote_company),
+            salesperson=salesperson,
+        )
+        _write_pdf_info(quote_id, None)
+    _keep_signature(quote_id, request.signature_base64)
 
     # Store path for /pdf/<id> retrieval
     _pdf_store[quote_id] = pdf_path
@@ -439,6 +446,11 @@ def create_quote(request: QuoteRequest, http: Request):
         named = request.client_id if company is not None else None
         record["client_id"] = named or (now or before or {}).get("client_id")
         record["client_go_ahead_at"] = (now or {}).get("client_go_ahead_at")
+        # How often the client opened their link: a quote sent again keeps the count
+        # (0 from the start, so the list can say "Not opened yet").
+        record["client_opens"] = int((now or {}).get("client_opens") or 0)
+        if (now or {}).get("client_opened_at"):
+            record["client_opened_at"] = now["client_opened_at"]
         # The wall photo goes to the client file when it was kept; when the client said no
         # to keeping it (this time), a copy there goes too.
         record["client_id"] = _link_client_file(
@@ -446,6 +458,9 @@ def create_quote(request: QuoteRequest, http: Request):
             photo_said_no=bool(capture) and not wall_photo_kept)
         db[quote_id] = record
         _save_projects_db(db)
+
+    # The client's AI picture on the PDF, when their file has one that fits this quote.
+    _refresh_pdf_picture(quote_id)
 
     return QuoteResponse(
         quote_id=quote_id,
@@ -1249,6 +1264,7 @@ def get_pdf(quote_id: str, request: Request):
 def _pdf_response(quote_id: str):
     if not _QUOTE_ID.fullmatch(quote_id):  # never a path: "..\\x" would leave the folder on Windows
         raise HTTPException(status_code=404, detail="PDF not found")
+    _refresh_pdf_picture(quote_id)  # a picture made or chosen since the quote was saved
     path = _pdf_store.get(quote_id)
     if not path or not os.path.exists(path):
         # _pdf_store is in-memory, so after a restart fall back to the stored
@@ -1269,6 +1285,158 @@ def _pdf_response(quote_id: str):
         media_type="application/pdf",
         filename=f"{quote_id}.pdf",
     )
+
+
+# ─── A quote's dates, in Malaysia ────────────────────────────────────────────
+# The server keeps times in UTC; the date on a quote is the company's own day. Malaysia
+# is UTC+8 all year (no summer time): a quote saved before 8 in the morning used to say
+# the day before, and its "Valid until" came a day early.
+LOCAL_TIME = timezone(timedelta(hours=8))
+
+
+def _local_day(when_utc: datetime | None = None) -> date:
+    """The day in Malaysia at a UTC time (plain or with its zone); today without one."""
+    when = when_utc or datetime.utcnow()
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return when.astimezone(LOCAL_TIME).date()
+
+
+def _quote_days(when_utc: datetime | None, valid_days: Any) -> tuple[date, date | None]:
+    """A quote's date and the last day it holds (None when the company set no days)."""
+    day = _local_day(when_utc)
+    holds = day + timedelta(days=valid_days) if isinstance(valid_days, int) and valid_days > 0 else None
+    return day, holds
+
+
+# ─── The client's AI picture on the PDF ──────────────────────────────────────
+# The PDF is what gets forwarded to the husband or wife, so it carries the AI picture
+# of the client's own room when there is one that fits the quote. A picture can be made
+# or chosen after the quote was saved: the PDF is then made again from the saved quote
+# the next time it is opened. Beside each PDF, <quote>.pdf.json says which picture it
+# printed, and <quote>.signature.png keeps the client's signature for that.
+
+_pdf_lock = threading.Lock()
+
+
+def _signature_path(quote_id: str) -> str:
+    return os.path.join(PDF_DIR, f"{quote_id}.signature.png")
+
+
+def _pdf_info_path(quote_id: str) -> str:
+    return os.path.join(PDF_DIR, f"{quote_id}.pdf.json")
+
+
+def _write_pdf_info(quote_id: str, picture_key: str | None) -> None:
+    """Which AI picture the PDF printed (None: none)."""
+    try:
+        write_json(_pdf_info_path(quote_id), {"ai_picture": picture_key})
+    except OSError as exc:
+        print(f"[pdf] {quote_id}: {exc}")
+
+
+def _keep_signature(quote_id: str, signature_base64: str | None) -> None:
+    """The client's signature as a file beside the PDF (which prints it already), so the
+    PDF can be made again with a picture and still carry it. A quote sent again without
+    one drops it, as its PDF does."""
+    path = _signature_path(quote_id)
+    try:
+        data = base64.b64decode(signature_base64) if signature_base64 else b""
+    except Exception:
+        data = b""
+    try:
+        if data:
+            os.makedirs(PDF_DIR, exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(data)
+        elif os.path.exists(path):
+            os.remove(path)
+    except OSError as exc:
+        print(f"[pdf] {quote_id}: the signature wasn't kept ({exc})")
+
+
+def _utc(text: Any) -> datetime | None:
+    """A time as stored ("2026-12-12T08:30:00Z"), as a plain UTC datetime."""
+    if not isinstance(text, str) or not text:
+        return None
+    try:
+        when = datetime.fromisoformat(text.strip().removesuffix("Z"))
+    except ValueError:
+        return None
+    if when.tzinfo is not None:
+        when = when.astimezone(timezone.utc).replace(tzinfo=None)
+    return when
+
+
+def _refresh_pdf_picture(quote_id: str) -> None:
+    """The quote's PDF made again when the AI picture it should print changed: a picture
+    made or chosen after the quote was saved, or one that no longer fits the quote (the
+    design changed after it). Anything that goes wrong leaves the PDF as it was: it is
+    still the quote."""
+    try:
+        record = _load_projects_db().get(quote_id)
+        if not record or record.get("draft") or not record.get("client_id"):
+            return
+        picture = client_files.pdf_picture(record.get("client_id"), _file_company(record))
+        want = picture["key"] if picture else None
+
+        def printed() -> str | None:
+            try:
+                return (read_json(_pdf_info_path(quote_id)) or {}).get("ai_picture")
+            except (OSError, ValueError, AttributeError):
+                return None
+
+        if want == printed():
+            return
+        signature = None
+        if record.get("has_signature"):
+            try:
+                with open(_signature_path(quote_id), "rb") as f:
+                    signature = base64.b64encode(f.read()).decode()
+            except OSError:
+                return  # signed before signatures were kept: never print it without one
+        with _pdf_lock:
+            if want == printed():  # made meanwhile
+                return
+            _rebuild_pdf(quote_id, record, picture, signature)
+            _write_pdf_info(quote_id, want)
+    except Exception as exc:
+        print(f"[pdf] {quote_id}: not made again with the picture ({exc})")
+
+
+def _rebuild_pdf(quote_id: str, record: dict[str, Any], picture: dict[str, Any] | None,
+                 signature: str | None) -> None:
+    """The PDF made again from the saved quote: the same prices, date and signature, with
+    ``picture`` (client_files.pdf_picture) or without one. Written beside the old one,
+    then put in its place, so nobody downloads half a file."""
+    keys = ("wall", "obstacles", "placed_cabinets", "salesperson_id", "style_archetype", "benchtop_material",
+            "client_name", "client_phone", "client_email", "client_lang", "deposit_paid", "catalog_version",
+            "scene", "wall_finish", "site_points")
+    request = QuoteRequest(quote_id=quote_id, signature_base64=signature,
+                           **{k: record[k] for k in keys if record.get(k) is not None})
+    catalog = _catalog_for(request, _catalogs_of(record.get("company") if login_everywhere() else None))
+    os.makedirs(PDF_DIR, exist_ok=True)
+    final = os.path.join(PDF_DIR, f"{quote_id}.pdf")
+    part = final + ".part"
+    _generate_pdf(
+        quote_id=quote_id,
+        request=request,
+        line_items=[LineItem(**li) for li in record.get("line_items") or []],
+        subtotal=float(record.get("subtotal") or 0),
+        gst=float(record.get("gst") or 0),
+        total_price=float(record.get("total_price") or 0),
+        catalog=catalog,
+        pictures=[path for path, _ in _picture_files(quote_id)],
+        scene=record.get("scene"),
+        wall_photo_kept=bool((record.get("capture") or {}).get("photo_kept")),
+        business=company_details(_file_company(record)),
+        salesperson=record.get("salesperson_name") or "",
+        ai_picture=picture,
+        when=_utc(record.get("created_at")),
+        out_path=part,
+    )
+    os.replace(part, final)
+    _pdf_store[quote_id] = final
 
 
 # ─── PDF Generation ──────────────────────────────────────────────────────────
@@ -1382,9 +1550,10 @@ def _scene_note(scene: dict[str, Any] | None) -> str:
     return note.strip()
 
 
-def _pdf_pictures(paths: list[str]) -> list[RLImage]:
+def _pdf_pictures(paths: list[str], max_h: float = 95 * mm) -> list[RLImage]:
     """The design pictures sized to share one row of the page (170 mm wide):
-    one fills it, two sit side by side. A file that can't be read is skipped."""
+    one fills it, two sit side by side, none taller than max_h. A file that
+    can't be read is skipped."""
     paths = paths[:2]
     width = 170 * mm / max(len(paths), 1) - 2 * mm
     cells = []
@@ -1394,13 +1563,45 @@ def _pdf_pictures(paths: list[str]) -> list[RLImage]:
         except Exception:
             continue
         height = width * h / w
-        if height > 95 * mm:  # a very tall picture: fit the height instead
-            height = 95 * mm
+        if height > max_h:  # a very tall picture: fit the height instead
+            height = max_h
             width_here = height * w / h
         else:
             width_here = width
         cells.append(RLImage(path, width=width_here, height=height))
     return cells
+
+
+def _pdf_ai_picture(path: str, max_h: float) -> RLImage | None:
+    """The client's AI picture across the page (170 mm), narrower when it would be taller
+    than max_h; as a JPEG of a sensible size, so the PDF stays small enough to send on
+    a phone. None when it can't be read."""
+    try:
+        from PIL import Image as PILImage
+        with PILImage.open(path) as img:
+            img = img.convert("RGB")
+            img.thumbnail((1600, 1600))
+            w, h = img.size
+            data = io.BytesIO()
+            img.save(data, "JPEG", quality=85)
+        data.seek(0)
+    except Exception:
+        return None
+    width = 170 * mm
+    height = width * h / w
+    if height > max_h:
+        height = max_h
+        width = height * w / h
+    return RLImage(data, width=width, height=height)
+
+
+def _ai_picture_note(kind: str) -> str:
+    """Under the AI picture: what it is, and what in it is not the quote."""
+    what = ("Your own kitchen in this look, pictured by AI from a photo of your room before it was measured."
+            if kind == "look" else "Your own kitchen with this design, pictured by AI from a photo of your room.")
+    return (what + " An illustration: colours may look slightly different from the real materials, and anything "
+            "the AI shows around the cabinets (appliances, decor, the room) is not part of this quote. The cabinets, "
+            "sizes and price are as listed below.")
 
 
 def _generate_pdf(
@@ -1416,9 +1617,16 @@ def _generate_pdf(
     wall_photo_kept: bool = False,
     business: dict[str, Any] | None = None,
     salesperson: str = "",
+    ai_picture: dict[str, Any] | None = None,
+    when: datetime | None = None,
+    out_path: str | None = None,
 ) -> str:
     """The quote as a PDF, from the company (its name and details, typed by its admin)
-    and in its own words: the system adds no guarantee or promise of its own."""
+    and in its own words: the system adds no guarantee or promise of its own.
+
+    ``ai_picture``: the client's AI picture to print (client_files.pdf_picture). ``when``:
+    the quote's date, when it is made again later. ``out_path``: where to write it,
+    else <PDF_DIR>/<quote>.pdf."""
     catalog = catalog or _catalog_for(request)
     business = business or {}
     esc = html.escape
@@ -1426,7 +1634,7 @@ def _generate_pdf(
     # gone after a cleanup or reboot and /pdf/<id> answered 404 forever. Keep
     # them beside the project database instead.
     os.makedirs(PDF_DIR, exist_ok=True)
-    path = os.path.join(PDF_DIR, f"{quote_id}.pdf")
+    path = out_path or os.path.join(PDF_DIR, f"{quote_id}.pdf")
 
     styles = getSampleStyleSheet()
     title_style = ParagraphStyle(
@@ -1467,14 +1675,13 @@ def _generate_pdf(
             story.append(Paragraph(f"<font size=9 color='#555577'>{line}</font>", styles["Normal"]))
         story.append(Spacer(1, 5 * mm))
 
-    today = datetime.utcnow()
-    valid_days = business.get("valid_days")
+    day, holds = _quote_days(when, business.get("valid_days"))
     story.append(Paragraph("Kitchen Cabinet Quotation", title_style))
     story.append(Paragraph(
         " &nbsp;|&nbsp; ".join(x for x in (
             f"Quote {quote_id}",
-            f"Date: {today.strftime('%d %b %Y')}",
-            f"Valid until {(today + timedelta(days=valid_days)).strftime('%d %b %Y')}" if valid_days else "",
+            f"Date: {day.strftime('%d %b %Y')}",
+            f"Valid until {holds.strftime('%d %b %Y')}" if holds else "",
             f"Prepared by {esc(salesperson)}" if salesperson else "",
         ) if x),
         sub_style,
@@ -1514,11 +1721,20 @@ def _generate_pdf(
     story.append(meta_table)
     story.append(Spacer(1, 6 * mm))
 
-    # The design, as pictures: one or two side by side, each as wide as fits.
-    picture_cells = _pdf_pictures(pictures or [])
-    if picture_cells:
+    # The design, as pictures: the client's own room with it (the AI picture) across the
+    # page, then the 3D pictures, one or two side by side, each as wide as fits.
+    ai_image = _pdf_ai_picture(ai_picture["path"], (85 if pictures else 105) * mm) if ai_picture else None
+    picture_cells = _pdf_pictures(pictures or [], (60 if ai_image else 95) * mm)
+    if ai_image or picture_cells:
         story.append(Paragraph("<b>Your design</b>", styles["Normal"]))
         story.append(Spacer(1, 2 * mm))
+    if ai_image:
+        story.append(ai_image)
+        story.append(Spacer(1, 1.5 * mm))
+        story.append(Paragraph(f"<font size=8 color='#555577'>{esc(_ai_picture_note(ai_picture['kind']))}</font>",
+                               styles["Normal"]))
+        story.append(Spacer(1, 4 * mm))
+    if picture_cells:
         gallery = Table([picture_cells], colWidths=[170 * mm / len(picture_cells)] * len(picture_cells))
         gallery.setStyle(TableStyle([
             ("LEFTPADDING", (0, 0), (-1, -1), 0),
@@ -1554,7 +1770,7 @@ def _generate_pdf(
     ]
 
     col_widths = [95 * mm, 20 * mm, 40 * mm, 35 * mm]
-    tbl = Table(table_data, colWidths=col_widths)
+    tbl = Table(table_data, colWidths=col_widths, repeatRows=1)  # its header again on page 2
     tbl.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1a1a2e")),
         ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
@@ -1692,7 +1908,10 @@ app.mount("/visualize", StaticFiles(directory=VISUALIZE_DIR, html=True), name="v
 
 # ─── The client's link (opens without a login) ────────────────────────────────
 _CLIENT_TOKEN = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
-_NOT_FOR_CLIENTS = ("pdf_path", "client_token", "company", "made_by", "capture", "client_id")
+_NOT_FOR_CLIENTS = ("pdf_path", "client_token", "company", "made_by", "capture", "client_id",
+                    "client_opens", "client_opened_at")
+# Opening the link again within this long (a reload, the phone waking up) is the same visit.
+_VISIT_GAP = timedelta(minutes=30)
 
 
 def _by_client_token(token: str) -> dict[str, Any]:
@@ -1711,29 +1930,53 @@ def client_link(token: str):
     return RedirectResponse(url=f"/portal/?c={token}")
 
 
+def _count_client_visit(found: dict[str, Any], request: Request) -> None:
+    """The client opened their link: how many times (visits, not reloads) and when last,
+    for the salesperson's client list. Someone of the quote's own company looking at it
+    (a salesperson checking the link) doesn't count. Never stops the page loading."""
+    try:
+        viewer = read_session(session_of(request)) if auth_on() else None
+        if viewer and viewer.get("company") == _file_company(found):
+            return
+        now = datetime.utcnow()
+        with _db_lock:
+            db = _load_projects_db()
+            record = db.get(found.get("quote_id"))
+            if record is None or record.get("client_token") != found.get("client_token"):
+                return
+            last = _utc(record.get("client_opened_at"))
+            if last is None or now - last >= _VISIT_GAP:
+                record["client_opens"] = int(record.get("client_opens") or 0) + 1
+            record["client_opened_at"] = now.isoformat(timespec="seconds") + "Z"
+            _save_projects_db(db)
+    except Exception as exc:
+        print("[client link] the visit wasn't counted:", exc)
+
+
 @app.get("/api/client/{token}")
-def client_proposal(token: str):
+def client_proposal(token: str, request: Request):
     """Everything the client sees on one page: the 3D design, the price, the PDF, and
     the AI pictures of their own room (the one chosen, or all until one is)."""
     found = _by_client_token(token)
+    _count_client_visit(found, request)
     project = _normalize_project(found)
     for key in _NOT_FOR_CLIENTS:
         project.pop(key, None)
     photo, pictures = client_files.client_pictures(found.get("client_id"))
     project["room_pictures"] = [f"/api/client/{token}/ai/{n}" for n in range(1, len(pictures) + 1)]
     project["room_photo"] = f"/api/client/{token}/before" if photo else None
+    # What the picture shown is, and whether the design or look changed after it.
+    state = client_files.client_picture_state(found.get("client_id")) if pictures else {}
+    project["room_picture_kind"] = state.get("kind")
+    project["room_picture_changed"] = bool(state.get("changed"))
     business = company_details(_file_company(found))
     project["company_name"] = business["name"]
     project["business"] = {k: business[k] for k in ("name", "address", "phone", "email", "website", "terms")}
     project["salesperson_name"] = found.get("salesperson_name") or (user_name(found["made_by"]) if found.get("made_by") else "")
     project["salesperson_id"] = None  # an app's id (demo_agent_01), not a name for the client
-    sent = str(found.get("created_at") or "")[:10]
-    project["valid_until"] = None
-    if business["valid_days"] and sent:
-        try:
-            project["valid_until"] = (datetime.fromisoformat(sent) + timedelta(days=business["valid_days"])).date().isoformat()
-        except ValueError:
-            pass
+    sent = _utc(found.get("created_at"))
+    holds = _quote_days(sent, business["valid_days"])[1] if sent else None
+    project["valid_until"] = holds.isoformat() if holds else None
     return project
 
 
@@ -1767,6 +2010,10 @@ def client_go_ahead(token: str):
             raise HTTPException(status_code=404, detail="This link is not active any more.")
         if not record.get("client_go_ahead_at"):
             record["client_go_ahead_at"] = datetime.utcnow().isoformat(timespec="seconds") + "Z"
+            # Only possible from their page, so they opened it, whatever was counted.
+            if not record.get("client_opens"):
+                record["client_opens"] = 1
+                record["client_opened_at"] = record["client_go_ahead_at"]
             if record.get("client_token"):  # the visualizer's client file shows it too
                 record["client_id"] = _link_client_file(record)
             _save_projects_db(db)

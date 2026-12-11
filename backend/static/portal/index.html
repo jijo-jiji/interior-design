@@ -14,6 +14,10 @@
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <style>
     body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #FAF7F2; color: #2C2724; }
+    /* With a picture, the Picture / 3D switch has the top left: the hint goes, and on a
+       phone the 3D's own buttons move a row lower. */
+    #viewport.has-picture #rotate-hint { display: none; }
+    @media (max-width: 639px) { #viewport.has-picture #view3d-controls { top: 4rem; } }
     .style-card.active {
       border-color: #2C2724;
       background: #F7F3ED;
@@ -53,10 +57,33 @@
   <div class="flex-1 flex flex-col lg:flex-row overflow-hidden relative">
 
     <!-- ── Left: Interactive 3D Orbit Viewport ─────────────────────────────── -->
-    <main class="flex-1 relative bg-[#FAF7F2] flex flex-col min-h-[420px]">
+    <main id="viewport" class="flex-1 relative bg-[#FAF7F2] flex flex-col min-h-[420px]">
+      <!-- The client's own kitchen, pictured by AI, when there is a picture: it is what
+           the client sees first; the 3D design is one tap away. -->
+      <div id="view-switch" class="hidden absolute top-4 left-4 z-30 items-center gap-1 bg-[#FFFFFF]/90 backdrop-blur border border-[#DDD5CA] p-1 rounded-xl shadow-sm" role="group" aria-label="Show">
+        <button onclick="showView('picture')" id="btn-view-picture" class="px-3 py-1 text-xs font-semibold rounded-lg bg-[#2C2724] text-[#FAF7F2] shadow">Picture</button>
+        <button onclick="showView('3d')" id="btn-view-3d" class="px-3 py-1 text-xs font-medium rounded-lg text-[#7A6A5C] hover:text-[#2C2724]">3D design</button>
+      </div>
+      <div id="picture-view" class="hidden absolute inset-0 z-20 bg-[#F7F3ED] flex-col">
+        <div class="relative flex-1 min-h-0 flex items-center justify-center px-3 pt-16 pb-2">
+          <img id="picture-main" alt="" class="max-w-full max-h-full object-contain rounded-xl border border-[#DDD5CA] bg-[#FAF7F2] shadow-sm" />
+          <button id="picture-prev" onclick="stepPicture(-1)" aria-label="Previous picture" class="hidden absolute left-4 top-1/2 w-9 h-9 rounded-full bg-[#FFFFFF]/90 border border-[#DDD5CA] text-[#2C2724] text-lg font-bold shadow-sm">&lsaquo;</button>
+          <button id="picture-next" onclick="stepPicture(1)" aria-label="Next picture" class="hidden absolute right-4 top-1/2 w-9 h-9 rounded-full bg-[#FFFFFF]/90 border border-[#DDD5CA] text-[#2C2724] text-lg font-bold shadow-sm">&rsaquo;</button>
+        </div>
+        <div class="px-4 pb-4 flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <p id="picture-title" class="text-sm font-bold text-[#2C2724]"></p>
+            <p id="picture-note" class="text-[11px] leading-snug text-[#7A6A5C] mt-0.5"></p>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <button id="picture-before" onclick="toggleBefore()" class="hidden px-3 py-1.5 rounded-lg border border-[#DDD5CA] bg-[#FFFFFF] text-xs font-semibold text-[#2C2724]">Before</button>
+            <a id="picture-save" download class="px-3 py-1.5 rounded-lg bg-[#2C2724] text-xs font-semibold text-[#FAF7F2]">Save</a>
+          </div>
+        </div>
+      </div>
       <!-- Viewport Badges & Hint -->
       <!-- The hint only where there is room: on a phone the buttons on the right cover it. -->
-      <div class="absolute top-4 left-4 z-10 hidden sm:flex items-center gap-2 pointer-events-none">
+      <div id="rotate-hint" class="absolute top-4 left-4 z-10 hidden sm:flex items-center gap-2 pointer-events-none">
         <div class="px-3 py-1.5 rounded-xl bg-[#FFFFFF]/90 backdrop-blur border border-[#DDD5CA] text-xs font-medium text-[#7A6A5C] flex items-center gap-2 shadow-sm">
           <span class="w-2 h-2 rounded-full bg-[#3D6B69] animate-pulse"></span>
           <span>Rotate 360° & Zoom with finger or mouse</span>
@@ -64,7 +91,7 @@
       </div>
 
       <!-- Lighting Mood & Angle Shortcuts -->
-      <div class="absolute top-4 right-4 z-10 flex items-center gap-2">
+      <div id="view3d-controls" class="absolute top-4 right-4 z-10 flex items-center gap-2">
         <!-- Day / Evening Lighting Mood -->
         <div class="flex items-center gap-1 bg-[#FFFFFF]/90 backdrop-blur border border-[#DDD5CA] p-1 rounded-xl shadow-sm">
           <button onclick="setLightingMood('day')" id="btn-mood-day" class="px-2.5 py-1 text-xs font-semibold rounded-lg bg-[#2C2724] text-[#FAF7F2] shadow flex items-center gap-1">
@@ -103,13 +130,6 @@
     <!-- ── Right / Bottom: Client Decision & Styling Center ────────────────── -->
     <aside class="w-full lg:w-[420px] bg-[#FFFFFF] border-t lg:border-t-0 lg:border-l border-[#DDD5CA] flex flex-col shrink-0 overflow-y-auto max-h-[50vh] lg:max-h-full">
       <div class="p-5 space-y-5">
-
-        <!-- 0. Pictures of the client's own kitchen (AI), when the salesperson made some -->
-        <div id="ai-box" class="hidden space-y-2">
-          <h3 class="text-xs font-bold uppercase tracking-wider text-[#7A6A5C]">Your kitchen, pictured</h3>
-          <div id="ai-pictures" class="space-y-3"></div>
-          <p class="text-[11px] text-[#7A6A5C]">Pictures for illustration. The sizes, the cabinets and the price follow the 3D design and this quote.</p>
-        </div>
 
         <!-- 1. Style & Material Customizer -->
         <div>
@@ -205,6 +225,8 @@
             <div id="contact-lines" class="space-y-0.5"></div>
           </div>
           <p id="company-terms" class="hidden text-[11px] text-[#7A6A5C] whitespace-pre-line"></p>
+          <!-- Told plainly: the client list shows when this link was opened. -->
+          <p id="seen-note" class="hidden text-[11px] text-[#7A6A5C]">The company can see when this page was opened.</p>
         </div>
 
       </div>
@@ -216,6 +238,11 @@
     let scene, camera, renderer, controls;
     let project = null;
     let currentStyle = 'japandi';
+    // The picture view (showRoomPictures): which view is on, the pictures, which one.
+    let view = '3d';
+    let roomPictures = [];
+    let pictureAt = 0;
+    let showingBefore = false;
     // The same colours as the app's 3D (assets/3d/index.html CABINET_COLOURS).
     const CABINET_COLOURS = { white_matte: 0xf4f4f1, sage_green: 0xa7b5a0, navy: 0x2b3a55,
                               light_oak: 0xe2c49c, walnut: 0x7a5a44, charcoal: 0x40454e };
@@ -355,6 +382,7 @@
 
     function animate() {
       requestAnimationFrame(animate);
+      if (view === 'picture') return;  // under the picture: nothing to draw
       if (controls) controls.update();
       renderer.render(scene, camera);
     }
@@ -671,6 +699,7 @@
     }
 
     function switchStyle(styleKey) {
+      if (view === 'picture') showView('3d');  // the new finish shows on the 3D
       currentStyle = styleKey;
       updateStyleButtonsUI();
       refreshFinancials();
@@ -722,6 +751,12 @@
         document.title = `Your kitchen — ${b.name || p.company_name}`;
       }
       document.querySelectorAll('[data-company]').forEach(el => el.textContent = companyName());
+      // Only the client's own link is counted (not the office's page by quote number).
+      if (clientToken) {
+        const seen = document.getElementById('seen-note');
+        if (b.name || p.company_name) seen.textContent = `${b.name || p.company_name} can see when this page was opened.`;
+        seen.classList.remove('hidden');
+      }
       const who = [p.salesperson_name, b.name || p.company_name].filter(Boolean).join(', ');
       document.getElementById('portal-salesperson').textContent = who || companyName();
       const lines = document.getElementById('contact-lines');
@@ -794,31 +829,65 @@
       }
     }
 
-    // The AI pictures of the client's own kitchen: the photo as it is now, then the new cabinets.
+    // The AI pictures of the client's own kitchen, shown first over the 3D: the newest (or
+    // the one chosen, once one is), the others a tap away; "Before" shows the photo they
+    // were made from. Trying another finish turns to the 3D, where it shows.
     function showRoomPictures(p) {
-      const pictures = Array.isArray(p.room_pictures) ? p.room_pictures : [];
-      if (!pictures.length) return;
-      const list = document.getElementById('ai-pictures');
-      list.innerHTML = '';
-      const add = (src, label) => {
-        const figure = document.createElement('figure');
-        const img = document.createElement('img');
-        img.src = src; img.alt = label;  // a few pictures: loaded straight away
-        img.className = 'w-full h-auto max-h-[60vh] object-contain rounded-xl border border-[#DDD5CA] bg-[#F7F3ED]';
-        const caption = document.createElement('figcaption');
-        caption.className = 'text-[11px] text-[#7A6A5C] mt-1 flex justify-between gap-2';
-        const words = document.createElement('span');
-        words.textContent = label;
-        const save = document.createElement('a');
-        save.href = src; save.download = ''; save.textContent = 'Save';
-        save.className = 'font-semibold text-[#8f5238]';
-        caption.append(words, save);
-        figure.append(img, caption);
-        list.append(figure);
-      };
-      if (p.room_photo) add(p.room_photo, 'Your kitchen now');
-      pictures.forEach((src, i) => add(src, pictures.length > 1 ? `With the new cabinets (${i + 1} of ${pictures.length})` : 'With the new cabinets'));
-      document.getElementById('ai-box').classList.remove('hidden');
+      roomPictures = Array.isArray(p.room_pictures) ? p.room_pictures : [];
+      if (!roomPictures.length) return;
+      pictureAt = roomPictures.length - 1;
+      document.getElementById('viewport').classList.add('has-picture');
+      const toggle = document.getElementById('view-switch');
+      toggle.classList.remove('hidden');
+      toggle.classList.add('flex');
+      document.getElementById('picture-before').classList.toggle('hidden', !p.room_photo);
+      document.getElementById('picture-prev').classList.toggle('hidden', roomPictures.length < 2);
+      document.getElementById('picture-next').classList.toggle('hidden', roomPictures.length < 2);
+      drawPicture();
+      showView('picture');
+    }
+
+    function drawPicture() {
+      const p = project || {};
+      const before = showingBefore && p.room_photo;
+      const src = before ? p.room_photo : roomPictures[pictureAt];
+      const several = roomPictures.length > 1 ? ` · ${pictureAt + 1} of ${roomPictures.length}` : '';
+      const title = before ? 'Your kitchen now'
+        : (p.room_picture_kind === 'look' ? 'Your kitchen in the new look' : 'Your kitchen with the new cabinets') + several;
+      const note = before ? 'The photo the picture was made from.'
+        : 'Pictured by AI from a photo of your room, for illustration: the sizes, the cabinets and the price follow the 3D design and this quote.'
+          + (p.room_picture_changed ? ' Made before the latest changes to the design.' : '');
+      const img = document.getElementById('picture-main');
+      img.src = src;
+      img.alt = title;
+      document.getElementById('picture-title').textContent = title;
+      document.getElementById('picture-note').textContent = note;
+      document.getElementById('picture-save').href = src;
+      document.getElementById('picture-before').textContent = before ? 'After' : 'Before';
+    }
+
+    function stepPicture(by) {
+      if (!roomPictures.length) return;
+      pictureAt = (pictureAt + by + roomPictures.length) % roomPictures.length;
+      showingBefore = false;
+      drawPicture();
+    }
+
+    function toggleBefore() {
+      showingBefore = !showingBefore;
+      drawPicture();
+    }
+
+    function showView(which) {
+      view = which === 'picture' && roomPictures.length ? 'picture' : '3d';
+      const layer = document.getElementById('picture-view');
+      layer.classList.toggle('hidden', view !== 'picture');
+      layer.classList.toggle('flex', view === 'picture');
+      const on = 'px-3 py-1 text-xs font-semibold rounded-lg bg-[#2C2724] text-[#FAF7F2] shadow';
+      const off = 'px-3 py-1 text-xs font-medium rounded-lg text-[#7A6A5C] hover:text-[#2C2724]';
+      document.getElementById('btn-view-picture').className = view === 'picture' ? on : off;
+      document.getElementById('btn-view-3d').className = view === '3d' ? on : off;
+      if (view === '3d') onResize();
     }
 
     function downloadClientPdf() {
