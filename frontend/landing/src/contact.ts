@@ -18,5 +18,10 @@ export function whatsappLink(message: string): string {
 /** The phone number as a link that dials it. */
 export const PHONE_URL = `tel:+${CONTACT.whatsapp}`
 
+/** Where the platform is: empty when the page is on the platform's own server (it
+ *  is its front page there), the platform's address when the page is hosted on its
+ *  own (the standalone build, see vite.landing.config.ts). */
+const PLATFORM = ((import.meta.env.VITE_PLATFORM_URL as string | undefined) ?? '').replace(/\/+$/, '')
+
 /** The platform's login page, coming back to the front page afterwards. */
-export const LOGIN_URL = '/visualize/login.html?next=%2F'
+export const LOGIN_URL = `${PLATFORM}/visualize/login.html?next=%2F`
