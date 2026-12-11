@@ -132,8 +132,14 @@ body {
 /* The problem section's lines draw once seen (App.tsx, Problem): --d delay, --t length. */
 .drawline { clip-path: inset(-12px 100% -12px 0); }
 [data-on] .drawline { clip-path: inset(-12px 0 -12px 0); transition: clip-path var(--t, .8s) linear var(--d, 0s); }
+/* On a phone the same story runs down the screen: each line draws down, each dot appears. */
+.drawdown { clip-path: inset(0 0 100% 0); }
+[data-on] .drawdown { clip-path: inset(0 0 0 0); transition: clip-path var(--t, .6s) linear var(--d, 0s); }
+.dotin { opacity: 0; transform: scale(.4); }
+[data-on] .dotin { opacity: 1; transform: none; transition: opacity .3s ease-out var(--d, 0s), transform .3s cubic-bezier(.2, .8, .2, 1.4) var(--d, 0s); }
 
 @media (prefers-reduced-motion: reduce) {
   .hero-after, .hero-wipe, .hero-pic .hero-dim, .hero-pic .hero-measure { transition: none; }
-  .drawline, [data-on] .drawline { clip-path: none; transition: none; }
+  .drawline, [data-on] .drawline, .drawdown, [data-on] .drawdown { clip-path: none; transition: none; }
+  .dotin, [data-on] .dotin { opacity: 1; transform: none; transition: none; }
 }

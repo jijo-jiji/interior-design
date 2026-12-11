@@ -70,8 +70,12 @@ export type Copy = {
     login: string
     /** The privacy note: what this page keeps (almost nothing) and who to ask. */
     privacyTitle: string
+    /** Its first sentence, always shown; the rest opens with "Read more". */
+    privacyShort: string
     privacy: string
     privacyAsk: string
+    more: string
+    less: string
   }
 }
 
@@ -267,11 +271,14 @@ const en: Copy = {
     customer: 'Already using Static Trace?',
     login: 'Log in',
     privacyTitle: 'Privacy',
+    privacyShort: 'This page has no forms, no tracking and no cookies.',
     privacy:
-      'This page has no forms, no tracking and no cookies. It only remembers your language choice, on your own device. ' +
+      'It only remembers your language choice, on your own device. ' +
       'Like any website, it is sent to you by our host (Vercel) and its font by Google, who see your device\'s internet address to do so. ' +
       'If you message us on WhatsApp, we use your number and message only to reply to you.',
     privacyAsk: 'To ask what we keep about you, to correct it or to have it deleted, email',
+    more: 'Read more',
+    less: 'Show less',
   },
 }
 
@@ -467,11 +474,14 @@ const ms: Copy = {
     customer: 'Sudah menggunakan Static Trace?',
     login: 'Log masuk',
     privacyTitle: 'Privasi',
+    privacyShort: 'Halaman ini tiada borang, tiada penjejakan dan tiada kuki.',
     privacy:
-      'Halaman ini tiada borang, tiada penjejakan dan tiada kuki. Ia hanya mengingati pilihan bahasa anda, pada peranti anda sendiri. ' +
+      'Ia hanya mengingati pilihan bahasa anda, pada peranti anda sendiri. ' +
       'Seperti mana-mana laman web, ia dihantar kepada anda oleh hos kami (Vercel) dan fonnya oleh Google, yang melihat alamat internet peranti anda untuk berbuat demikian. ' +
       'Jika anda menghantar mesej kepada kami di WhatsApp, kami menggunakan nombor dan mesej anda hanya untuk membalas anda.',
     privacyAsk: 'Untuk bertanya apa yang kami simpan tentang anda, membetulkannya atau memadamnya, e-mel',
+    more: 'Baca lagi',
+    less: 'Tutup',
   },
 }
 

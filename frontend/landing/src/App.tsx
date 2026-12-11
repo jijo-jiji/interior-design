@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { Briefcase, Check, Factory, MessageCircle, Monitor, Plus, Tablet } from 'lucide-react'
+import { Briefcase, Check, Factory, Mail, MessageCircle, Monitor, Phone, Plus, Tablet } from 'lucide-react'
 // The photo and the AI picture made from it, lined up (tool/align_before_after.py).
 import before from './assets/kitchen-before-aligned.jpg'
 import after from './assets/kitchen-after-aligned.jpg'
@@ -61,7 +61,52 @@ export default function App() {
         <Final t={t} />
       </main>
       <Footer t={t} />
+      <FloatingDemo t={t} />
     </>
+  )
+}
+
+/* ─── Phone: a WhatsApp button that stays in reach ────────────────────────── */
+
+// The top bar has no room for "Book a demo" on a phone, so once the first
+// screen has scrolled away a round WhatsApp button waits in the corner. It
+// steps aside when the last section's own buttons come into view.
+function FloatingDemo({ t }: T) {
+  const [show, setShow] = useState(false)
+  useEffect(() => {
+    let frame = 0
+    const check = () => {
+      frame = 0
+      const end = document.getElementById('final')?.getBoundingClientRect().top ?? Infinity
+      setShow(window.scrollY > window.innerHeight * 0.8 && end > window.innerHeight)
+    }
+    const onScroll = () => {
+      if (!frame) frame = window.requestAnimationFrame(check)
+    }
+    check()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('resize', onScroll)
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      window.removeEventListener('resize', onScroll)
+      if (frame) window.cancelAnimationFrame(frame)
+    }
+  }, [])
+  return (
+    <a
+      href={whatsappLink(t.wa.demo)}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={t.final.demo}
+      aria-hidden={!show || undefined}
+      tabIndex={show ? undefined : -1}
+      className={`fixed right-4 z-40 grid h-14 w-14 place-items-center rounded-full bg-teal text-white shadow-[0_10px_28px_-8px_rgba(44,39,36,.55)] transition-[opacity,transform] duration-300 hover:bg-teal-deep sm:hidden ${
+        show ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-4 opacity-0'
+      }`}
+      style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 1rem)' }}
+    >
+      <MessageCircle className="h-6 w-6" aria-hidden />
+    </a>
   )
 }
 
@@ -327,8 +372,42 @@ function Problem({ t }: T) {
       <div className={`${wrap} py-16 lg:py-24`}>
         <h2 className={`${h2} max-w-[28ch]`}>{t.problem.title}</h2>
 
-        <p className="mt-12 text-sm font-bold text-muted">{t.problem.usual}</p>
-        <ol className="mt-4 grid gap-8 sm:grid-cols-3 sm:gap-0">
+        {/* Phone: the same story as a timeline down the screen. The usual way is a
+            chain of three steps; Static Trace is one dot, in a box of its own. */}
+        <div className="sm:hidden">
+          <p className="mt-10 text-sm font-bold text-muted">{t.problem.usual}</p>
+          <ol className="mt-5">
+            {t.problem.steps.map((s, i) => (
+              <li key={s.when} className="relative pb-7 pl-9 last:pb-0">
+                {i < t.problem.steps.length - 1 && (
+                  <span
+                    className="drawdown absolute -bottom-1 left-[7px] top-5 w-0.5 bg-muted/30"
+                    style={draw(0.35 + i * 0.75, 0.6)}
+                    aria-hidden
+                  />
+                )}
+                <span
+                  className="dotin absolute left-0 top-1 h-4 w-4 rounded-full border-2 border-muted/50 bg-sand"
+                  style={draw(0.2 + i * 0.75, 0)}
+                  aria-hidden
+                />
+                <p className="font-bold">{s.when}</p>
+                <p className="mt-1 leading-relaxed text-muted">{s.body}</p>
+              </li>
+            ))}
+          </ol>
+          <div className="mt-9 rounded-2xl border border-teal/40 bg-white p-5 shadow-[0_12px_30px_-24px_rgba(44,39,36,.5)]">
+            <p className="text-sm font-bold text-teal">{t.problem.withUs}</p>
+            <div className="relative mt-4 pl-9">
+              <span className="dotin absolute left-0 top-1 h-4 w-4 rounded-full bg-teal" style={draw(2.6, 0)} aria-hidden />
+              <p className="font-bold">{t.problem.one}</p>
+              <p className="mt-1 leading-relaxed text-ink">{t.problem.oneBody}</p>
+            </div>
+          </div>
+        </div>
+
+        <p className="mt-12 hidden text-sm font-bold text-muted sm:block">{t.problem.usual}</p>
+        <ol className="mt-4 hidden sm:grid sm:grid-cols-3">
           {t.problem.steps.map((s, i) => (
             <li key={s.when}>
               <p className="mb-4 font-bold">{s.when}</p>
@@ -338,8 +417,8 @@ function Problem({ t }: T) {
           ))}
         </ol>
 
-        <p className="mt-12 text-sm font-bold text-teal">{t.problem.withUs}</p>
-        <div className="mt-4 grid sm:grid-cols-3">
+        <p className="mt-12 hidden text-sm font-bold text-teal sm:block">{t.problem.withUs}</p>
+        <div className="mt-4 hidden sm:grid sm:grid-cols-3">
           <div>
             <p className="mb-4 font-bold">{t.problem.one}</p>
             <div className="drawline dim text-teal" style={draw(2.75, 0.3)} />
@@ -539,14 +618,22 @@ function Team({ t }: T) {
     <section id="team" className="border-t border-line">
       <div className={`${wrap} py-16 lg:py-24`}>
         <h2 className={`${h2} max-w-[24ch]`}>{t.team.title}</h2>
-        <ul className="mt-12 grid gap-10 sm:grid-cols-2 lg:grid-cols-4 lg:gap-0">
+        {/* Phone: one compact row each, the icon in a tinted square. From sm up: columns. */}
+        <ul className="mt-8 sm:mt-12 sm:grid sm:grid-cols-2 sm:gap-10 lg:grid-cols-4 lg:gap-0">
           {t.team.items.map((it, i) => {
             const Icon = icons[i]
             return (
-              <li key={it.title} className="lg:border-l lg:border-line lg:px-7 lg:first:border-l-0 lg:first:pl-0">
-                <Icon className="h-6 w-6 text-teal" aria-hidden />
-                <h3 className="mt-4 text-lg font-extrabold">{it.title}</h3>
-                <p className="mt-2 leading-relaxed text-muted">{it.body}</p>
+              <li
+                key={it.title}
+                className="flex gap-4 border-t border-line py-5 first:border-t-0 first:pt-0 last:pb-0 sm:block sm:border-t-0 sm:py-0 lg:border-l lg:border-line lg:px-7 lg:first:border-l-0 lg:first:pl-0"
+              >
+                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-teal/10 sm:block sm:h-auto sm:w-auto sm:rounded-none sm:bg-transparent">
+                  <Icon className="h-6 w-6 text-teal" aria-hidden />
+                </span>
+                <div>
+                  <h3 className="text-lg font-extrabold sm:mt-4">{it.title}</h3>
+                  <p className="mt-1 leading-relaxed text-muted sm:mt-2">{it.body}</p>
+                </div>
               </li>
             )
           })}
@@ -628,11 +715,11 @@ function Faq({ t }: T) {
 
 function Final({ t }: T) {
   return (
-    <section className="bg-ink text-paper">
-      <div className={`${wrap} grid items-center gap-10 py-20 lg:grid-cols-[minmax(0,1fr)_auto] lg:py-28`}>
+    <section id="final" className="bg-ink text-paper">
+      <div className={`${wrap} grid items-center gap-8 py-16 text-center sm:py-20 lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-10 lg:py-28 lg:text-left`}>
         <div>
-        <h2 className="max-w-[20ch] text-3xl font-extrabold leading-[1.1] tracking-[-0.02em] sm:text-5xl">{t.final.title}</h2>
-        <div className="mt-10 flex flex-wrap gap-3">
+        <h2 className="mx-auto max-w-[20ch] text-3xl font-extrabold leading-[1.1] tracking-[-0.02em] sm:text-5xl lg:mx-0">{t.final.title}</h2>
+        <div className="mt-8 flex flex-col gap-3 sm:mt-10 sm:flex-row sm:flex-wrap sm:justify-center lg:justify-start">
           <WhatsApp
             message={t.wa.demo}
             className="inline-flex items-center justify-center gap-2 rounded-xl bg-paper px-5 py-3 text-[15px] font-bold text-ink transition-colors hover:bg-white"
@@ -649,7 +736,7 @@ function Final({ t }: T) {
           </a>
         </div>
         </div>
-        <LogoBuild className="order-first h-24 w-24 lg:order-none lg:h-56 lg:w-56" />
+        <LogoBuild className="order-first mx-auto h-24 w-24 lg:order-none lg:mx-0 lg:h-56 lg:w-56" />
       </div>
     </section>
   )
@@ -665,16 +752,18 @@ function Footer({ t }: T) {
             <span className="font-extrabold">Static Trace</span>
           </p>
           <p>{t.footer.madeBy(CONTACT.company, CONTACT.ssm)}</p>
-          <p className="flex flex-wrap gap-x-4 gap-y-1">
-            <a href={PHONE_URL} className="underline-offset-4 hover:text-paper hover:underline">
+          <p className="flex flex-col gap-2 pt-1 sm:flex-row sm:flex-wrap sm:gap-x-5">
+            <a href={PHONE_URL} className="inline-flex items-center gap-2 underline-offset-4 hover:text-paper hover:underline">
+              <Phone className="h-4 w-4 text-paper/50" aria-hidden />
               {CONTACT.phone}
             </a>
-            <a href={`mailto:${CONTACT.email}`} className="underline-offset-4 hover:text-paper hover:underline">
+            <a href={`mailto:${CONTACT.email}`} className="inline-flex items-center gap-2 underline-offset-4 hover:text-paper hover:underline">
+              <Mail className="h-4 w-4 text-paper/50" aria-hidden />
               {CONTACT.email}
             </a>
           </p>
         </div>
-        <p>
+        <p className="border-t border-paper/10 pt-5 sm:border-t-0 sm:pt-0">
           {t.footer.customer}{' '}
           <a href={LOGIN_URL} className="font-bold text-paper underline underline-offset-4 hover:no-underline">
             {t.footer.login}
@@ -683,14 +772,20 @@ function Footer({ t }: T) {
       </div>
       {/* What this page keeps about a visitor: almost nothing (Malaysia's PDPA). */}
       <div className={`${wrap} border-t border-paper/10 py-6 text-xs leading-relaxed text-paper/60`}>
-        <p className="max-w-3xl">
-          <span className="font-bold text-paper/80">{t.footer.privacyTitle}.</span> {t.footer.privacy}{' '}
-          {t.footer.privacyAsk}{' '}
-          <a href={`mailto:${CONTACT.email}`} className="underline underline-offset-4 hover:text-paper">
-            {CONTACT.email}
-          </a>
-          .
-        </p>
+        <details className="group max-w-3xl">
+          <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+            <span className="font-bold text-paper/80">{t.footer.privacyTitle}.</span> {t.footer.privacyShort}{' '}
+            <span className="whitespace-nowrap font-bold text-paper/80 underline underline-offset-4 group-open:hidden">{t.footer.more}</span>
+            <span className="hidden whitespace-nowrap font-bold text-paper/80 underline underline-offset-4 group-open:inline">{t.footer.less}</span>
+          </summary>
+          <p className="mt-2">
+            {t.footer.privacy} {t.footer.privacyAsk}{' '}
+            <a href={`mailto:${CONTACT.email}`} className="underline underline-offset-4 hover:text-paper">
+              {CONTACT.email}
+            </a>
+            .
+          </p>
+        </details>
       </div>
     </footer>
   )
