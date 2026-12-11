@@ -681,6 +681,17 @@ function Footer({ t }: T) {
           </a>
         </p>
       </div>
+      {/* What this page keeps about a visitor: almost nothing (Malaysia's PDPA). */}
+      <div className={`${wrap} border-t border-paper/10 py-6 text-xs leading-relaxed text-paper/60`}>
+        <p className="max-w-3xl">
+          <span className="font-bold text-paper/80">{t.footer.privacyTitle}.</span> {t.footer.privacy}{' '}
+          {t.footer.privacyAsk}{' '}
+          <a href={`mailto:${CONTACT.email}`} className="underline underline-offset-4 hover:text-paper">
+            {CONTACT.email}
+          </a>
+          .
+        </p>
+      </div>
     </footer>
   )
 }
