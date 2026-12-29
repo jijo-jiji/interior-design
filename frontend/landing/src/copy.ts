@@ -26,6 +26,8 @@ export type Copy = {
     altBefore: string
     altAfter: string
   }
+  /** The demo video (#demo): its length is also in the emails that link to it. */
+  video: { title: string; body: string; offer: string; note: string; label: string }
   problem: { title: string; usual: string; steps: { when: string; body: string }[]; withUs: string; one: string; oneBody: string }
   how: { title: string; intro: string; steps: Step[] }
   elevation: {
@@ -110,6 +112,14 @@ const en: Copy = {
     lookCaption: 'Navy doors, marble-look top, brass handles',
     altBefore: "A client's old wooden kitchen, with the back wall traced and measured",
     altAfter: 'AI picture of the same kitchen with navy doors, a marble-look top and brass handles',
+  },
+  video: {
+    title: 'See a whole visit in 83 seconds',
+    body:
+      "Measure the walls, design the cabinets in 3D, take a photo of the old kitchen, show the AI picture and send it to the client on WhatsApp.",
+    offer: 'Want to see it live? We can show you in 15 minutes, at your showroom or on a call.',
+    note: 'Recorded on an earlier version, before the app was named Static Trace. Some screens look different now.',
+    label: 'Demo video of the app, 83 seconds',
   },
   problem: {
     title: "The client is keen on the day you visit. A few days later, they're comparing quotes.",
@@ -313,6 +323,14 @@ const ms: Copy = {
     lookCaption: 'Pintu biru tua, kaunter corak marmar, pemegang loyang',
     altBefore: 'Dapur kayu lama pelanggan, dengan dinding belakang dikesan dan diukur',
     altAfter: 'Gambar AI dapur yang sama dengan pintu biru tua, kaunter corak marmar dan pemegang loyang',
+  },
+  video: {
+    title: 'Lihat satu lawatan penuh dalam 83 saat',
+    body:
+      'Ukur dinding, reka kabinet dalam 3D, ambil foto dapur lama, tunjukkan gambar AI dan hantar kepada pelanggan di WhatsApp.',
+    offer: 'Mahu lihat secara langsung? Kami boleh tunjukkan dalam 15 minit, di bilik pameran anda atau melalui panggilan.',
+    note: 'Dirakam pada versi terdahulu, sebelum aplikasi ini dinamakan Static Trace. Beberapa skrin kini kelihatan berbeza.',
+    label: 'Video demo aplikasi, 83 saat',
   },
   problem: {
     title: 'Pelanggan berminat pada hari anda datang. Beberapa hari kemudian, mereka sedang membandingkan sebut harga.',

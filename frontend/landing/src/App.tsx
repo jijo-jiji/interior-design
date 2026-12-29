@@ -3,6 +3,8 @@ import { Briefcase, Check, Factory, Mail, MessageCircle, Monitor, Phone, Plus, T
 // The photo and the AI picture made from it, lined up (tool/align_before_after.py).
 import before from './assets/kitchen-before-aligned.jpg'
 import after from './assets/kitchen-after-aligned.jpg'
+import demoVideo from './assets/demo.mp4'
+import demoPoster from './assets/demo.webp'
 import { COPY, saveLang, startLang, type Copy, type Lang } from './copy.ts'
 import { CONTACT, LOGIN_URL, PHONE_URL, whatsappLink } from './contact.ts'
 import { LogoBuild, LogoTile } from './Logo.tsx'
@@ -38,6 +40,24 @@ export default function App() {
     document.documentElement.lang = lang
   }, [lang])
 
+  // A link to a section (/#demo, where the emails lead): the browser looks for it
+  // before React has drawn the page, so go there once it is drawn, and again when
+  // the font has loaded and moved the text, unless the visitor has scrolled since.
+  useEffect(() => {
+    const target = document.getElementById(window.location.hash.slice(1))
+    if (!target) return
+    const go = () => target.scrollIntoView({ behavior: 'instant' })
+    go()
+    const y = window.scrollY
+    let gone = false
+    document.fonts?.ready.then(() => {
+      if (!gone && Math.abs(window.scrollY - y) < 2) go()
+    })
+    return () => {
+      gone = true
+    }
+  }, [])
+
   const changeLang = (next: Lang) => {
     setLang(next)
     saveLang(next) // the same key as the app, so the platform opens in this language too
@@ -54,6 +74,7 @@ export default function App() {
       <Header t={t} lang={lang} onLang={changeLang} />
       <main id="main">
         <Hero t={t} />
+        <Demo t={t} />
         <Problem t={t} />
         <How t={t} />
         <Team t={t} />
@@ -665,6 +686,45 @@ function Trial({ t }: T) {
             </div>
           ))}
         </dl>
+      </div>
+    </section>
+  )
+}
+
+/* ─── The demo video ─────────────────────────────────────────────────────── */
+
+// The emails to cabinet companies link to unipact.my/demo/kitchen-cabinet, which
+// sends people here (#demo). They promise "an 83-second demo": when the video
+// changes, its length in copy.ts and in those emails has to change with it.
+function Demo({ t }: T) {
+  return (
+    <section id="demo" className="border-t border-line">
+      <div
+        className={`${wrap} grid gap-y-6 py-12 md:grid-cols-[minmax(0,320px)_minmax(0,1fr)] md:grid-rows-[1fr_2fr] md:gap-x-14 md:gap-y-4 md:py-16 lg:gap-x-20 lg:py-24`}
+      >
+        {/* On a phone: the title, the video, then the rest. */}
+        <h2 className={`${h2} md:col-start-2 md:self-end`}>{t.video.title}</h2>
+        <video
+          src={demoVideo}
+          poster={demoPoster}
+          controls
+          playsInline
+          preload="none"
+          width={720}
+          height={1280}
+          aria-label={t.video.label}
+          className="mx-auto block h-auto w-full max-w-[320px] rounded-2xl border border-line bg-ink shadow-[0_30px_60px_-34px_rgba(44,39,36,.55)] md:col-start-1 md:row-span-2 md:row-start-1"
+        />
+        <div className="md:col-start-2">
+          <p className="max-w-[52ch] text-lg leading-relaxed text-muted">{t.video.body}</p>
+          <p className="mt-4 max-w-[52ch] font-bold leading-relaxed">{t.video.offer}</p>
+          <div className="mt-7 flex flex-wrap gap-3">
+            <WhatsApp message={t.wa.trial} className={btnPrimary}>
+              {t.trial.ask}
+            </WhatsApp>
+          </div>
+          <p className="mt-5 max-w-[52ch] text-sm text-muted">{t.video.note}</p>
+        </div>
       </div>
     </section>
   )
