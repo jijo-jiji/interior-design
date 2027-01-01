@@ -121,6 +121,13 @@
     'Room with furniture': 'Bilik ada perabot',
     'Clear it, add a kitchen': 'Kosongkan, pasang dapur',
     'Engine settings': 'Tetapan enjin',
+    'Tap': 'Ketik',
+    'Tap each door, drawer, side panel and countertop. Wrong piece? Undo takes back the last tap. Use Paint and Erase for small fixes.':
+      'Ketik setiap pintu, laci, panel sisi dan kaunter. Tersalah? Buat asal membatalkan ketikan terakhir. Guna Warna dan Padam untuk pembetulan kecil.',
+    'Finding the cabinet…': 'Mencari kabinet…',
+    'Could not find the cabinet.': 'Kabinet tidak dijumpai.',
+    'Nothing new there. Tap another piece, or use Paint.': 'Tiada yang baharu di situ. Ketik bahagian lain, atau guna Warna.',
+    'Tapping is not set up on this server. Paint the cabinets instead.': 'Ketik belum disediakan pada pelayan ini. Warnakan kabinet sahaja.',
     'Erase': 'Padam', 'Undo': 'Buat asal',
     'One finger paints. Use two fingers to scroll, or to zoom in on small parts. A slip? Undo takes back the last stroke.':
       'Satu jari untuk mewarna. Guna dua jari untuk skrol, atau zum untuk bahagian kecil. Tersilap? "Buat asal" padam lorekan terakhir.',

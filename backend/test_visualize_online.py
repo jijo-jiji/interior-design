@@ -147,7 +147,7 @@ def test_the_visualizers_pages_ask_for_a_login(office, online, path):
 
 @pytest.mark.parametrize("method,path", [
     ("GET", "/api/visualize/options"), ("GET", "/api/visualize/projects"), ("POST", "/api/visualize"),
-    ("POST", "/api/visualize/auto-mask"), ("GET", "/api/visualize/jobs/abc"), ("PUT", "/api/visualize/auth/sales-engine"),
+    ("POST", "/api/visualize/auto-mask"), ("POST", "/api/visualize/tap-photo"), ("POST", "/api/visualize/tap"), ("GET", "/api/visualize/jobs/abc"), ("PUT", "/api/visualize/auth/sales-engine"),
 ])
 def test_the_visualizers_api_asks_for_a_login(office, online, method, path):
     for client in (office, online):

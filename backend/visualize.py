@@ -36,6 +36,7 @@ import json
 import os
 import random
 import re
+import threading
 import time
 import uuid
 from typing import Any, Callable
@@ -730,17 +731,49 @@ SAM_DIR = os.environ.get("VISUALIZE_SAM_DIR", os.path.join(os.path.dirname(__fil
 _SAM_MEAN = (0.485, 0.456, 0.406)
 _SAM_STD = (0.229, 0.224, 0.225)
 _sam_sessions = None
+_sam_lock = threading.Lock()  # one photo is read at a time: reading one is what takes the memory
+
+
+def sam_installed() -> bool:
+    return all(os.path.exists(os.path.join(SAM_DIR, f))
+               for f in ("vision_encoder.onnx", "prompt_encoder_mask_decoder.onnx"))
 
 
 def _sam():
     global _sam_sessions
-    enc = os.path.join(SAM_DIR, "vision_encoder.onnx")
-    dec = os.path.join(SAM_DIR, "prompt_encoder_mask_decoder.onnx")
-    if _sam_sessions is None and os.path.exists(enc) and os.path.exists(dec):
-        import onnxruntime as ort
-        cpu = ["CPUExecutionProvider"]  # the graphics card is left to ComfyUI
-        _sam_sessions = (ort.InferenceSession(enc, providers=cpu), ort.InferenceSession(dec, providers=cpu))
-    return _sam_sessions
+    with _sam_lock:
+        if _sam_sessions is None and sam_installed():
+            import onnxruntime as ort
+            cpu = ["CPUExecutionProvider"]  # the graphics card is left to ComfyUI
+            _sam_sessions = tuple(ort.InferenceSession(os.path.join(SAM_DIR, f), providers=cpu)
+                                  for f in ("vision_encoder.onnx", "prompt_encoder_mask_decoder.onnx"))
+        return _sam_sessions
+
+
+def _sam_read(enc, img: Image.Image) -> dict[str, Any]:
+    """The photo as SAM sees it: the slow part (seconds), needed once a photo."""
+    import numpy as np
+    x = np.asarray(img.resize((1024, 1024), Image.BILINEAR), dtype=np.float32) / 255
+    x = (x - np.array(_SAM_MEAN, np.float32)) / np.array(_SAM_STD, np.float32)
+    with _sam_lock:
+        emb = enc.run(None, {"pixel_values": x.transpose(2, 0, 1)[None]})
+    return {f"image_embeddings.{i}": emb[i] for i in range(3)}
+
+
+def _sam_point(dec, feeds: dict[str, Any], x: float, y: float):
+    """What SAM outlines at a point (0-1 across and down the photo), 256 x 256, above 0 = in it."""
+    import numpy as np
+    out = dec.run(None, {
+        "input_points": np.array([[[[x * 1024, y * 1024]]]], np.float32),
+        "input_labels": np.array([[[1]]], np.int64),
+        "input_boxes": np.zeros((1, 0, 4), np.float32),
+        **feeds,
+    })
+    iou, masks = out[0][0, 0], out[1][0, 0]
+    # Of SAM's three guesses (a door, the cabinet, the whole run), take the
+    # biggest one it is nearly as sure of as its best.
+    good = [i for i in range(len(iou)) if iou[i] >= 0.8 * iou.max()]
+    return masks[max(good, key=lambda i: (masks[i] > 0).sum())]
 
 
 def _sam_refine(img: Image.Image, rough):
@@ -754,10 +787,7 @@ def _sam_refine(img: Image.Image, rough):
         return None
     enc, dec = sessions
     w, h = img.size
-    x = np.asarray(img.resize((1024, 1024), Image.BILINEAR), dtype=np.float32) / 255
-    x = (x - np.array(_SAM_MEAN, np.float32)) / np.array(_SAM_STD, np.float32)
-    emb = enc.run(None, {"pixel_values": x.transpose(2, 0, 1)[None]})
-    feeds = {f"image_embeddings.{i}": emb[i] for i in range(3)}
+    feeds = _sam_read(enc, img)
 
     k = 8
     small = rough[::k, ::k]
@@ -768,17 +798,7 @@ def _sam_refine(img: Image.Image, rough):
         for xx in range(step // 2, small.shape[1], step):
             if not inside[yy, xx]:
                 continue
-            out = dec.run(None, {
-                "input_points": np.array([[[[xx * k * 1024 / w, yy * k * 1024 / h]]]], np.float32),
-                "input_labels": np.array([[[1]]], np.int64),
-                "input_boxes": np.zeros((1, 0, 4), np.float32),
-                **feeds,
-            })
-            iou, masks = out[0][0, 0], out[1][0, 0] > 0
-            # Of SAM's three guesses (a door, the cabinet, the whole run), take the
-            # biggest one it is nearly as sure of as its best.
-            good = [i for i in range(len(iou)) if iou[i] >= 0.8 * iou.max()]
-            union |= masks[max(good, key=lambda i: masks[i].sum())]
+            union |= _sam_point(dec, feeds, xx * k / w, yy * k / h) > 0
 
     def full(a):
         return np.asarray(Image.fromarray(a.astype(np.uint8) * 255).resize((w, h), Image.BILINEAR)) > 127
@@ -791,6 +811,61 @@ def _sam_refine(img: Image.Image, rough):
     mask = (full(union) & near) | full(gaps)
     mask = ndimage.binary_fill_holes(ndimage.binary_opening(mask, np.ones((9, 9))))
     return mask
+
+
+# Tapping a cabinet on the page: the photo is read once (tap_read), then each tap
+# gives the outline of the piece under the finger (tap_outline). Each read photo
+# takes about 16 MB, so only the last few are kept; the page sends its photo
+# again when its own has gone.
+TAP_KEEP = 8
+_tap_photos: dict[str, dict[str, Any]] = {}
+
+
+def tap_read(data: bytes, company: str) -> str | None:
+    """Get a photo ready for tapping. Returns its id, or None without the model."""
+    sessions = _sam()
+    if sessions is None:
+        return None
+    img = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
+    photo = {"company": company, "size": img.size, "feeds": _sam_read(sessions[0], img)}
+    tid = uuid.uuid4().hex
+    _tap_photos[tid] = photo
+    while len(_tap_photos) > TAP_KEEP:
+        _tap_photos.pop(next(iter(_tap_photos)), None)
+    return tid
+
+
+def clean_outline(on, x: int, y: int):
+    """One tap's outline without its specks: SAM leaves tiny bits elsewhere in the
+    photo, and the picture grows each into something on the floor or wall (a white
+    slab on 2027-01-01). Keeps the piece under the finger and pieces at least a tenth of
+    the biggest (one cabinet seen on both sides of a chair), closes hairline gaps
+    and fills holes."""
+    import numpy as np
+    from scipy import ndimage
+    labels, n = ndimage.label(on)
+    if not n:
+        return on
+    size = np.bincount(labels.ravel())
+    size[0] = 0
+    keep = size >= 0.1 * size.max()
+    keep[labels[y, x]] = True
+    keep[0] = False
+    r = max(1, max(on.shape) // 270)  # 4 px on a 1080 px photo
+    solid = ndimage.binary_closing(np.pad(keep[labels], 2 * r, mode="edge"), np.ones((2 * r + 1, 2 * r + 1)))
+    return ndimage.binary_fill_holes(solid)[2 * r:-2 * r, 2 * r:-2 * r]
+
+
+def tap_outline(photo: dict[str, Any], x: float, y: float) -> bytes:
+    """White where the tapped piece is, as a PNG the size of the photo."""
+    import numpy as np
+    w, h = photo["size"]
+    guess = Image.fromarray(_sam_point(_sam()[1], photo["feeds"], x, y).astype(np.float32))
+    on = np.asarray(guess.resize((w, h), Image.BILINEAR)) > 0
+    on = clean_outline(on, min(w - 1, int(x * w)), min(h - 1, int(y * h)))
+    out = io.BytesIO()
+    Image.fromarray(on.astype(np.uint8) * 255).save(out, format="PNG")
+    return out.getvalue()
 
 
 def _segmenter():
@@ -982,6 +1057,7 @@ async def options():
             "gemini": {"ready": bool(os.environ.get("GEMINI_API_KEY"))},
         },
         "auto_mask": os.path.exists(SEGMENT_MODEL),
+        "tap": sam_installed(),
     }
 
 
@@ -1210,3 +1286,30 @@ async def auto_mask(photo: UploadFile = File(...)):
     if mask is None:
         raise HTTPException(status_code=503, detail=f"Cabinet finder model not found at {SEGMENT_MODEL}.")
     return Response(content=mask, media_type="image/png")
+
+
+@router.post("/tap-photo")
+async def tap_photo(request: Request, photo: UploadFile = File(...)):
+    """Get a photo ready for tapping its cabinets (POST /tap)."""
+    user = current_user(request)
+    if photo.content_type not in ALLOWED_TYPES:
+        raise HTTPException(status_code=400, detail="Upload a JPG, PNG or WEBP photo.")
+    data = await photo.read()
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=400, detail="Photo is larger than 20 MB.")
+    try:
+        tid = await asyncio.to_thread(tap_read, data, user["company"])
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
+        raise HTTPException(status_code=400, detail="Could not read the photo.") from exc
+    if tid is None:
+        raise HTTPException(status_code=503, detail="Tapping is not set up on this server. Paint the cabinets instead.")
+    return {"id": tid}
+
+
+@router.post("/tap")
+async def tap(request: Request, id: str = Form(...), x: float = Form(..., ge=0, le=1), y: float = Form(..., ge=0, le=1)):
+    """The outline of what is at a point of the photo (0-1 across and down), as a mask PNG."""
+    company, photo = current_user(request)["company"], _tap_photos.get(id)
+    if not photo or photo["company"] != company:
+        raise HTTPException(status_code=404, detail="This photo is no longer ready for tapping.")
+    return Response(content=await asyncio.to_thread(tap_outline, photo, x, y), media_type="image/png")

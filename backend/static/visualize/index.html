@@ -28,6 +28,8 @@
     .paint { position: relative; border-radius: .75rem; overflow: hidden; touch-action: pinch-zoom; cursor: crosshair; }
     .paint img { display: block; width: 100%; }
     .paint canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .5; }
+    .paint .tap { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; border: 3px solid #E0302A; background: rgba(255,255,255,.7); pointer-events: none; animation: tapwait .8s ease-in-out infinite alternate; }
+    @keyframes tapwait { to { transform: scale(.6); opacity: .5; } }
     .paint.corners canvas { opacity: 1; }
     .paint.corners:not(.marking) { cursor: default; }
     .seg button.active { background: #2C2724; color: #FAF7F2; }
@@ -185,15 +187,16 @@
           </div>
           <div class="flex flex-wrap items-center gap-2 text-xs">
             <div class="seg flex border border-[#DDD5CA] rounded-lg overflow-hidden">
+              <button type="button" data-tool="tap" id="tapTool" class="hidden px-3 py-1 font-bold">Tap</button>
               <button type="button" data-tool="paint" class="px-3 py-1 font-bold active">Paint</button>
               <button type="button" data-tool="erase" class="px-3 py-1 font-bold">Erase</button>
             </div>
-            <label class="flex items-center gap-1 text-[#7A6A5C]">Brush <input id="brush" type="range" min="1" max="12" value="5" class="w-20" /></label>
+            <label id="brushSize" class="flex items-center gap-1 text-[#7A6A5C]">Brush <input id="brush" type="range" min="1" max="12" value="5" class="w-20" /></label>
             <button type="button" id="autoMask" class="hidden ml-auto font-bold underline">Suggest cabinets</button>
             <button type="button" id="undoMask" class="font-bold underline disabled:opacity-40 disabled:no-underline" disabled>Undo</button>
             <button type="button" id="clearMask" class="font-bold underline text-[#7A6A5C]">Clear</button>
           </div>
-          <p class="text-[11px] text-[#7A6A5C]">One finger paints. Use two fingers to scroll, or to zoom in on small parts. A slip? Undo takes back the last stroke.</p>
+          <p id="toolHint" class="text-[11px] text-[#7A6A5C]">One finger paints. Use two fingers to scroll, or to zoom in on small parts. A slip? Undo takes back the last stroke.</p>
           <p id="maskState" class="text-[11px] text-[#7A6A5C]">Nothing painted: the AI will edit the whole photo.</p>
         </div>
       </div>
@@ -577,6 +580,7 @@ fetch('/api/visualize/options').then(r => r.json()).then(o => {
   providers = o.providers || {};
   autoMaskReady = !!o.auto_mask;
   $('autoMask').classList.toggle('hidden', !autoMaskReady);
+  $('tapTool').classList.toggle('hidden', !o.tap);
   const st = (p, ok, yes, no) => { const el = $('provider').querySelector(`[data-p=${p}] [data-status]`); el.textContent = ok ? yes : no; el.className = 'block text-[11px] mt-1 font-bold ' + (ok ? 'text-green-700' : 'text-[#B0623F]'); };
   st('openai', providers.openai?.ready, '● Key set', '○ No key (demo)');
   st('comfyui', providers.comfyui?.ready, '● Running', '○ Not running');
@@ -606,6 +610,8 @@ function setFile(f, reopened = false) {
     maskCanvas.width = Math.round(im.naturalWidth * k);
     maskCanvas.height = Math.round(im.naturalHeight * k);
     clearMask();
+    tapPhoto = null;
+    if (tool === 'tap') readyTaps();
     $('tallNote').classList.toggle('hidden', im.naturalHeight <= im.naturalWidth);
     done();
   });
@@ -721,6 +727,7 @@ async function generate(count = 1, quality = null) {
   const timer = setInterval(tick, 1000);
   $('go').insertAdjacentHTML('afterbegin', '<span class="spinner" id="spin"></span>');
   if (mins) $('go').insertAdjacentHTML('beforeend', '<span id="goBar" class="absolute left-0 bottom-0 h-1 bg-[#B0623F] transition-all" style="width:0%"></span>');
+  await tapsDone;  // a tap just made still counts
   const mask = painted ? await new Promise(r => maskCanvas.toBlob(r, 'image/png')) : null;
   try {
     await ensureProject();
@@ -884,16 +891,17 @@ $('consentTraining').onchange = async () => {
 // cabinet mask painting (opaque strokes on a transparent canvas; the server reads the alpha)
 const maskCanvas = $('maskCanvas'), mctx = maskCanvas.getContext('2d');
 let tool = 'paint', painted = false, last = null;
-// Undo: the mask as it was before each stroke, Clear and Suggest cabinets.
+// Undo: the mask as it was before each stroke, tap, Clear and Suggest cabinets.
 // A few only: each is the whole mask (about 7 MB for a 1600 px photo), which matters on a phone.
 const undoStack = [], UNDO_MAX = 8;
-function showUndo() { $('undoMask').disabled = !undoStack.length; }
+function showUndo() { $('undoMask').disabled = !undoStack.length && !taps.length; }
 function saveUndo() {
   undoStack.push({ img: mctx.getImageData(0, 0, maskCanvas.width, maskCanvas.height), painted });
   if (undoStack.length > UNDO_MAX) undoStack.shift();
   showUndo();
 }
 function undoMask() {
+  if (taps.length) { dropTap(taps[taps.length - 1]); return; }  // the last tap, still on its way
   const s = undoStack.pop();
   if (!s) return;
   mctx.globalCompositeOperation = 'source-over';
@@ -904,11 +912,12 @@ function undoMask() {
 // keepUndo: the Clear button, which can be undone. A new photo starts with nothing to undo.
 function clearMask(keepUndo) {
   mctx.clearRect(0, 0, maskCanvas.width, maskCanvas.height); painted = false;
+  [...taps].forEach(dropTap);
   if (!keepUndo) undoStack.length = 0;
   updateMaskState(); showUndo();
 }
 function updateMaskState() {
-  $('maskState').textContent = painted
+  $('maskState').textContent = taps.length ? 'Finding the cabinet…' : painted
     ? 'Mask ready: only the painted parts will change.'
     : 'Nothing painted: the AI will edit the whole photo.';
 }
@@ -931,6 +940,7 @@ function cancelStroke() {
   if (painting === null) return;
   try { maskCanvas.releasePointerCapture(painting); } catch {}
   painting = null; last = null;
+  if (tapAt) { tapAt = null; return; }  // a tap has changed nothing yet
   undoMask();
 }
 maskCanvas.addEventListener('pointerdown', e => {
@@ -938,17 +948,106 @@ maskCanvas.addEventListener('pointerdown', e => {
   if (!e.isPrimary) return;
   painting = e.pointerId;
   maskCanvas.setPointerCapture(e.pointerId);
+  if (tool === 'tap') { tapAt = [e.clientX, e.clientY]; return; }
   saveUndo(); last = null; stroke(e);
 });
-maskCanvas.addEventListener('pointermove', e => { if (e.pointerId === painting && e.buttons) stroke(e); });
-maskCanvas.addEventListener('pointerup', e => { if (e.pointerId === painting) { painting = null; last = null; } });
+maskCanvas.addEventListener('pointermove', e => { if (e.pointerId === painting && e.buttons && !tapAt) stroke(e); });
+maskCanvas.addEventListener('pointerup', e => {
+  if (e.pointerId !== painting) return;
+  painting = null; last = null;
+  const from = tapAt; tapAt = null;
+  if (from && Math.hypot(e.clientX - from[0], e.clientY - from[1]) < 12) addTap(e);  // a slide is not a tap
+});
 maskCanvas.addEventListener('pointercancel', e => { if (e.pointerId === painting) cancelStroke(); });
 $('undoMask').onclick = undoMask;
 document.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => {
   tool = b.dataset.tool;
   document.querySelectorAll('[data-tool]').forEach(x => x.classList.toggle('active', x === b));
+  $('brushSize').classList.toggle('hidden', tool === 'tap');
+  $('toolHint').textContent = tool === 'tap'
+    ? 'Tap each door, drawer, side panel and countertop. Wrong piece? Undo takes back the last tap. Use Paint and Erase for small fixes.'
+    : 'One finger paints. Use two fingers to scroll, or to zoom in on small parts. A slip? Undo takes back the last stroke.';
+  if (tool === 'tap' && file) readyTaps();
 });
 $('clearMask').onclick = () => { if (painted) saveUndo(); clearMask(true); };
+
+// ─── Tap a cabinet: the server outlines the piece under the finger ───
+// The server reads the photo once (a few seconds), then answers each tap quickly.
+// Taps wait in line, so they land, and are undone, in the order they were made.
+let tapPhoto = null, tapAt = null, tapsDone = Promise.resolve();
+const taps = [];
+function readyTaps() {
+  if (tapPhoto) return tapPhoto;
+  const mine = (async () => {
+    // At the mask's size: plenty for the outlines, and quick to send from a phone.
+    const c = document.createElement('canvas'); c.width = maskCanvas.width; c.height = maskCanvas.height;
+    c.getContext('2d').drawImage($('thumb'), 0, 0, c.width, c.height);
+    const fd = new FormData(); fd.append('photo', await new Promise(r => c.toBlob(r, 'image/jpeg', .9)), 'photo.jpg');
+    const res = await fetch('/api/visualize/tap-photo', { method: 'POST', body: fd });
+    if (!res.ok) throw new Error((await res.json()).detail || 'Could not find the cabinet.');
+    return (await res.json()).id;
+  })();
+  tapPhoto = mine;
+  mine.catch(() => { if (tapPhoto === mine) tapPhoto = null; });  // the next tap tries again
+  return mine;
+}
+function dropTap(t) {
+  const i = taps.indexOf(t);
+  if (i >= 0) taps.splice(i, 1);
+  t.dot.remove();
+  updateMaskState(); showUndo();
+}
+function addTap(e) {
+  const [px, py] = maskPoint(e), t = { x: px / maskCanvas.width, y: py / maskCanvas.height, dot: document.createElement('div') };
+  if (!(t.x >= 0 && t.x <= 1 && t.y >= 0 && t.y <= 1)) return;
+  t.dot.className = 'tap'; t.dot.style.left = t.x * 100 + '%'; t.dot.style.top = t.y * 100 + '%';
+  $('paint').append(t.dot);
+  taps.push(t); updateMaskState(); showUndo();
+  tapsDone = tapsDone.then(() => landTap(t));
+}
+async function landTap(t) {
+  if (!taps.includes(t)) return;  // taken back while it waited
+  let note = '';
+  try {
+    const ask = async () => {
+      const fd = new FormData(); fd.append('id', await readyTaps()); fd.append('x', t.x); fd.append('y', t.y);
+      return fetch('/api/visualize/tap', { method: 'POST', body: fd });
+    };
+    let res = await ask();
+    if (res.status === 404 && taps.includes(t)) { tapPhoto = null; res = await ask(); }  // the server let go of the photo: send it again
+    if (!res.ok) throw new Error((await res.json()).detail || 'Could not find the cabinet.');
+    const { data } = await maskFrom(await res.blob());
+    while (painting !== null) await new Promise(r => setTimeout(r, 50));  // not in the middle of a stroke
+    if (!taps.includes(t)) return;
+    const now = mctx.getImageData(0, 0, maskCanvas.width, maskCanvas.height);
+    let added = 0;
+    for (let i = 3; i < data.data.length; i += 4) {
+      if (!data.data[i] || now.data[i] === 255) continue;
+      added++;
+      now.data[i - 3] = 224; now.data[i - 2] = 48; now.data[i - 1] = 42; now.data[i] = 255;
+    }
+    if (added) { saveUndo(); mctx.putImageData(now, 0, 0); painted = true; }
+    else note = 'Nothing new there. Tap another piece, or use Paint.';
+  } catch (err) {
+    note = err instanceof TypeError ? 'Could not reach the server.' : err.message;
+  }
+  if (!taps.includes(t)) return;
+  dropTap(t);
+  if (note) $('maskState').textContent = note;
+}
+// A mask picture from the server (white = cabinet) as red paint the size of the mask.
+async function maskFrom(blob) {
+  const im = new Image(); im.src = URL.createObjectURL(blob); await im.decode(); URL.revokeObjectURL(im.src);
+  const t = document.createElement('canvas'); t.width = maskCanvas.width; t.height = maskCanvas.height;
+  const tx = t.getContext('2d'); tx.drawImage(im, 0, 0, t.width, t.height);
+  const data = tx.getImageData(0, 0, t.width, t.height);
+  let any = false;
+  for (let i = 0; i < data.data.length; i += 4) {
+    const on = data.data[i] > 127; any ||= on;
+    data.data[i] = 224; data.data[i + 1] = 48; data.data[i + 2] = 42; data.data[i + 3] = on ? 255 : 0;
+  }
+  return { data, any };
+}
 let autoMaskReady = false;
 async function findCabinets() {
   if (!file) return;
@@ -958,16 +1057,8 @@ async function findCabinets() {
     const fd = new FormData(); fd.append('photo', file);
     const res = await fetch('/api/visualize/auto-mask', { method: 'POST', body: fd });
     if (!res.ok) throw new Error((await res.json()).detail || 'Could not find the cabinets.');
-    const im = new Image(); im.src = URL.createObjectURL(await res.blob()); await im.decode();
+    const { data: d, any } = await maskFrom(await res.blob());
     if (forFile !== file) return;  // a newer photo was chosen meanwhile
-    const t = document.createElement('canvas'); t.width = maskCanvas.width; t.height = maskCanvas.height;
-    const tx = t.getContext('2d'); tx.drawImage(im, 0, 0, t.width, t.height);
-    const d = tx.getImageData(0, 0, t.width, t.height);
-    let any = false;
-    for (let i = 0; i < d.data.length; i += 4) {
-      const on = d.data[i] > 127; any ||= on;
-      d.data[i] = 224; d.data[i + 1] = 48; d.data[i + 2] = 42; d.data[i + 3] = on ? 255 : 0;
-    }
     saveUndo();  // so a wrong suggestion can be taken back
     mctx.globalCompositeOperation = 'source-over';
     mctx.clearRect(0, 0, maskCanvas.width, maskCanvas.height);
