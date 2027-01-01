@@ -1,7 +1,8 @@
 # Visualizer models
 
-These files are not kept in git. The visualizer works without them; only the
-"Suggest cabinets" button needs them, and it hides itself when they are missing.
+These files are not kept in git. The visualizer works without them: the "Suggest
+cabinets" button needs `wall_segment.onnx`, the "Tap" tool needs the `sam2` files,
+and each hides itself when its files are missing.
 
 | File | What it is | Where it comes from | Licence |
 |---|---|---|---|
